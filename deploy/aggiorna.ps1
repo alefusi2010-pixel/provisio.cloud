@@ -33,3 +33,5 @@ try {
 $r = Invoke-WebRequest -Uri 'http://localhost/salute' -Headers @{ Host = 'previsio.cloud' } -UseBasicParsing -TimeoutSec 60
 if ($r.Content -notmatch '"ok"') { throw "Il sito risponde ma non vede il database: $($r.Content)" }
 Write-Host 'Previsio aggiornato.' -ForegroundColor Green
+# robocopy esce con 1 quando ha copiato dei file: senza questo la pubblicazione risulterebbe fallita anche se è andata bene
+exit 0
