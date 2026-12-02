@@ -126,6 +126,12 @@ app.MapGet("/accedi", (string? ReturnUrl) => Results.Content(Pagine.Accedi(Retur
 app.MapGet("/esci", async (HttpContext ctx) => { await ctx.SignOutAsync(Accesso.Schema); return Results.Redirect("/accedi"); });
 
 // ---------------- API ----------------
+// controllo rapido per chi installa: risponde ok solo se il database risponde (nessun dato esposto)
+app.MapGet("/salute", async (Db db) =>
+{
+    try { using var c = await db.ApriAsync(); await Dapper.SqlMapper.ExecuteScalarAsync<int>(c, "SELECT 1"); return Results.Json(new { stato = "ok" }); }
+    catch { return Results.Json(new { stato = "database non raggiungibile" }, statusCode: 503); }
+});
 Accesso.Mappa(app);       // /api/auth/*, /api/utenti
 IfmApi.Mappa(app);        // /admin/api/ifm/* (stessi indirizzi di prima: l'interfaccia del cruscotto non cambia)
 BerpApi.Mappa(app);       // /api/* del gestionale

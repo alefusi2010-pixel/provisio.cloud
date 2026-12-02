@@ -52,7 +52,7 @@ public static class BerpDocumenti
         });
         scrivi.MapPost("/fatture-attive", (JsonElement f, Db db) => B.Prova(async () => Results.Json(new { id = await SalvaFatturaAsync(db, f, null) })));
         scrivi.MapPut("/fatture-attive/{id:int}", (int id, JsonElement f, Db db) => B.Prova(async () => Results.Json(new { id = await SalvaFatturaAsync(db, f, id) })));
-        scrivi.MapPost("/fatture-attive/{id:int}/emetti", (int id, Db db) => B.Prova(async () =>
+        scrivi.MapPost("/fatture-attive/{id:int}/emetti", (int id, HttpContext ctx, Db db) => B.Prova(async () =>
         {
             using var c = await db.ApriAsync();
             using var tx = c.BeginTransaction();
@@ -65,8 +65,9 @@ public static class BerpDocumenti
                 new { r = f.registroIVAId, a = f.data.Year }, tx);
             await c.ExecuteAsync("UPDATE berp.FattureAttive SET numero = @n, numeroCompleto = @nc, anno = @a, stato = 'EMESSA' WHERE id = @id",
                 new { id, n = numero, nc = $"{numero}{sez}", a = f.data.Year }, tx);
+            var movimentoId = await BerpOperazioni.ContabilizzaAttivaAsync(c, tx, id, Accesso.Utente(ctx));
             tx.Commit();
-            return Results.Json(new { numero });
+            return Results.Json(new { numero, movimentoId });
         }));
         scrivi.MapPost("/fatture-attive/{id:int}/xml", () => B.Errore("La generazione dell'XML per lo SDI non è ancora attiva su Previsio."));
 

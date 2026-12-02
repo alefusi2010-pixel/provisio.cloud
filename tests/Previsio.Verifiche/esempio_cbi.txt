@@ -1,0 +1,14 @@
+ RH05034AZIENDA ESEMPIO SRL                                                                                             
+ 610000001                  0503413900000000123456    011126C000000048250,00                                            
+ 620000001001021126021126C000000012000,0048                  BPM2611020001            BONIF. VS. FAVORE                 
+ 630000001001YYY02112026 CLIENTE ESEMPIO S.R.L. VIA ROMA 1 MILANO IT60X0542811101000000123456 GIROCONTO                 
+ 620000001002021126021126C000000003418,2750                  BPM2611020002            INCASSO SDD B2B                   
+ 630000001002DISTINTA 2026-0411 N. 6 ADDEBITI SCADENZA 02/11/2026                                                       
+ 620000001003021126021126D000000008540,0026                  BPM2611020003            VOSTRA DISPOSIZIONE               
+ 630000001003FAVORE OPEN FIBER S.P.A. FATTURE 8880 8881 CANONI OTTOBRE 2026                                             
+ 620000001004031126021126D000000001250,0043                  BPM2611020004            PAGAMENTO ADUE                    
+ 630000001004ARVAL SERVICE LEASE ITALIA SPA CONTRATTO 0000123456 RATA NOVEMBRE                                          
+ 620000001005021126021126D000000000003,6866                  BPM2611020005            COMMISSIONI                       
+ 630000001005COMMISSIONI SU BONIFICO DISPOSTO                                                                           
+ 640000001   021126C000000053874,59                                                                                     
+ EF05034                                                                                                                

@@ -83,5 +83,6 @@ public static class BerpApi
         BerpFinanziamenti.Mappa(api, scrivi);
         BerpIva.Mappa(api, scrivi);
         BerpImport.Mappa(api, scrivi, admin);
+        BerpOperazioni.Mappa(api, scrivi);
     }
 }

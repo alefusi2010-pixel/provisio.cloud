@@ -1,0 +1,34 @@
+name: Pubblicazione
+
+# Dopo un merge su main aggiorna previsio.cloud sul VPS OVH (runner self-hosted con etichetta previsio-vps).
+# Resta spenta finché nelle variabili del repository non c'è PUBBLICAZIONE_ATTIVA = true
+# (Settings → Secrets and variables → Actions → Variables): così nessun job resta in coda senza runner.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: pubblicazione
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verifiche:
+    if: vars.PUBBLICAZIONE_ATTIVA == 'true'
+    uses: ./.github/workflows/verifiche.yml
+
+  server:
+    name: Aggiorna previsio.cloud
+    needs: verifiche
+    runs-on: [ self-hosted, windows, previsio-vps ]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: Pubblica
+        shell: powershell
+        run: .\deploy\aggiorna.ps1

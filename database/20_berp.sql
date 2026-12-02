@@ -658,3 +658,10 @@ CREATE TABLE berp.DatiCaricamenti (
     il        DATETIME2(0)  NOT NULL CONSTRAINT DF_BerpDatiCar_Il DEFAULT (SYSUTCDATETIME())
 );
 GO
+
+/* Profili predefiniti per l'import dell'estratto conto da CSV: solo se la tabella è vuota. */
+IF NOT EXISTS (SELECT 1 FROM berp.ProfiliEstratto)
+INSERT INTO berp.ProfiliEstratto (nome, separatore, righeIntestazione, colData, colValuta, colDescrizione, colImporto, colDare, colAvere, formatoData, decimaleVirgola)
+VALUES (N'CSV standard (Data;Valuta;Descrizione;Importo)', N';', 1, 1, 2, 3, 4, NULL, NULL, 'DD/MM/YYYY', 1),
+       (N'CSV con Dare/Avere separati', N';', 1, 1, 2, 3, NULL, 4, 5, 'DD/MM/YYYY', 1);
+GO
