@@ -168,5 +168,42 @@ foreach (var f in Directory.GetFiles(Path.Combine(dir, "database"), "*.sql").Ord
     Verifica($"{nome}: {tabelle.Count} tabelle create solo se mancano", nonProtette.Count == 0, string.Join(", ", nonProtette));
 }
 
+Console.WriteLine("Incassi fatture da CSV");
+{
+    var csv = "\uFEFF1612079;1;Principale;1;1;2026-01-01 00:00:00.000;Alfa srl;IT02419480567;0;14,50;3,19;17,69;17,69;0,00;;2026-01-05 06:45:01.693\n"
+            + "1612122;5;Separata PA;1;PA/1;2026-01-01 00:00:00.000;Comune;80004330900;0;38,50;8,47;46,97;46,97;0,00;;2026-01-20 11:09:02.373\n"
+            + "1613060;2;Separata (HW);1;A/1;2026-01-02 00:00:00.000;Beta srl;02046650566;0;444,40;0,00;444,40;444,40;0,00;;NULL\n"
+            + "1613073;1;Principale;834;834;2026-01-02 00:00:00.000;Gamma;STRSVN75E25Z129S;1;-163,1147;-35,8852;-198,9999;-198,9999;0,00;;NULL\n"
+            + "1681256;1;Principale;66568;66568;2026-07-01 00:00:00.000;Delta;03907210789;0;92,7049;20,3951;113,10;85,40;27,70;SI;2026-07-20 10:00:00.000\n"
+            + "1700000;1;Principale;9;9;2026-07-01 00:00:00.000;Epsilon;01234567890;0;10,00;2,20;12,20;12,20;0,00;;2026-07-02 10:00:00.000\n"
+            + "1700001;1;Principale;10;10;2026-07-01 00:00:00.000;Zeta;01234567891;0;10,00;2,20;12,20;12,20;0,00;;2026-07-02 10:00:00.000\n"
+            + "riga rotta\n";
+    var err = new List<string>();
+    var righe = IncassiFatture.Leggi(new StringReader(csv), err);
+    Verifica("CSV incassi: righe lette e riga rotta segnalata", righe.Count == 7 && err.Count == 1, $"{righe.Count} {string.Join(";", err)}");
+    Verifica("CSV incassi: decimali con la virgola, NULL e nota di credito",
+        righe[0].Totale == 17.69m && righe[0].DataPagamento == new DateTime(2026, 1, 5, 6, 45, 1, 693) && righe[2].DataPagamento is null && righe[3].NotaCredito && righe[4].Parziale);
+    Verifica("numero completo: «1/PA» = «PA/1», zeri iniziali", IncassiFatture.Normalizza("1/pa") == "PA/1" && IncassiFatture.Normalizza(" PA/01") == "PA/1" && IncassiFatture.Normalizza("0087") == "87");
+    var d1 = new DateTime(2026, 1, 1); var d2 = new DateTime(2026, 1, 2); var d7 = new DateTime(2026, 7, 1);
+    var fatture = new List<IncassiFatture.Fattura>
+    {
+        new(1612079, 2026, 1, "1", d1, "TD01", "02419480567", 17.69m, null, null, "CRM", "", "V1"),       // stesso id
+        new(50, 2026, 1, "1/PA", d1, "TD01", "80004330900", 46.97m, null, null, "CRM", "PA", "VPA"),        // numero completo al contrario
+        new(51, 2026, 1, "A/1", d2, "TD01", "02046650566", 444.40m, null, null, "CRM", "A", "VA"),
+        new(52, 2026, 66568, "66568", d7, "TD01", "03907210789", 113.10m, null, null, "CRM", "", "V1"),
+        new(53, 2026, 9, "9", d7, "TD01", "01234567890", 12.20m, "Bonifico 01/07", null, "CRM", "", "V1"), // già incassata
+    };
+    var scad = new List<IncassiFatture.Scadenza> { new(1, "PA/1", d1, 46.97m, 0, "S") };
+    var es = IncassiFatture.Abbina(righe, fatture, scad);
+    string S(int i) => es[i].Stato;
+    Verifica("abbinata per id", S(0) == IncassiFatture.DaRegistrare && es[0].Metodo == "id", S(0));
+    Verifica("scadenza già saldata: esclusa", S(1) == IncassiFatture.GiaIncassata && es[1].Metodo == "numero completo", S(1));
+    Verifica("senza data di pagamento: da decidere", S(2) == IncassiFatture.SenzaData, S(2));
+    Verifica("nota di credito esclusa", S(3) == IncassiFatture.NotaDiCredito, S(3));
+    Verifica("pagamento parziale", S(4) == IncassiFatture.DaRegistrareParziale, S(4));
+    Verifica("incasso già presente in Previsio: escluso", S(5) == IncassiFatture.GiaIncassata, S(5));
+    Verifica("fattura assente: scartata", S(6) == IncassiFatture.NonTrovata, S(6));
+}
+
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
 return falliti == 0 ? 0 : 1;
