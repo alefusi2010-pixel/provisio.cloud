@@ -78,6 +78,7 @@ public static class BerpApi
         var admin = app.MapGroup("/api").RequireAuthorization(Accesso.Admin);
         BerpTabelle.Mappa(api, scrivi, admin);
         BerpContabilita.Mappa(api, scrivi);
+        BerpSezioniContrapposte.Mappa(api);
         BerpDocumenti.Mappa(api, scrivi);
         BerpBanche.Mappa(api, scrivi);
         BerpFinanziamenti.Mappa(api, scrivi);
