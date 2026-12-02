@@ -24,6 +24,9 @@ function Ok($t) { Write-Host "   $t" -ForegroundColor Green }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Apri PowerShell come Amministratore e rilancia lo script.' }
 New-Item -ItemType Directory -Force -Path $Cartella, "$Cartella\config", "$Cartella\backup" | Out-Null
+$log = "$Cartella\installazione-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+Start-Transcript -Path $log | Out-Null
+Write-Host "Registro di questa installazione: $log"
 
 Passo '1/7 Prerequisiti (già installati per tariffe.vip)'
 if (-not (& { try { dotnet --list-runtimes 2>$null } catch { '' } } | Select-String 'Microsoft.AspNetCore.App 10\.')) { throw 'Manca il runtime ASP.NET Core 10: lancia prima deploy\installa.ps1 di tariffe-it.' }
@@ -54,6 +57,7 @@ $imp = "$Cartella\importer\Previsio.Importer.exe"
 Ok 'Compilati e verificati'
 
 Passo '4/7 Backup dei database'
+icacls "$Cartella\backup" /grant 'NT Service\MSSQL$SQLEXPRESS:(OI)(CI)M' /T /Q | Out-Null   # SQL Server scrive i .bak con il suo account
 & $imp backup --cartella "$Cartella\backup" --altri $DbTariffe
 if ($LASTEXITCODE -ne 0) { throw 'Backup non riuscito: mi fermo prima di toccare il database.' }
 Ok "Backup in $Cartella\backup"
@@ -69,11 +73,14 @@ if (-not (Test-Path "IIS:\AppPools\$Pool")) {
 if ($LASTEXITCODE -ne 0) { throw 'Creazione delle tabelle non riuscita' }
 $berpDati = "$Cartella\config\berp-dati"
 if (Test-Path "$berpDati\*.json") {
-    & $imp berp-dati --cartella $berpDati
-    if ($LASTEXITCODE -ne 0) { Write-Host "   Dati BERP non caricati: nessuna tabella modificata. Riprova con: & '$imp' berp-dati --cartella '$berpDati' --simulazione" -ForegroundColor Yellow }
+    # prima una prova che annulla tutto alla fine, poi il caricamento vero solo se la prova è andata bene
+    & $imp berp-dati --cartella $berpDati --simulazione
+    if ($LASTEXITCODE -eq 0) { & $imp berp-dati --cartella $berpDati }
+    if ($LASTEXITCODE -ne 0) { Write-Host "   Dati BERP non caricati: nessuna tabella modificata. Mandami il registro $log" -ForegroundColor Yellow }
 } else { Write-Host "   Nessun dato BERP in $berpDati (le tabelle restano come sono)." -ForegroundColor Yellow }
-& $imp ifm-copia
-if ($LASTEXITCODE -ne 0) { Write-Host "   Copia delle tabelle IFM da $DbTariffe non riuscita: tariffe.vip resta com'è. Riprova con: & '$imp' ifm-copia --simulazione" -ForegroundColor Yellow }
+& $imp ifm-copia --simulazione
+if ($LASTEXITCODE -eq 0) { & $imp ifm-copia }
+if ($LASTEXITCODE -ne 0) { Write-Host "   Copia delle tabelle IFM da $DbTariffe non riuscita: tariffe.vip resta com'è. Mandami il registro $log" -ForegroundColor Yellow }
 
 Passo '6/7 IIS'
 $web = "$Cartella\web"
@@ -110,3 +117,4 @@ if (-not $utenti.Trim() -or $utenti -notmatch 'ADMIN') {
 
 Write-Host "`nFatto. Apri https://$Dominio (IFM su /ifm, BERP su /berp)." -ForegroundColor Green
 Write-Host "Controllo rapido: https://$Dominio/salute deve rispondere {""stato"":""ok""}."
+Stop-Transcript | Out-Null
