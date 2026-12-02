@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -107,6 +107,19 @@ string? Cartella(string nome)
     var repo = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", nome)); // dal repository
     return Directory.Exists(repo) ? repo : null;
 }
+// vecchio indirizzo del cruscotto (tariffe.vip/IFM) → nuovo. Confronto sensibile alle maiuscole: le rotte
+// MapGet non lo sono, e una rotta "/IFM/{*resto}" catturava anche "/ifm/", impediva ai file statici di rispondere
+// e rimandava all'infinito a "/ifm/" (ERR_TOO_MANY_REDIRECTS).
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path.Value ?? "";
+    if (p == "/IFM" || p.StartsWith("/IFM/", StringComparison.Ordinal))
+    {
+        ctx.Response.Redirect("/ifm/" + p[Math.Min(p.Length, 5)..] + ctx.Request.QueryString);
+        return;
+    }
+    await next();
+});
 // ifm/data non si serve mai: i dati del cruscotto stanno nel database
 app.Use(async (ctx, next) =>
 {
@@ -130,9 +143,6 @@ foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp") })
         }
     });
 }
-// vecchio indirizzo del cruscotto (tariffe.vip/IFM) → nuovo
-app.MapGet("/IFM", () => Results.Redirect("/ifm/"));
-app.MapGet("/IFM/{*resto}", (string? resto) => Results.Redirect("/ifm/" + resto));
 
 // ---------------- Pagine: home e accesso ----------------
 app.MapGet("/", (HttpContext ctx) => ctx.User.Identity?.IsAuthenticated == true
