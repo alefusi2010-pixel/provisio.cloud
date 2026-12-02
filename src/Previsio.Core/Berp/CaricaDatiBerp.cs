@@ -188,7 +188,8 @@ public sealed class CaricaDatiBerp
         try
         {
             if (v is JsonObject or JsonArray) return v.ToJsonString();
-            var e = v.GetValue<JsonElement>();
+            // un valore letto dal file è già un JsonElement; uno impostato dal piano (testo, numero) no: passa per il testo JSON
+            var e = v.TryGetValue<JsonElement>(out var el) ? el : JsonSerializer.Deserialize<JsonElement>(v.ToJsonString());
             if (t == typeof(string)) return e.ValueKind == JsonValueKind.String ? e.GetString()! : e.GetRawText();
             if (t == typeof(bool)) return e.ValueKind == JsonValueKind.True || (e.ValueKind == JsonValueKind.Number && e.GetDecimal() != 0) || (e.ValueKind == JsonValueKind.String && e.GetString() is "1" or "true");
             if (t == typeof(DateTime))
