@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Previsio.Core/Previsio.Core.csproj" />
+    <Project Path="src/Previsio.Importer/Previsio.Importer.csproj" />
+    <Project Path="src/Previsio.Web/Previsio.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Previsio.Verifiche/Previsio.Verifiche.csproj" />
+  </Folder>
+</Solution>

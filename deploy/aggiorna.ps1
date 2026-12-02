@@ -1,0 +1,35 @@
+﻿# Aggiornamento automatico di Previsio dopo un merge su main (lo lancia il runner GitHub sul VPS).
+# Compila, verifica, fa il backup del database, crea solo le tabelle mancanti e ripubblica il sito.
+# Non cancella mai tabelle né dati. Tiene gli ultimi 10 backup automatici di Previsio.
+param([string]$Cartella = 'C:\Previsio', [string]$Pool = 'Previsio')
+
+$ErrorActionPreference = 'Stop'
+$Pkg = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path "$Cartella\config\appsettings.Production.json")) { throw "Previsio non è ancora installato: lancia prima deploy\installa.ps1 come Amministratore." }
+
+Push-Location $Pkg
+try {
+    dotnet publish src\Previsio.Web\Previsio.Web.csproj -c Release -o "$Cartella\build\web" --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Compilazione del sito non riuscita' }
+    dotnet publish src\Previsio.Importer\Previsio.Importer.csproj -c Release -r win-x64 --self-contained false -o "$Cartella\importer" --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Compilazione dell''importatore non riuscita' }
+    dotnet run --project tests\Previsio.Verifiche -c Release --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Verifiche non superate: il sito resta alla versione di prima.' }
+} finally { Pop-Location }
+
+$imp = "$Cartella\importer\Previsio.Importer.exe"
+& $imp backup --cartella "$Cartella\backup\automatici"
+if ($LASTEXITCODE -ne 0) { throw 'Backup non riuscito: il database non è stato toccato.' }
+Get-ChildItem "$Cartella\backup\automatici" -Filter 'Previsio-*.bak' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10 | Remove-Item -Force
+& $imp db-init
+if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento delle tabelle non riuscito' }
+
+Import-Module WebAdministration
+if ((Get-WebAppPoolState -Name $Pool).Value -eq 'Started') { Stop-WebAppPool -Name $Pool; Start-Sleep 2 }
+try {
+    robocopy "$Cartella\build\web" "$Cartella\web" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copia del sito non riuscita (robocopy $LASTEXITCODE)" }
+} finally { Start-WebAppPool -Name $Pool }
+$r = Invoke-WebRequest -Uri 'http://localhost/salute' -Headers @{ Host = 'previsio.cloud' } -UseBasicParsing -TimeoutSec 60
+if ($r.Content -notmatch '"ok"') { throw "Il sito risponde ma non vede il database: $($r.Content)" }
+Write-Host 'Previsio aggiornato.' -ForegroundColor Green

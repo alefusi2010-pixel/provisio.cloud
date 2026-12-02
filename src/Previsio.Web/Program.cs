@@ -1,0 +1,139 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.FileProviders;
+using Previsio.Core.Data;
+using Previsio.Core.Ifm;
+using Previsio.Web;
+using Previsio.Web.Berp;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Configurazione fuori dal repository: sul server C:\Previsio\config\appsettings.Production.json (stringa di connessione).
+var cartellaConfig = builder.Configuration["CartellaConfig"] ?? (OperatingSystem.IsWindows() ? @"C:\Previsio\config" : null);
+if (cartellaConfig is not null && File.Exists(Path.Combine(cartellaConfig, "appsettings.Production.json")))
+    builder.Configuration.AddJsonFile(Path.Combine(cartellaConfig, "appsettings.Production.json"), optional: true, reloadOnChange: false);
+
+var cs = builder.Configuration.GetConnectionString("Previsio")
+         ?? throw new InvalidOperationException("Manca ConnectionStrings:Previsio (C:\\Previsio\\config\\appsettings.Production.json).");
+builder.Services.AddSingleton(new Db(cs));
+builder.Services.AddSingleton<IOperazioniIfm, SqlOperazioniIfm>();
+builder.Services.AddSingleton<ITesoreriaIfm, SqlTesoreriaIfm>();
+builder.Services.AddSingleton<IDatiIfm, SqlDatiIfm>();
+
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    // BERP usa già i nomi camelCase nelle colonne: niente conversione dei nomi, date senza ora come yyyy-MM-dd
+    o.SerializerOptions.PropertyNamingPolicy = null;
+    o.SerializerOptions.DictionaryKeyPolicy = null;
+    o.SerializerOptions.Converters.Add(new DataSenzaOra());
+    o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString;
+});
+
+builder.Services.AddAuthentication(Accesso.Schema).AddCookie(Accesso.Schema, o =>
+{
+    o.Cookie.Name = "previsio";
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Strict;
+    o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    o.ExpireTimeSpan = TimeSpan.FromHours(10);
+    o.SlidingExpiration = true;
+    o.LoginPath = "/accedi";
+    o.Events.OnRedirectToLogin = ctx =>
+    {
+        // le API rispondono 401 (le interfacce mostrano il login), le pagine portano alla pagina di accesso
+        if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/admin/api"))
+        { ctx.Response.StatusCode = 401; return Task.CompletedTask; }
+        ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
+    o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
+});
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy(Accesso.Lettura, p => p.RequireAuthenticatedUser());
+    o.AddPolicy(Accesso.Scrittura, p => p.RequireRole("ADMIN", "CONTABILE"));
+    o.AddPolicy(Accesso.Admin, p => p.RequireRole("ADMIN"));
+});
+
+var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Le scritture via API richiedono la stessa origine (o l'header X-BERP che solo l'interfaccia di BERP manda):
+// insieme al cookie SameSite=Strict blocca le richieste da altri siti.
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path;
+    if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
+        && (p.StartsWithSegments("/api") || p.StartsWithSegments("/admin/api"))
+        && !Accesso.StessaOrigine(ctx.Request) && ctx.Request.Headers["X-BERP"] != "1")
+    {
+        ctx.Response.StatusCode = 403;
+        return;
+    }
+    if (p.StartsWithSegments("/api") || p.StartsWithSegments("/admin/api")) ctx.Response.Headers.CacheControl = "no-store";
+    await next();
+});
+
+// ---------------- Interfacce statiche ----------------
+var cartellaApp = new[]
+{
+    Path.Combine(app.Environment.ContentRootPath, "app"),                                   // sito pubblicato
+    Path.Combine(AppContext.BaseDirectory, "app"),                                          // bin di dotnet run
+}.FirstOrDefault(Directory.Exists);
+string? Cartella(string nome)
+{
+    var c = cartellaApp is null ? null : Path.Combine(cartellaApp, nome);
+    if (c is not null && Directory.Exists(c)) return c;
+    var repo = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", nome)); // dal repository
+    return Directory.Exists(repo) ? repo : null;
+}
+// ifm/data non si serve mai: i dati del cruscotto stanno nel database
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/ifm/data", StringComparison.OrdinalIgnoreCase)) { ctx.Response.StatusCode = 404; return; }
+    await next();
+});
+foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp") })
+{
+    var dir = Cartella(nome);
+    if (dir is null) continue;
+    var fp = new PhysicalFileProvider(dir);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp, RequestPath = url });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = fp,
+        RequestPath = url,
+        OnPrepareResponse = c =>
+        {
+            // le pagine si ricaricano sempre, gli asset con l'hash nel nome si tengono in cache
+            c.Context.Response.Headers.CacheControl = c.File.Name.EndsWith(".html") || c.File.Name == "config.js" ? "no-cache" : "public, max-age=604800";
+        }
+    });
+}
+// vecchio indirizzo del cruscotto (tariffe.vip/IFM) → nuovo
+app.MapGet("/IFM", () => Results.Redirect("/ifm/"));
+app.MapGet("/IFM/{*resto}", (string? resto) => Results.Redirect("/ifm/" + resto));
+
+// ---------------- Pagine: home e accesso ----------------
+app.MapGet("/", (HttpContext ctx) => ctx.User.Identity?.IsAuthenticated == true
+    ? Results.Content(Pagine.Home(ctx.User), "text/html; charset=utf-8")
+    : Results.Redirect("/accedi"));
+app.MapGet("/accedi", (string? ReturnUrl) => Results.Content(Pagine.Accedi(ReturnUrl), "text/html; charset=utf-8"));
+app.MapGet("/esci", async (HttpContext ctx) => { await ctx.SignOutAsync(Accesso.Schema); return Results.Redirect("/accedi"); });
+
+// ---------------- API ----------------
+// controllo rapido per chi installa: risponde ok solo se il database risponde (nessun dato esposto)
+app.MapGet("/salute", async (Db db) =>
+{
+    try { using var c = await db.ApriAsync(); await Dapper.SqlMapper.ExecuteScalarAsync<int>(c, "SELECT 1"); return Results.Json(new { stato = "ok" }); }
+    catch { return Results.Json(new { stato = "database non raggiungibile" }, statusCode: 503); }
+});
+Accesso.Mappa(app);       // /api/auth/*, /api/utenti
+IfmApi.Mappa(app);        // /admin/api/ifm/* (stessi indirizzi di prima: l'interfaccia del cruscotto non cambia)
+BerpApi.Mappa(app);       // /api/* del gestionale
+
+app.Run();

@@ -1,0 +1,17 @@
+{
+ "saldoIniziale": 48250,
+ "saldoFinale": 53874.59,
+ "entrate": 15418.27,
+ "uscite": 9793.68,
+ "squadratura": 0,
+ "movimenti": 5,
+ "errori": 0,
+ "primo": {
+  "dataValuta": "2026-11-02",
+  "dataOperazione": "2026-11-02",
+  "importo": 12000,
+  "causaleAbi": "48",
+  "riferimento": "BPM2611020001",
+  "descrizione": "BONIF. VS. FAVORE YYY02112026 CLIENTE ESEMPIO S.R.L. VIA ROMA 1 MILANO IT60X0542811101000000123456 GIROCONTO"
+ }
+}

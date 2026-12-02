@@ -1,0 +1,42 @@
+# Previsio: installazione su previsio.cloud
+
+Previsio mette insieme il cruscotto finanziario IFM (`/ifm`) e la contabilità BERP (`/berp`) con un solo login.
+Gira sullo stesso VPS OVH di tariffe.vip, con un sito IIS e un database propri. tariffe.vip non viene toccato:
+le tabelle IFM vengono **copiate** dal database di tariffe, mai spostate o cancellate.
+
+## Prima installazione (sul VPS, PowerShell come Amministratore)
+1. Clona il repository, ad esempio in `C:\Previsio\sorgente`.
+2. Copia i dati estratti da BERP (archivio `berp-dati-*.tar.gz`, non è nel repository) in `C:\Previsio\config\berp-dati\`.
+3. Lancia:
+   ```
+   Set-ExecutionPolicy -Scope Process Bypass -Force
+   .\deploy\installa.ps1
+   ```
+   Lo script, in ordine: controlla .NET 10 e SQL Server, crea la configurazione, compila e lancia le verifiche,
+   **fa il backup** dei database `Previsio` (se c'è) e `TariffeIt`, crea solo le tabelle mancanti, carica i dati BERP
+   nelle tabelle vuote, copia le tabelle IFM da tariffe, crea il sito IIS `previsio.cloud` e chiede il primo utente amministratore.
+4. Controllo: `https://previsio.cloud/salute` deve rispondere `{"stato":"ok"}`.
+
+## Cloudflare
+Il DNS di previsio.cloud punta già al VPS. Senza certificato sul server usa la modalità SSL «Flexible»;
+per «Full (strict)» crea un Origin Certificate in Cloudflare, importalo nel certificato del computer (LocalMachine\My) e rilancia `installa.ps1`.
+
+## Comandi utili dell'importatore (`C:\Previsio\importer\Previsio.Importer.exe`)
+| Comando | Cosa fa |
+|---|---|
+| `backup [--altri TariffeIt]` | backup COPY_ONLY verificato in `C:\Previsio\backup` |
+| `db-init` | crea le tabelle mancanti (rifiuta script con DROP/TRUNCATE) |
+| `utente --username x --ruolo ADMIN\|CONTABILE\|LETTURA` | crea o aggiorna un utente (password al prompt) |
+| `utente --elenco` / `utente --username x --disattiva` | elenco / disattivazione |
+| `berp-dati --cartella … [--simulazione]` | carica i dati BERP solo nelle tabelle vuote, tutto o niente |
+| `ifm-copia [--simulazione]` | copia lo schema `ifm` dal database di tariffe, solo nelle tabelle vuote |
+
+## Pubblicazione automatica
+Dopo un merge su `main`, il workflow «Pubblicazione» lancia `deploy/aggiorna.ps1` sul VPS (backup, tabelle mancanti, sito).
+Si attiva registrando sul VPS un runner GitHub per questo repository con etichetta `previsio-vps` e impostando
+la variabile del repository `PUBBLICAZIONE_ATTIVA` = `true`.
+
+## Cosa non è ancora attivo
+Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
+contabilizzazione automatica di ammortamenti e ratei/risconti, assistente AI. BERP lo dice con un messaggio chiaro
+quando si prova a usarli; i dati esistenti (fatture fornitori 2026, fatture CRM, registri 2025) sono già caricati.
