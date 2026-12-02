@@ -1,8 +1,7 @@
 name: Pubblicazione
 
 # Dopo un merge su main aggiorna previsio.cloud sul VPS OVH (runner self-hosted con etichetta previsio-vps).
-# Resta spenta finché nelle variabili del repository non c'è PUBBLICAZIONE_ATTIVA = true
-# (Settings → Secrets and variables → Actions → Variables): così nessun job resta in coda senza runner.
+# Il runner si registra una volta sola con deploy\registra-runner.ps1. Finché non c'è, il lavoro resta in coda e parte appena il runner si collega.
 on:
   push:
     branches: [ main ]
@@ -17,7 +16,6 @@ permissions:
 
 jobs:
   verifiche:
-    if: vars.PUBBLICAZIONE_ATTIVA == 'true'
     uses: ./.github/workflows/verifiche.yml
 
   server:

@@ -32,9 +32,17 @@ per «Full (strict)» crea un Origin Certificate in Cloudflare, importalo nel ce
 | `ifm-copia [--simulazione]` | copia lo schema `ifm` dal database di tariffe, solo nelle tabelle vuote |
 
 ## Pubblicazione automatica
-Dopo un merge su `main`, il workflow «Pubblicazione» lancia `deploy/aggiorna.ps1` sul VPS (backup, tabelle mancanti, sito).
-Si attiva registrando sul VPS un runner GitHub per questo repository con etichetta `previsio-vps` e impostando
-la variabile del repository `PUBBLICAZIONE_ATTIVA` = `true`.
+Dopo ogni merge su `main` il workflow «Pubblicazione» lancia `deploy/aggiorna.ps1` sul VPS: compila, verifica,
+fa il backup, crea le tabelle mancanti e ripubblica il sito. Se qualcosa non va il sito resta alla versione di prima.
+
+Attivazione, una volta sola dopo `installa.ps1` (PowerShell come Amministratore):
+```
+Set-ExecutionPolicy -Scope Process Bypass -Force
+C:\Previsio\sorgente\deploy\registra-runner.ps1
+```
+Lo script chiede il codice di registrazione che GitHub mostra in provisio.cloud → Settings → Actions → Runners →
+New self-hosted runner (la stringa dopo `--token`). Installa un secondo servizio in `C:\actions-runner-previsio`
+con etichetta `previsio-vps`; il runner di tariffe-it non viene toccato.
 
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
