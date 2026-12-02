@@ -5,7 +5,7 @@ using Previsio.Importer;
 
 // Importatore Previsio: crea le tabelle, carica i dati e gestisce utenti e backup.
 // Uso: Previsio.Importer <comando> [--opzione valore]
-//   backup      backup COPY_ONLY del database (e di altri)    [--cartella C:\Previsio\backup] [--altri TariffeIt]
+//   backup      backup COPY_ONLY del database (e di altri)    [--cartella C:\Previsio\backup] [--altri Tariffe]
 //   db-init     crea database e tabelle mancanti (mai DROP)   [--utente-web "IIS APPPOOL\Previsio"]
 //   utente      crea/aggiorna un utente                        --username x --ruolo ADMIN|CONTABILE|LETTURA [--nome N] [--email E] | --disattiva | --elenco
 //   berp-dati   carica i dati estratti da BERP (tabelle vuote) --cartella percorso [--simulazione]
@@ -26,12 +26,12 @@ if (opz.Comando is null or "aiuto" or "help" or "--help")
     Console.WriteLine("""
         Comandi: backup | db-init | utente | berp-dati | ifm-copia | ifm-dati
         Ordine consigliato per la prima installazione:
-          Previsio.Importer backup --altri TariffeIt
+          Previsio.Importer backup --altri Tariffe
           Previsio.Importer db-init --utente-web "IIS APPPOOL\Previsio"
           Previsio.Importer utente --username paolo --ruolo ADMIN
           Previsio.Importer berp-dati --cartella C:\Previsio\config\berp-dati --simulazione
           Previsio.Importer berp-dati --cartella C:\Previsio\config\berp-dati
-          Previsio.Importer ifm-copia --da "Server=.;Database=TariffeIt;Trusted_Connection=True;TrustServerCertificate=True"
+          Previsio.Importer ifm-copia --da "Server=.;Database=Tariffe;Trusted_Connection=True;TrustServerCertificate=True"
         """);
     return opz.Comando is null ? 1 : 0;
 }
