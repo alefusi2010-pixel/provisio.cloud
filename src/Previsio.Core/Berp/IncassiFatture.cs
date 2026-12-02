@@ -7,7 +7,7 @@ namespace Previsio.Core.Berp;
 
 /// <summary>
 /// Incassi delle fatture attive da un file CSV estratto dal gestionale (una riga per fattura, con importo pagato e data
-/// del pagamento). Per ora c'è solo la SIMULAZIONE: legge il file e il database, abbina ogni riga a una fattura di Previsio
+/// del pagamento) sulla banca indicata con --banca. Per ora c'è solo la SIMULAZIONE: legge il file e il database, abbina ogni riga a una fattura di Previsio
 /// e scrive un report, senza scrivere nulla nel database.
 ///
 /// Tracciato (separatore «;», senza intestazione, decimali con la virgola, UTF-8):
@@ -152,7 +152,7 @@ public static class IncassiFatture
     }
 
     /// <summary>Simulazione: legge file e database, scrive il report CSV e stampa il riepilogo. Non scrive nulla nel database.</summary>
-    public static async Task<int> SimulaAsync(Db db, string file, string report, Action<string>? log = null)
+    public static async Task<int> SimulaAsync(Db db, string file, string report, string? banca, Action<string>? log = null)
     {
         log ??= Console.WriteLine;
         if (!File.Exists(file)) throw new FileNotFoundException($"File non trovato: {file}");
@@ -177,6 +177,16 @@ public static class IncassiFatture
             "SELECT id, codice, descrizione, iban, contoId, attivo FROM berp.Banche ORDER BY id")).ToList();
         var registri = (await c.QueryAsync<(int id, string codice, string descrizione, string tipo, string sezionale)>(
             "SELECT id, codice, descrizione, tipo, sezionale FROM berp.RegistriIva WHERE tipo = 'V' ORDER BY id")).ToList();
+
+        // banca degli incassi: id, codice o IBAN di berp.Banche
+        var scelta = banca is null ? default : banche.FirstOrDefault(b => b.id.ToString() == banca.Trim()
+            || b.codice.Equals(banca.Trim(), StringComparison.OrdinalIgnoreCase)
+            || (b.iban ?? "").Replace(" ", "").Equals(banca.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+        string? problemaBanca = banca is null ? "non indicata (aggiungi --banca con id, codice o IBAN)"
+            : scelta.codice is null ? $"«{banca}» non trovata in Previsio"
+            : scelta.contoId is null ? $"{scelta.descrizione}: manca il conto contabile collegato (Tabelle › Banche)"
+            : !scelta.attivo ? $"{scelta.descrizione}: banca non attiva" : null;
+        log(problemaBanca is null ? $"Banca degli incassi: {scelta.codice} · {scelta.descrizione} {scelta.iban}" : $"ATTENZIONE banca: {problemaBanca}");
 
         log($"Previsio: {fatture.Count:N0} fatture attive dal {dal:dd/MM/yyyy} al {al:dd/MM/yyyy} " +
             $"({fatture.Count(f => f.movimentoId is not null):N0} con registrazione propria in prima nota), {scadenze.Count:N0} scadenze clienti");
@@ -204,7 +214,8 @@ public static class IncassiFatture
         if (conNote > 0) log($"Righe abbinate con un avviso (totale, P.IVA, doppioni): {conNote:N0}, vedi la colonna «note» del report");
 
         log("");
-        log("Banche in Previsio (per scegliere il conto degli incassi):");
+        log(problemaBanca is null ? $"Gli incassi andrebbero su: {scelta.codice} · {scelta.descrizione}" : $"Banca da sistemare prima dell'import: {problemaBanca}");
+        log("Banche in Previsio:");
         foreach (var b in banche) log($"  {b.id,3} {b.codice,-10} {b.descrizione} {b.iban}{(b.contoId is null ? " · senza conto contabile" : "")}{(b.attivo ? "" : " · non attiva")}");
         log("Registri IVA vendite: " + string.Join(", ", registri.Select(r => $"{r.codice} (sezionale «{r.sezionale}»)")));
 
@@ -212,13 +223,14 @@ public static class IncassiFatture
         await using (var w = new StreamWriter(report, false, new UTF8Encoding(true)))
         {
             await w.WriteLineAsync("esito;abbinata per;riga file;id gestionale;sezionale;numero;data fattura;cliente;partita IVA;totale;pagato;residuo;data pagamento;" +
-                "id Previsio;numero Previsio;registro Previsio;totale Previsio;incasso Previsio;scadenze Previsio;stato scadenze;note");
+                "id Previsio;numero Previsio;registro Previsio;totale Previsio;incasso Previsio;scadenze Previsio;stato scadenze;banca;note");
             foreach (var e in esiti)
             {
                 var r = e.Riga; var f = e.Fattura;
                 string[] v = [e.Stato, e.Metodo ?? "", r.NumeroRiga.ToString(), r.IdSorgente, r.Sezionale, r.NumeroCompleto, r.Data.ToString("dd/MM/yyyy"), r.Cliente, r.PartitaIva,
                     r.Totale.ToString("0.00", It), r.Pagato.ToString("0.00", It), r.Residuo.ToString("0.00", It), r.DataPagamento?.ToString("dd/MM/yyyy") ?? "",
-                    f?.id.ToString() ?? "", f?.numeroCompleto ?? "", f?.registro ?? "", f?.totale.ToString("0.00", It) ?? "", f?.incasso ?? "", e.Scadenze.ToString(), e.StatoScadenze ?? "", e.Note];
+                    f?.id.ToString() ?? "", f?.numeroCompleto ?? "", f?.registro ?? "", f?.totale.ToString("0.00", It) ?? "", f?.incasso ?? "", e.Scadenze.ToString(), e.StatoScadenze ?? "",
+                    e.Stato.StartsWith("da registrare") && problemaBanca is null ? scelta.codice : "", e.Note];
                 await w.WriteLineAsync(string.Join(";", v.Select(x => x.Replace(';', ',').Replace('\n', ' ').Replace('\r', ' '))));
             }
         }
