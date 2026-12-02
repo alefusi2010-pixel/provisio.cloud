@@ -2,7 +2,7 @@
 # Uso: PowerShell come Amministratore, nella cartella del repository:
 #   Set-ExecutionPolicy -Scope Process Bypass -Force
 #   .\deploy\installa.ps1
-# Parametri facoltativi: -Cartella C:\Previsio  -SitoIIS previsio.cloud  -Dominio previsio.cloud  -DbTariffe TariffeIt
+# Parametri facoltativi: -Cartella C:\Previsio  -SitoIIS previsio.cloud  -Dominio previsio.cloud  -DbTariffe Tariffe
 # Si può rilanciare: ricompila, ripubblica e crea solo le tabelle mancanti. Non cancella mai tabelle né dati.
 # Prima di toccare il database fa un backup COPY_ONLY di Previsio e del database di tariffe (dove oggi vivono le tabelle IFM).
 
@@ -11,7 +11,7 @@ param(
     [string]$SitoIIS  = 'previsio.cloud',
     [string]$Dominio  = 'previsio.cloud',
     [string]$Istanza  = '.\SQLEXPRESS',
-    [string]$DbTariffe = 'TariffeIt'
+    [string]$DbTariffe = 'Tariffe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,7 +88,10 @@ if ((Get-WebAppPoolState -Name $Pool).Value -eq 'Started') { Stop-WebAppPool -Na
 robocopy "$Cartella\build\web" $web /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copia del sito non riuscita (robocopy $LASTEXITCODE)" }
 icacls $web /grant 'IIS_IUSRS:(OI)(CI)RX' /T /Q | Out-Null
-icacls "$Cartella\config" /inheritance:r /grant 'BUILTIN\Administrators:(OI)(CI)F' 'NT AUTHORITY\SYSTEM:(OI)(CI)F' "IIS AppPool\$($Pool):(OI)(CI)R" /T /Q | Out-Null
+# permessi solo sulla cartella (senza /T: sui file i flag (OI)(CI) non valgono e il file restava senza permessi),
+# poi i file ereditano dalla cartella
+icacls "$Cartella\config" /inheritance:r /grant 'BUILTIN\Administrators:(OI)(CI)F' 'NT AUTHORITY\SYSTEM:(OI)(CI)F' "IIS AppPool\$($Pool):(OI)(CI)R" /Q | Out-Null
+Get-ChildItem "$Cartella\config" -Recurse -Force | ForEach-Object { icacls $_.FullName /reset /Q | Out-Null }
 if (-not (Get-Website -Name $SitoIIS -ErrorAction SilentlyContinue)) {
     New-Website -Name $SitoIIS -PhysicalPath $web -ApplicationPool $Pool -HostHeader $Dominio -Port 80 | Out-Null
     New-WebBinding -Name $SitoIIS -Protocol http -Port 80 -HostHeader "www.$Dominio"

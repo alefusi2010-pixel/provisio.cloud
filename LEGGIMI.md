@@ -13,7 +13,7 @@ le tabelle IFM vengono **copiate** dal database di tariffe, mai spostate o cance
    .\deploy\installa.ps1
    ```
    Lo script, in ordine: controlla .NET 10 e SQL Server, crea la configurazione, compila e lancia le verifiche,
-   **fa il backup** dei database `Previsio` (se c'è) e `TariffeIt`, crea solo le tabelle mancanti, carica i dati BERP
+   **fa il backup** dei database `Previsio` (se c'è) e `Tariffe`, crea solo le tabelle mancanti, carica i dati BERP
    nelle tabelle vuote, copia le tabelle IFM da tariffe, crea il sito IIS `previsio.cloud` e chiede il primo utente amministratore.
 4. Controllo: `https://previsio.cloud/salute` deve rispondere `{"stato":"ok"}`.
 
@@ -24,7 +24,7 @@ per «Full (strict)» crea un Origin Certificate in Cloudflare, importalo nel ce
 ## Comandi utili dell'importatore (`C:\Previsio\importer\Previsio.Importer.exe`)
 | Comando | Cosa fa |
 |---|---|
-| `backup [--altri TariffeIt]` | backup COPY_ONLY verificato in `C:\Previsio\backup` |
+| `backup [--altri Tariffe]` | backup COPY_ONLY verificato in `C:\Previsio\backup` |
 | `db-init` | crea le tabelle mancanti (rifiuta script con DROP/TRUNCATE) |
 | `utente --username x --ruolo ADMIN\|CONTABILE\|LETTURA` | crea o aggiorna un utente (password al prompt) |
 | `utente --elenco` / `utente --username x --disattiva` | elenco / disattivazione |
