@@ -59,6 +59,22 @@ builder.Services.AddAuthorization(o =>
 
 var app = builder.Build();
 
+// Dietro Cloudflare: il sito riceve http dal proxy, ma l'header X-Forwarded-Proto dice come è arrivato il visitatore.
+// Se è arrivato in https il sito lo sa (cookie Secure, link corretti); se è arrivato in http lo rimanda a https.
+// Le richieste dirette al server (senza header, es. il controllo di aggiorna.ps1 su localhost) restano come sono.
+app.Use(async (ctx, next) =>
+{
+    var proto = ctx.Request.Headers["X-Forwarded-Proto"].ToString();
+    if (proto.Equals("https", StringComparison.OrdinalIgnoreCase)) ctx.Request.Scheme = "https";
+    else if (proto.Equals("http", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.Redirect($"https://{ctx.Request.Host}{ctx.Request.PathBase}{ctx.Request.Path}{ctx.Request.QueryString}", permanent: true);
+        return;
+    }
+    if (ctx.Request.IsHttps) ctx.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
+    await next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
 
