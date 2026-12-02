@@ -136,7 +136,10 @@ public sealed class CaricaDatiBerp
             using (var cmd = new SqlCommand($"SELECT TOP 0 * FROM {tabella}", c, tx))
             using (var r = await cmd.ExecuteReaderAsync(CommandBehavior.SchemaOnly | CommandBehavior.KeyInfo))
                 dt.Load(r);
-            foreach (DataColumn col in dt.Columns) { col.ReadOnly = false; col.AllowDBNull = true; col.AutoIncrement = false; }
+            // i vincoli li controlla SQL Server: nel DataTable una chiave vuota (identità lasciata al server) sembrerebbe un doppione
+            dt.PrimaryKey = null;
+            dt.Constraints.Clear();
+            foreach (DataColumn col in dt.Columns) { col.ReadOnly = false; col.AllowDBNull = true; col.AutoIncrement = false; col.Unique = false; }
             var identita = await c.ExecuteScalarAsync<string?>("SELECT name FROM sys.identity_columns WHERE object_id = OBJECT_ID(@t)", new { t = tabella }, tx);
             var conId = false;
             var n = 0;
@@ -188,7 +191,8 @@ public sealed class CaricaDatiBerp
         try
         {
             if (v is JsonObject or JsonArray) return v.ToJsonString();
-            var e = v.GetValue<JsonElement>();
+            // un valore letto dal file è già un JsonElement; uno impostato dal piano (testo, numero) no: passa per il testo JSON
+            var e = v is JsonValue jv && jv.TryGetValue<JsonElement>(out var el) ? el : JsonSerializer.Deserialize<JsonElement>(v.ToJsonString());
             if (t == typeof(string)) return e.ValueKind == JsonValueKind.String ? e.GetString()! : e.GetRawText();
             if (t == typeof(bool)) return e.ValueKind == JsonValueKind.True || (e.ValueKind == JsonValueKind.Number && e.GetDecimal() != 0) || (e.ValueKind == JsonValueKind.String && e.GetString() is "1" or "true");
             if (t == typeof(DateTime))
