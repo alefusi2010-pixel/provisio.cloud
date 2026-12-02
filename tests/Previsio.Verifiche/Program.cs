@@ -104,6 +104,60 @@ Console.WriteLine("Bilancio a sezioni contrapposte");
     Verifica("Excel con i due prospetti", fogli.ContainsKey("Stato patrimoniale") && fogli.ContainsKey("Conto economico") && fogli["Stato patrimoniale"].Count > 5);
 }
 
+Console.WriteLine("News fiscali");
+{
+    // feed come quelli veri di Agenzia delle Entrate, FiscoOggi e Gazzetta Ufficiale (RSS 2.0) e un Atom
+    var rss = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0"><channel><title>Prova</title>
+        <item><title>Fattura elettronica, dal 1° gennaio nuove specifiche tecniche per l&#8217;invio allo SDI</title>
+          <link>https://www.fiscooggi.it/portale/-/fattura-elettronica-nuove-specifiche</link>
+          <description>&lt;p&gt;Il provvedimento aggiorna i &lt;b&gt;codici natura&lt;/b&gt; e i tipi documento TD.&lt;/p&gt;</description>
+          <pubDate>Wed, 02 Dec 2026 16:59:00 GMT</pubDate></item>
+        <item><title>Concorso pubblico per 50 funzionari</title><link>https://www.agenziaentrate.gov.it/portale/-/concorso</link><pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate></item>
+        <item><title>LEGGE 18 novembre 2026, n.222</title><link>http://www.gazzettaufficiale.it/eli/id/2026/12/02/26G00236/SG</link>
+          <content:encoded>Disposizioni per l'istituzione di spazi adibiti all'allattamento.</content:encoded><pubDate>Wed, 02 Dec 2026 17:58:15 GMT</pubDate></item>
+        <item><title>Senza link</title></item>
+        </channel></rss>
+        """;
+    var voci = Previsio.Core.News.LettoreFeed.Leggi(rss, new DateTime(2026, 12, 2, 20, 0, 0, DateTimeKind.Utc));
+    Verifica("RSS: tre notizie con link", voci.Count == 3, voci.Count.ToString());
+    Verifica("RSS: data in UTC", voci[0].PubblicataIl == new DateTime(2026, 12, 2, 16, 59, 0), voci[0].PubblicataIl.ToString("o"));
+    Verifica("RSS: HTML tolto e apostrofo decodificato", voci[0].Sommario == "Il provvedimento aggiorna i codici natura e i tipi documento TD." && voci[0].Titolo.Contains("l’invio"), voci[0].Sommario);
+    Verifica("RSS: content:encoded come sommario", voci[2].Sommario?.StartsWith("Disposizioni") == true);
+    var guv = Previsio.Core.News.LettoreFeed.OggettoComeTitolo(new("AGENZIA DELLE ENTRATE - PROVVEDIMENTO 20 novembre 2026", "http://x/1", "Approvazione delle specifiche tecniche per le fatture elettroniche. (26A06280)", DateTime.Today));
+    Verifica("Gazzetta: l'oggetto diventa il titolo", guv.Titolo == "Approvazione delle specifiche tecniche per le fatture elettroniche." && guv.Sommario!.StartsWith("AGENZIA"), guv.Titolo);
+    var atom = Previsio.Core.News.LettoreFeed.Leggi("""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Circolare IVA</title><link rel="alternate" href="https://example.org/a"/><updated>2026-11-30T10:00:00+01:00</updated><summary>Testo</summary></entry></feed>""");
+    Verifica("Atom", atom.Count == 1 && atom[0].Url == "https://example.org/a" && atom[0].PubblicataIl == new DateTime(2026, 11, 30, 9, 0, 0));
+
+    var fe = Previsio.Core.News.ClassificatoreNews.Valuta(voci[0].Titolo, voci[0].Sommario, 3);
+    Verifica("fattura elettronica: pertinente e tocca le fatture", fe.Pertinente && fe.ImpattoSoftware && fe.AreeImpatto.Contains("Fatture attive e passive (SDI)") && fe.Argomenti.Contains("Fatturazione elettronica"),
+        $"{fe.Punteggio} {string.Join(",", fe.AreeImpatto)}");
+    var conc = Previsio.Core.News.ClassificatoreNews.Valuta(voci[1].Titolo, voci[1].Sommario, 2);
+    Verifica("concorso: non pertinente", !conc.Pertinente && !conc.ImpattoSoftware, conc.Punteggio.ToString());
+    var gu = Previsio.Core.News.ClassificatoreNews.Valuta(voci[2].Titolo, voci[2].Sommario, 2);
+    Verifica("legge non fiscale della Gazzetta: scartata", !gu.Pertinente, gu.Punteggio.ToString());
+    var tasso = Previsio.Core.News.ClassificatoreNews.Valuta("DECRETO 10 dicembre 2026: modifica del saggio degli interessi legali", "Il tasso di interesse legale è fissato al 2% dal 1° gennaio 2027.", 2);
+    Verifica("tasso legale: tocca gli F24", tasso.Pertinente && tasso.AreeImpatto.Contains("Modelli F24"), $"{tasso.Punteggio} {string.Join(",", tasso.AreeImpatto)}");
+    var commento = Previsio.Core.News.ClassificatoreNews.Valuta("Dentro “Gli immobili in Italia”: focus sui loro utilizzi", "Tra gli approfondimenti presenti nel volume, l’analisi degli impieghi delle abitazioni", 1);
+    Verifica("approfondimento statistico: niente impatto", !commento.ImpattoSoftware);
+
+    Verifica("stessa notizia in http e https", Previsio.Core.News.AggiornaNews.Chiave("http://www.gazzettaufficiale.it/eli/x") == Previsio.Core.News.AggiornaNews.Chiave("https://www.gazzettaufficiale.it/eli/x/"));
+    var ora = new DateTime(2026, 12, 3, 2, 30, 0);
+    var cand = new List<Previsio.Core.News.Candidato>();
+    for (var k = 0; k < 5; k++) cand.Add(new(k + 1, 1, ora.AddHours(-k), 10));          // 5 dalla fonte 1, tutte di oggi
+    cand.Add(new(10, 2, ora.AddDays(-1), 6)); cand.Add(new(11, 3, ora.AddDays(-2), 5)); cand.Add(new(12, 4, ora.AddDays(-3), 9));
+    cand.Add(new(13, 5, ora.AddDays(-1), 2));                                              // poco rilevante
+    cand.Add(new(14, 6, ora.AddDays(-40), 20));                                            // troppo vecchia
+    var scelte = Previsio.Core.News.AggiornaNews.ScegliInEvidenza(cand, ora);
+    Verifica("box: 6 notizie, massimo 2 per fonte, solo rilevanti e recenti", scelte.SequenceEqual([1, 2, 10, 11, 12]) || (scelte.Count == 5 && !scelte.Contains(13) && !scelte.Contains(14) && scelte.Count(x => x <= 5) == 2),
+        string.Join(",", scelte));
+    cand.Add(new(15, 7, ora.AddDays(-4), 8));
+    Verifica("box: arriva a 6", Previsio.Core.News.AggiornaNews.ScegliInEvidenza(cand, ora).Count == 6);
+    var (sqlF, _) = Previsio.Web.NewsApi.Filtro("iva 50%", null, null, null, null, false, false);
+    Verifica("ricerca: una condizione per parola, solo rilevanti", Regex.Matches(sqlF, "LIKE @q0").Count == 5 && sqlF.Contains("@q1") && sqlF.Contains("punteggio >="), sqlF);
+}
+
 Console.WriteLine("Script SQL");
 foreach (var f in Directory.GetFiles(Path.Combine(dir, "database"), "*.sql").OrderBy(x => x))
 {

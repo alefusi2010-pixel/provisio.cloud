@@ -18,3 +18,44 @@
 .sc-tabella{table-layout:fixed;width:100%;min-width:640px}
 .sc-tabella th:nth-child(odd){width:34%}.sc-tabella th:nth-child(even){width:16%}
 .sc-tabella td.sc-voce{overflow-wrap:anywhere}
+/* Previsio: news fiscali (box del cruscotto e Archivio news) */
+.nw-box{background:var(--sup);border:1px solid var(--bordo);border-radius:var(--r);box-shadow:var(--ombra);padding:18px 20px;margin:0 auto 28px;max-width:1100px;text-align:left}
+.nw-testa{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.nw-testa h2{margin:0;display:inline-flex;align-items:center;gap:8px;font-size:17px}
+.nw-testa h2 svg{color:var(--acc)}
+.nw-agg{color:var(--muto);font-size:12.5px;flex:1 1 260px}
+.nw-link{font-weight:600;color:var(--acc);text-decoration:none;white-space:nowrap}
+.nw-link:hover{text-decoration:underline}
+.nw-griglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.nw-elenco{display:flex;flex-direction:column;gap:10px}
+.nw-voce{border:1px solid var(--bordo);border-radius:var(--r);padding:12px 14px;background:var(--sup);display:flex;flex-direction:column;gap:6px;min-width:0}
+.nw-griglia .nw-voce{background:var(--sup2);border-color:transparent}
+.nw-voce.nw-impatto{border-left:3px solid var(--warn)}
+.nw-meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px;color:var(--muto)}
+.nw-fonte{font-weight:600;color:var(--acc)}
+.nw-tocca{background:var(--warn-t);color:var(--warn);border-radius:999px;padding:1px 8px;font-weight:600}
+.nw-titolo{font-weight:600;font-size:14.5px;line-height:1.35;color:var(--testo);text-decoration:none;overflow-wrap:anywhere}
+.nw-titolo:hover{color:var(--acc);text-decoration:underline}
+.nw-sommario{margin:0;color:var(--muto);font-size:13px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.nw-elenco .nw-sommario{-webkit-line-clamp:4}
+.nw-argomenti{display:flex;flex-wrap:wrap;gap:4px}
+.nw-argomenti span{font-size:11.5px;background:var(--sup2);color:var(--muto);border-radius:6px;padding:1px 7px}
+.nw-argomenti span.nw-area{background:var(--warn-t);color:var(--warn)}
+.nw-nota{margin:0;font-size:13px;background:var(--sup2);border-radius:6px;padding:6px 9px}
+.nw-azioni{display:flex;gap:8px}
+.nw-vuoto{color:var(--muto);padding:14px 2px}
+.nw-filtri .campo.largo{flex:1 1 320px}
+.nw-cerca{display:flex;align-items:center;gap:6px;position:relative}
+.nw-cerca svg{position:absolute;left:10px;color:var(--muto)}
+.nw-cerca input{padding-left:32px;width:100%}
+.nw-opzioni{display:flex;flex-direction:column;gap:4px;padding-bottom:4px}
+.nw-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.nw-check input{width:auto}
+.nw-bottoni{display:flex;gap:8px}
+.nw-conteggio,.nw-spiega{color:var(--muto);margin:0 0 10px}
+.nw-pagine{display:flex;align-items:center;justify-content:center;gap:12px;margin:16px 0}
+.nw-scelte{display:flex;flex-wrap:wrap;gap:6px}
+.nw-scelte .chip.nw-scelto{background:var(--acc-tenue);border-color:var(--acc);color:var(--acc);font-weight:600}
+.nw-titolo-modale{font-weight:600;margin:0 0 12px}
+.modale-corpo .campo{margin-top:12px}
+@media (max-width:640px){.nw-box{padding:14px}.nw-griglia{grid-template-columns:1fr}}

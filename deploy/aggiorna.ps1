@@ -24,6 +24,22 @@ Get-ChildItem "$Cartella\backup\automatici" -Filter 'Previsio-*.bak' | Sort-Obje
 & $imp db-init
 if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento delle tabelle non riuscito' }
 
+# News fiscali: operazione pianificata ogni notte alle 2:30 (la ricrea a ogni pubblicazione, così punta sempre all'importatore attuale).
+# Gira come SYSTEM, lo stesso account del runner che già usa il database per backup e db-init.
+try {
+    $azione = New-ScheduledTaskAction -Execute $imp -Argument 'news --origine notte' -WorkingDirectory "$Cartella\importer"
+    $quando = New-ScheduledTaskTrigger -Daily -At '02:30'
+    $regole = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+    $chi = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName 'Previsio - news fiscali' -Action $azione -Trigger $quando -Settings $regole -Principal $chi `
+        -Description 'Scarica le news fiscali (Agenzia delle Entrate, MEF, Gazzetta Ufficiale, FiscoOggi) per il box del cruscotto di Previsio.' -Force | Out-Null
+    Write-Host 'Operazione pianificata "Previsio - news fiscali" pronta (ogni notte alle 2:30).'
+} catch { Write-Warning "Operazione pianificata delle news non registrata: $($_.Exception.Message)" }
+# primo riempimento subito (se una fonte non risponde la pubblicazione va avanti lo stesso)
+& $imp news --origine pubblicazione
+if ($LASTEXITCODE -ne 0) { Write-Warning 'Aggiornamento delle news non riuscito: riprova dall''Archivio news o aspetta la notte.' }
+$global:LASTEXITCODE = 0
+
 Import-Module WebAdministration
 if ((Get-WebAppPoolState -Name $Pool).Value -eq 'Started') { Stop-WebAppPool -Name $Pool; Start-Sleep 2 }
 try {

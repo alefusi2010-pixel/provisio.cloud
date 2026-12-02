@@ -18,8 +18,13 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   all'avvio non carica più il mock con i dati di esempio ma chiama subito il server (`xx();`). Poi: nome visibile "Previsio" al posto di "BERP" (logo, login, testi) e pulsante "Previsio Ai" sotto Data connector che porta a `/ifm/` (stile in `berp.css`, classe `bottone-previsio-ai`). Nella pagina Bilancio c'è la scheda "Sezioni contrapposte" (funzioni `pvSc*` nel bundle, stili `.sc-*`, API `BerpSezioniContrapposte.cs`). Quando si modifica il bundle o il CSS, cambiare `?v=` in `berp/index.html`, altrimenti i browser tengono la versione vecchia. Chiama `/api/...` con `X-BERP: 1`.
 - `src/Previsio.Web/Berp/*.cs`: le API di BERP ricostruite. Le colonne SQL hanno lo stesso nome dei campi JSON (camelCase),
   le strutture annidate sono colonne JSON (`rate`, `righe`, `mappa`...). `BerpScritture.Scritture.ScriviAsync` scrive in prima nota dentro una transazione.
+- News fiscali: tabelle `previsio.News`, `previsio.NewsFonti` (feed RSS, modificabili nel DB), `previsio.NewsAggiornamenti` (`database/30_news.sql`).
+  Logica in `src/Previsio.Core/News` (lettura feed, punteggio e "impatto sul software" per parole chiave in `ClassificatoreNews`, scelta delle 6 del box,
+  max 2 per fonte). Gira ogni notte alle 2:30 con l'operazione pianificata "Previsio - news fiscali" (`Previsio.Importer news`, registrata da `deploy/aggiorna.ps1`)
+  e a mano con "Aggiorna ora" (ADMIN). API `/api/news/*` in `src/Previsio.Web/NewsApi.cs`; nel bundle `pvNewsBox` (box sotto l'assistente nel Cruscotto) e
+  `pvNewsArchivio` (pagina `/archivio-news`: archivio con ricerca, scheda "Impatto sul software", fonti), stili `.nw-*`. Le notizie non si cancellano mai.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
-- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`.
+- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `news`.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
