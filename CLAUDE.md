@@ -15,7 +15,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
 ## Struttura
 - `ifm/`: frontend statico di IFM (copiato da tariffe-it/IFM, senza `data/`). API in `src/Previsio.Web/IfmApi.cs` sotto `/admin/api/ifm`, JSON camelCase.
 - `berp/`: build del frontend React di BERP. `assets/berp-app.js` è il bundle originale con una sola modifica:
-  all'avvio non carica più il mock con i dati di esempio ma chiama subito il server (`xx();`). Poi: nome visibile "Previsio" al posto di "BERP" (logo, login, testi) e pulsante "Previsio Ai" sotto Data connector che porta a `/ifm/` (stile in `berp.css`, classe `bottone-previsio-ai`). Chiama `/api/...` con `X-BERP: 1`.
+  all'avvio non carica più il mock con i dati di esempio ma chiama subito il server (`xx();`). Poi: nome visibile "Previsio" al posto di "BERP" (logo, login, testi) e pulsante "Previsio Ai" sotto Data connector che porta a `/ifm/` (stile in `berp.css`, classe `bottone-previsio-ai`). Quando si modifica il bundle o il CSS, cambiare `?v=` in `berp/index.html`, altrimenti i browser tengono la versione vecchia. Chiama `/api/...` con `X-BERP: 1`.
 - `src/Previsio.Web/Berp/*.cs`: le API di BERP ricostruite. Le colonne SQL hanno lo stesso nome dei campi JSON (camelCase),
   le strutture annidate sono colonne JSON (`rate`, `righe`, `mappa`...). `BerpScritture.Scritture.ScriviAsync` scrive in prima nota dentro una transazione.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.

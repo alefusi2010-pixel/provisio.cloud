@@ -138,8 +138,10 @@ foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp") })
         RequestPath = url,
         OnPrepareResponse = c =>
         {
-            // le pagine si ricaricano sempre, gli asset con l'hash nel nome si tengono in cache
-            c.Context.Response.Headers.CacheControl = c.File.Name.EndsWith(".html") || c.File.Name == "config.js" ? "no-cache" : "public, max-age=604800";
+            // in cache a lungo solo i file con l'hash nel nome (es. cbi-B3MSYIDb.js) o chiamati con ?v=:
+            // gli altri (berp-app.js, berp.css...) il browser li ricontrolla, così un aggiornamento si vede subito
+            var conHash = System.Text.RegularExpressions.Regex.IsMatch(c.File.Name, @"-[A-Za-z0-9_]{8}\.(js|css)$") || (c.Context.Request.Query.ContainsKey("v") && c.File.Name != "config.js");
+            c.Context.Response.Headers.CacheControl = conHash ? "public, max-age=604800" : "no-cache";
         }
     });
 }
