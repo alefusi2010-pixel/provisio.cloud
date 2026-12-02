@@ -75,8 +75,8 @@ public static class BerpContabilita
             ORDER BY m.dataRegistrazione, m.numeroRegistrazione, r.riga", new { da = Vuoto(da), a = Vuoto(a) })));
         scrivi.MapPost("/giornale/definitivo", () => B.Errore("La stampa definitiva del libro giornale non è ancora attiva su Previsio."));
 
-        api.MapGet("/bilancio/verifica", async (int? anno, int? livello, Db db) => Results.Json(await VerificaAsync(db, anno ?? B.AnnoCorrente, livello ?? 3)));
-        api.MapGet("/bilancio/cee", async (int? anno, Db db) => Results.Json(await CeeAsync(db, anno ?? B.AnnoCorrente)));
+        api.MapGet("/bilancio/verifica", async (int? anno, string? finoA, int? livello, Db db) => Results.Json(await VerificaAsync(db, anno ?? B.AnnoCorrente, Vuoto(finoA), livello ?? 3)));
+        api.MapGet("/bilancio/cee", async (int? anno, string? finoA, Db db) => Results.Json(await CeeAsync(db, anno ?? B.AnnoCorrente, Vuoto(finoA))));
         api.MapGet("/dashboard", async (int? anno, Db db) => Results.Json(await CruscottoAsync(db, anno ?? B.AnnoCorrente)));
         scrivi.MapPost("/chiusura", async (int? anno, Db db) =>
         {
@@ -101,6 +101,10 @@ public static class BerpContabilita
     }
 
     static string? Vuoto(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Una data AAAA-MM-GG come DateTime per SQL, null se vuota o non valida.</summary>
+    static DateTime? Data(string? s) =>
+        DateTime.TryParseExact(s?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
 
     /// <summary>Registra una scrittura in partita doppia: controlla la quadratura e numera nell'anno.</summary>
     public static async Task<int> RegistraAsync(Db db, JsonElement m, string utente)
@@ -164,19 +168,19 @@ public static class BerpContabilita
         public decimal saldo => dare - avere;
     }
 
-    /// <summary>Saldi dei conti movimentati nell'anno, senza le scritture di chiusura.</summary>
-    public static async Task<List<Saldo>> SaldiAsync(Db db, int anno)
+    /// <summary>Saldi dei conti movimentati nell'anno (fino alla data finoA, se c'è), senza le scritture di chiusura.</summary>
+    public static async Task<List<Saldo>> SaldiAsync(Db db, int anno, string? finoA = null)
     {
         using var c = await db.ApriAsync();
         return (await c.QueryAsync<Saldo>($@"SELECT r.conto AS codice, k.sezione, k.cee, k.ceeOpposto, SUM(r.dare) AS dare, SUM(r.avere) AS avere
             FROM berp.MovimentiRighe r JOIN berp.Movimenti m ON m.id = r.movimentoId LEFT JOIN berp.Conti k ON k.codice = r.conto
-            WHERE m.anno = @anno AND {EscludiChiusure}
-            GROUP BY r.conto, k.sezione, k.cee, k.ceeOpposto", new { anno }, commandTimeout: 120)).ToList();
+            WHERE m.anno = @anno AND (@finoA IS NULL OR m.dataRegistrazione <= @finoA) AND {EscludiChiusure}
+            GROUP BY r.conto, k.sezione, k.cee, k.ceeOpposto", new { anno, finoA = Data(finoA) }, commandTimeout: 120)).ToList();
     }
 
-    static async Task<object> VerificaAsync(Db db, int anno, int livello)
+    static async Task<object> VerificaAsync(Db db, int anno, string? finoA, int livello)
     {
-        var saldi = await SaldiAsync(db, anno);
+        var saldi = await SaldiAsync(db, anno, finoA);
         using var c = await db.ApriAsync();
         var conti = (await c.QueryAsync<(int id, string codice, string descrizione, string? sezione)>("SELECT id, codice, descrizione, sezione FROM berp.Conti")).ToDictionary(x => x.codice);
         var mappa = new Dictionary<string, (int livello, decimal dare, decimal avere)>();
@@ -198,9 +202,9 @@ public static class BerpContabilita
         }).ToList();
     }
 
-    static async Task<object> CeeAsync(Db db, int anno)
+    static async Task<object> CeeAsync(Db db, int anno, string? finoA)
     {
-        var saldi = await SaldiAsync(db, anno);
+        var saldi = await SaldiAsync(db, anno, finoA);
         var voci = new Dictionary<string, decimal>();
         decimal risultato = 0;
         var nonRaccordati = new List<string>();
