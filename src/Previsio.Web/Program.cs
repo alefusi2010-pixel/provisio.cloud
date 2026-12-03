@@ -7,6 +7,7 @@ using Previsio.Core.Data;
 using Previsio.Core.Ifm;
 using Previsio.Web;
 using Previsio.Web.Berp;
+using Previsio.Web.Ruffini;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +22,7 @@ builder.Services.AddSingleton(new Db(cs));
 builder.Services.AddSingleton<IOperazioniIfm, SqlOperazioniIfm>();
 builder.Services.AddSingleton<ITesoreriaIfm, SqlTesoreriaIfm>();
 builder.Services.AddSingleton<IDatiIfm, SqlDatiIfm>();
+builder.Services.AddSingleton<RuffiniClaude>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -93,6 +95,18 @@ app.Use(async (ctx, next) =>
     if (p.StartsWithSegments("/api") || p.StartsWithSegments("/admin/api")) ctx.Response.Headers.CacheControl = "no-store";
     await next();
 });
+// Diario Ruffini (/RUFFINI): pubblico e senza accesso, come chiesto. Le scritture però solo dalla stessa origine,
+// così un altro sito non può modificare date e materiali né consumare la chiave di Claude.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments(RuffiniApi.Url + "/api"))
+    {
+        if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method) && !Accesso.StessaOrigine(ctx.Request))
+        { ctx.Response.StatusCode = 403; return; }
+        ctx.Response.Headers.CacheControl = "no-store";
+    }
+    await next();
+});
 
 // ---------------- Interfacce statiche ----------------
 var cartellaApp = new[]
@@ -126,7 +140,7 @@ app.Use(async (ctx, next) =>
     if (ctx.Request.Path.StartsWithSegments("/ifm/data", StringComparison.OrdinalIgnoreCase)) { ctx.Response.StatusCode = 404; return; }
     await next();
 });
-foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp") })
+foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp"), ("ruffini", RuffiniApi.Url) })
 {
     var dir = Cartella(nome);
     if (dir is null) continue;
@@ -164,5 +178,6 @@ Accesso.Mappa(app);       // /api/auth/*, /api/utenti
 IfmApi.Mappa(app);        // /admin/api/ifm/* (stessi indirizzi di prima: l'interfaccia del cruscotto non cambia)
 BerpApi.Mappa(app);       // /api/* del gestionale
 NewsApi.Mappa(app);       // /api/news/* box delle news fiscali e archivio
+RuffiniApi.Mappa(app);    // /RUFFINI/api/* diario di interrogazioni e verifiche (pubblico)
 
 app.Run();
