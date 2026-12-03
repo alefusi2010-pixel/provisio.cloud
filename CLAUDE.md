@@ -23,6 +23,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   max 2 per fonte). Gira ogni notte alle 2:30 con l'operazione pianificata "Previsio - news fiscali" (`Previsio.Importer news`, registrata da `deploy/aggiorna.ps1`)
   e a mano con "Aggiorna ora" (ADMIN). API `/api/news/*` in `src/Previsio.Web/NewsApi.cs`; nel bundle `pvNewsBox` (box sotto l'assistente nel Cruscotto) e
   `pvNewsArchivio` (pagina `/archivio-news`: archivio con ricerca, scheda "Impatto sul software", fonti), stili `.nw-*`. Le notizie non si cancellano mai.
+- Diario Ruffini su `/RUFFINI` (interrogazioni e verifiche del 3° liceo scientifico, per paolo): **pubblico, senza accesso, anche il back office** (scelta di paolo).
+  Frontend statico in `ruffini/` (`index.html` + `app.js`, cambiare `?v=` quando cambia `app.js`), API `/RUFFINI/api/*` in `src/Previsio.Web/Ruffini/`
+  (scritture solo dalla stessa origine), tabelle nello schema `ruffini` (`database/40_ruffini.sql`), scansioni salvate nel database.
+  Claude (SDK `Anthropic`, modello `claude-opus-5-5`, chiave `Ruffini:ChiaveApi` o `Assistente:ChiaveApi` nella configurazione del server) trascrive le scansioni,
+  prepara 30 domande per materiale e corregge i test da 20 in background; con 60% o meno il test va ripetuto. "Elimina" imposta `eliminato = 1`.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
   `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.

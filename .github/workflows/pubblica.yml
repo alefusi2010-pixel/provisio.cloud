@@ -29,4 +29,7 @@ jobs:
           clean: false
       - name: Pubblica
         shell: powershell
+        # chiave di Claude per il diario Ruffini (segreto del repository, facoltativo): aggiorna.ps1 la scrive nella configurazione del server
+        env:
+          RUFFINI_CHIAVE_API: ${{ secrets.ANTHROPIC_API_KEY }}
         run: .\deploy\aggiorna.ps1

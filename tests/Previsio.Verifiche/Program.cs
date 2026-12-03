@@ -158,6 +158,23 @@ Console.WriteLine("News fiscali");
     Verifica("ricerca: una condizione per parola, solo rilevanti", Regex.Matches(sqlF, "LIKE @q0").Count == 5 && sqlF.Contains("@q1") && sqlF.Contains("punteggio >="), sqlF);
 }
 
+Console.WriteLine("Diario Ruffini");
+{
+    var r = new Random(7);
+    var prima = Previsio.Web.Ruffini.RuffiniLogica.ScegliDomande(30, Array.Empty<int>(), r);
+    Verifica("test: 20 domande diverse su 30", prima.Length == 20 && prima.Distinct().Count() == 20 && prima.All(i => i is >= 0 and < 30));
+    var seconda = Previsio.Web.Ruffini.RuffiniLogica.ScegliDomande(30, prima, r);
+    Verifica("ripetizione: prima le 10 domande non ancora uscite", seconda.Take(10).All(i => !prima.Contains(i)) && seconda.Distinct().Count() == 20);
+    Verifica("materiale con meno domande: le usa tutte", Previsio.Web.Ruffini.RuffiniLogica.ScegliDomande(12, Array.Empty<int>(), r).Length == 12);
+    Verifica("60% va ripetuto", !Previsio.Web.Ruffini.RuffiniLogica.Superato(60) && Previsio.Web.Ruffini.RuffiniLogica.Superato(61));
+    Verifica("percentuale da voti 0-10", Previsio.Web.Ruffini.RuffiniLogica.Percentuale(new[] { 10, 6, 0, 8 }) == 60 && Previsio.Web.Ruffini.RuffiniLogica.Percentuale(new[] { 12, -3 }) == 50);
+    var estratte = Previsio.Web.Ruffini.RuffiniLogica.EstraiArray<Previsio.Web.Ruffini.RuffiniLogica.Valutazione>("Ecco:\n```json\n[{\"n\":1,\"voto\":\"7\",\"commento\":\"ok\"}]\n```");
+    Verifica("JSON di Claude anche dentro ```json", estratte.Length == 1 && estratte[0].voto == 7);
+    var pulite = Previsio.Web.Ruffini.RuffiniLogica.Pulisci(new Previsio.Web.Ruffini.RuffiniLogica.Domanda?[] { new("Perché?", "Perché sì", null!, null), new("", "x", [], null), null });
+    Verifica("domande incomplete scartate", pulite.Count == 1 && pulite[0].k.Length == 0);
+    Verifica("stato: ultimo test decide", Previsio.Web.Ruffini.RuffiniLogica.StatoStudente(new[] { (new DateTime(2026, 1, 2), false), (new DateTime(2026, 1, 1), true) }) == "DA_RIPETERE");
+}
+
 Console.WriteLine("Script SQL");
 foreach (var f in Directory.GetFiles(Path.Combine(dir, "database"), "*.sql").OrderBy(x => x))
 {
