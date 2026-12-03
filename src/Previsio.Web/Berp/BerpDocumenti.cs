@@ -84,6 +84,7 @@ public static class BerpDocumenti
             f["riepiloghi"] = await B.Righe(db, @"SELECT r.id, r.aliquota, r.natura, r.imponibile, r.imposta, r.codice, r.conto, ci.id AS codiceIVAId, k.id AS contoCostoId
                 FROM berp.FatturePassiveRiepiloghi r LEFT JOIN berp.CodiciIva ci ON ci.codice = r.codice LEFT JOIN berp.Conti k ON k.codice = r.conto
                 WHERE r.fatturaId = @id ORDER BY r.id", new { id });
+            f["dettaglio"] = await BerpDettaglioFatture.DettaglioDiPassivaAsync(db, id);   // righe dalla pagina «Dettaglio fatture passive»
             return Results.Json(f);
         });
         scrivi.MapPost("/fatture-passive/importa", () => B.Errore("L'import dei file XML dello SDI non è ancora attivo su Previsio: le fatture fornitori 2026 sono già caricate."));
