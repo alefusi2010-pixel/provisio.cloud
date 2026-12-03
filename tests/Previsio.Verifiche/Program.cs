@@ -287,6 +287,8 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("niente storno se il CSV non ha quella banca", piano.Single(x => x.Precedente.id == 73).Importo == 0 && piano.Single(x => x.Precedente.id == 73).Banche.Count == 0);
     var piano2 = IncassiFatture.Pianifica([(gen, [new(10, 318.00m)]), (gen with { id = 74, numeroRegistrazione = 74 }, [new(10, 318.00m)])], quote);
     Verifica("quota del mese consumata una volta sola", piano2.Sum(x => x.Importo) == 200.00m, piano2.Sum(x => x.Importo).ToString());
+    var pianoTot = IncassiFatture.Pianifica([(gen, [new(10, 318.00m)]), (gen2, [new(20, 50.00m)])], null);
+    Verifica("storno totale: tutti gli incassi clienti", pianoTot.Sum(x => x.Importo) == 340.00m, pianoTot.Sum(x => x.Importo).ToString());
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
