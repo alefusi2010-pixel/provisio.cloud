@@ -58,11 +58,27 @@ if ($env:RUFFINI_CHIAVE_API) {
 }
 
 Import-Module WebAdministration
-if ((Get-WebAppPoolState -Name $Pool).Value -eq 'Started') { Stop-WebAppPool -Name $Pool; Start-Sleep 2 }
+# Stop e Start del pool non sono istantanei: aspetta che il pool sia davvero fermo prima di copiare e riprova l'avvio
+# finché IIS non lo accetta ("The service cannot accept control messages at this time" = pool ancora in arresto).
+function Attendi-Pool([string]$stato, [int]$secondi = 60) {
+    for ($i = 0; $i -lt $secondi; $i++) { if ((Get-WebAppPoolState -Name $Pool).Value -eq $stato) { return $true }; Start-Sleep 1 }
+    return $false
+}
+if ((Get-WebAppPoolState -Name $Pool).Value -ne 'Stopped') {
+    try { Stop-WebAppPool -Name $Pool } catch { Write-Warning "Arresto del pool: $($_.Exception.Message)" }
+    if (-not (Attendi-Pool 'Stopped')) { Write-Warning 'Il pool non risulta fermo dopo 60 secondi: copio comunque.' }
+}
 try {
     robocopy "$Cartella\build\web" "$Cartella\web" /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copia del sito non riuscita (robocopy $LASTEXITCODE)" }
-} finally { Start-WebAppPool -Name $Pool }
+} finally {
+    $avviato = $false
+    for ($t = 1; $t -le 10 -and -not $avviato; $t++) {
+        try { if ((Get-WebAppPoolState -Name $Pool).Value -ne 'Started') { Start-WebAppPool -Name $Pool }; $avviato = Attendi-Pool 'Started' 15 }
+        catch { Write-Host "Avvio del pool, tentativo ${t}: $($_.Exception.Message)"; Start-Sleep 3 }
+    }
+    if (-not $avviato) { throw "Il pool $Pool non riparte: avvialo a mano da Gestione IIS." }
+}
 $r = Invoke-WebRequest -Uri 'http://localhost/salute' -Headers @{ Host = 'previsio.cloud' } -UseBasicParsing -TimeoutSec 60
 if ($r.Content -notmatch '"ok"') { throw "Il sito risponde ma non vede il database: $($r.Content)" }
 Write-Host 'Previsio aggiornato.' -ForegroundColor Green
