@@ -208,7 +208,7 @@ Console.WriteLine("Incassi fatture da CSV");
         new(50, 2026, 1, "1/PA", d1, "TD01", "80004330900", 46.97m, null, null, "CRM", "PA", "VPA"),        // numero completo al contrario
         new(51, 2026, 1, "A/1", d2, "TD01", "02046650566", 444.40m, null, null, "CRM", "A", "VA"),
         new(52, 2026, 66568, "66568", d7, "TD01", "03907210789", 113.10m, null, null, "CRM", "", "V1"),
-        new(53, 2026, 9, "9", d7, "TD01", "01234567890", 12.20m, "Bonifico 01/07", null, "CRM", "", "V1"), // già incassata
+        new(53, 2026, 9, "9", d7, "TD01", "01234567890", 12.20m, "Bonifico 01/07", null, "CRM", "", "V1", importata: true), // già incassata da questo import
     };
     var scad = new List<IncassiFatture.Scadenza> { new(1, "PA/1", d1, 46.97m, 0, "S") };
     var bancaUni = new IncassiFatture.Banca(1, "UNI", "Banca UniCredit", "IT33N0200814502000010575525", 100, true);
@@ -219,7 +219,9 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("senza data di pagamento: da decidere", S(2) == IncassiFatture.SenzaData, S(2));
     Verifica("nota di credito esclusa", S(3) == IncassiFatture.NotaDiCredito, S(3));
     Verifica("pagamento parziale", S(4) == IncassiFatture.DaRegistrareParziale, S(4));
-    Verifica("incasso già presente in Previsio: escluso", S(5) == IncassiFatture.GiaIncassata, S(5));
+    Verifica("incasso già importato: escluso", S(5) == IncassiFatture.GiaIncassata, S(5));
+    var soloCrm = IncassiFatture.Abbina(righe, fatture.Select(f => f with { importata = false }).ToList(), scad, [bancaUni], bancaUni);
+    Verifica("campo «incasso» del CRM: non vuol dire già incassata", soloCrm[5].Stato == IncassiFatture.DaRegistrare, soloCrm[5].Stato);
     Verifica("fattura assente: scartata", S(6) == IncassiFatture.NonTrovata, S(6));
     Verifica("tracciato vecchio: banca predefinita", es[0].Banca == bancaUni);
 
@@ -249,6 +251,26 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("carta senza --banca-carte: da decidere", IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps])[0].Stato == IncassiFatture.SenzaBancaAltroModo);
     var ec = IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps], bancaUni, mps)[0];
     Verifica("carta con --banca-carte: sulla banca delle carte", ec.Stato == IncassiFatture.DaRegistrare && ec.Banca == mps, ec.Stato);
+    // sezionale → registro imparato dagli abbinamenti sicuri: abbina per numero anche con data diversa
+    var csvReg = "1;Principale;1;1;2026-01-01 00:00:00.000;Alfa;01;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;(nota vuota);NULL;Banca UniCredit;IT33N0200814502000010575525;incasso SDD;NULL;NULL;0\n"
+               + "1;Principale;2;2;2026-01-01 00:00:00.000;Beta;02;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;(nota vuota);NULL;Banca UniCredit;IT33N0200814502000010575525;incasso SDD;NULL;NULL;0\n"
+               + "1;Principale;3;3;2026-01-01 00:00:00.000;Gamma;03;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;(nota vuota);NULL;Banca UniCredit;IT33N0200814502000010575525;incasso SDD;NULL;NULL;0\n";
+    var rReg = IncassiFatture.Leggi(new StringReader(csvReg), new List<string>());
+    var fReg = new List<IncassiFatture.Fattura>
+    {
+        new(1, 2026, 1, "1/C", d1, "TD01", null, 12.20m, null, null, "CRM", "/C", "VCR"),
+        new(2, 2026, 2, "2/C", d1, "TD01", null, 12.20m, null, null, "CRM", "/C", "VCR"),
+        new(3, 2026, 3, "3/C", d2, "TD01", null, 12.50m, null, null, "CRM", "/C", "VCR"),   // data e totale diversi
+        new(4, 2026, 3, "3/PA", d1, "TD01", null, 99m, null, null, "CRM", "/PA", "VPA"),
+    };
+    var eReg = IncassiFatture.Abbina(rReg, fReg, [], [bancaUni]);
+    Verifica("numero e sezionale: abbinata con data e totale diversi, segnalati", eReg[2].Fattura?.id == 3 && eReg[2].Metodo == "numero e sezionale"
+        && eReg[2].Note.Contains("data diversa") && eReg[2].Note.Contains("totale diverso"), $"{eReg[2].Fattura?.id} {eReg[2].Metodo} {eReg[2].Note}");
+
+    var fPrima = new List<IncassiFatture.Fattura> { new(1, 2026, 1, "1/C", new DateTime(2026, 1, 10), "TD01", null, 12.20m, null, null, "CRM", "/C", "VCR") };
+    var ePrima = IncassiFatture.Abbina([rReg[0] with { Data = new DateTime(2026, 1, 10) }], fPrima, [], [bancaUni]);
+    Verifica("pagamento con data precedente alla fattura: da decidere", ePrima[0].Stato == IncassiFatture.PagataPrima, ePrima[0].Stato);
+
     var cassa = new IncassiFatture.Banca(-50, "1.1.01", "Cassa contanti", null, 50, true);
     var e4 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], null, mps, cassa);
     Verifica("PayPal con --conto-cassa: in cassa", e4[1].Stato == IncassiFatture.DaRegistrare && e4[1].Banca == cassa, e4[1].Stato);

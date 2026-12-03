@@ -665,3 +665,22 @@ INSERT INTO berp.ProfiliEstratto (nome, separatore, righeIntestazione, colData, 
 VALUES (N'CSV standard (Data;Valuta;Descrizione;Importo)', N';', 1, 1, 2, 3, 4, NULL, NULL, 'DD/MM/YYYY', 1),
        (N'CSV con Dare/Avere separati', N';', 1, 1, 2, 3, NULL, 4, 5, 'DD/MM/YYYY', 1);
 GO
+
+/* ---------------- Incassi delle fatture attive importati da CSV (pagina /incassi) ----------------
+   Una riga per fattura incassata dall'import: impedisce di incassarla due volte. */
+IF OBJECT_ID(N'berp.IncassiImportati') IS NULL
+CREATE TABLE berp.IncassiImportati (
+    fatturaId      INT           NOT NULL CONSTRAINT PK_BerpIncassiImportati PRIMARY KEY,
+    movimentoId    INT           NOT NULL,
+    dataPagamento  DATE          NOT NULL,
+    importo        DECIMAL(15,2) NOT NULL,
+    contoId        INT           NOT NULL,
+    banca          NVARCHAR(200) NULL,
+    modo           NVARCHAR(30)  NULL,
+    utente         NVARCHAR(100) NULL,
+    registratoIl   DATETIME2(0)  NOT NULL CONSTRAINT DF_BerpIncImp_Quando DEFAULT (SYSUTCDATETIME())
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpIncassiImportati_Mov')
+CREATE INDEX IX_BerpIncassiImportati_Mov ON berp.IncassiImportati (movimentoId);
+GO
