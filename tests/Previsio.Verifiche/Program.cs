@@ -225,6 +225,13 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("senza banca e senza predefinita: da decidere", e2[4].Stato == IncassiFatture.SenzaBanca, e2[4].Stato);
     var e3 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], bancaUni);
     Verifica("predefinita solo per le righe senza banca, mai per PayPal", e3[4].Banca == bancaUni && e3[1].Stato == IncassiFatture.SenzaBancaAltroModo);
+    var csvCarta = "1;Principale;6;6;2026-01-01 00:00:00.000;Zeta;01234567895;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;CARTA;Pagamento Forzato Carta di credito;NULL;NULL;non determinata;NULL;NULL;0\n";
+    var rc = IncassiFatture.Leggi(new StringReader(csvCarta), new List<string>());
+    var fc = new List<IncassiFatture.Fattura> { new(6, 2026, 6, "6", d1, "TD01", null, 12.20m, null, null, "CRM", "", "V1") };
+    var mps = new IncassiFatture.Banca(2, "MPS", "Banca MPS", "IT29T0103014500000002794414", 101, true);
+    Verifica("carta senza --banca-carte: da decidere", IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps])[0].Stato == IncassiFatture.SenzaBancaAltroModo);
+    var ec = IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps], bancaUni, mps)[0];
+    Verifica("carta con --banca-carte: sulla banca delle carte", ec.Stato == IncassiFatture.DaRegistrare && ec.Banca == mps, ec.Stato);
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");

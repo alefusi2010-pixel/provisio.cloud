@@ -19,7 +19,8 @@ namespace Previsio.Core.Berp;
 ///   14 data pagamento · 15 modo di pagamento (PAYPAL, BONIFICO, RID, OMAGGIO, CARTA, CONTANTI…) · 16 nota pagamento · 17 banca · 18 IBAN
 ///   19 fonte della banca · 20 data movimento bancario · 21 importo movimento · 22 (non usata)
 /// La banca di Previsio si trova dall'IBAN (o dal nome); --banca indica quella da usare per le righe senza banca
-/// (mai per PayPal, carta, contanti e omaggi).
+/// (mai per PayPal, carta, contanti e omaggi); --banca-carte quella per i pagamenti con carta senza banca.
+/// Le righe escluse o «da decidere» non lasciano traccia: si possono importare più avanti, e quelle già incassate vengono saltate.
 /// </summary>
 public static class IncassiFatture
 {
@@ -120,7 +121,7 @@ public static class IncassiFatture
     /// Ordine di abbinamento: stesso id del gestionale (con data e totale uguali), poi numero completo e anno, poi numero, data e totale.
     /// </summary>
     public static List<Esito> Abbina(IReadOnlyList<Riga> righe, IReadOnlyList<Fattura> fatture, IReadOnlyList<Scadenza> scadenze,
-        IReadOnlyList<Banca>? banche = null, Banca? predefinita = null)
+        IReadOnlyList<Banca>? banche = null, Banca? predefinita = null, Banca? carte = null)
     {
         banche ??= [];
         static string Iban(string? x) => (x ?? "").Replace(" ", "").ToUpperInvariant();
@@ -186,6 +187,7 @@ public static class IncassiFatture
                     banca = perIban.GetValueOrDefault(Iban(r.Iban)) ?? perNome.GetValueOrDefault(r.Banca.Trim().ToUpperInvariant());
                     if (banca is null) { stato = BancaSconosciuta; note.Add($"banca del file: {r.Banca} {r.Iban}".Trim()); }
                 }
+                else if (r.Modo == "CARTA" && carte is not null) { banca = carte; note.Add("pagamento con carta (--banca-carte)"); }
                 else if (ModiSenzaBanca.Contains(r.Modo)) stato = SenzaBancaAltroModo;
                 else if (predefinita is not null) { banca = predefinita; note.Add("banca predefinita (--banca)"); }
                 else stato = SenzaBanca;
@@ -197,7 +199,7 @@ public static class IncassiFatture
     }
 
     /// <summary>Simulazione: legge file e database, scrive il report CSV e stampa il riepilogo. Non scrive nulla nel database.</summary>
-    public static async Task<int> SimulaAsync(Db db, string file, string report, string? banca, Action<string>? log = null)
+    public static async Task<int> SimulaAsync(Db db, string file, string report, string? banca, string? bancaCarte = null, Action<string>? log = null)
     {
         log ??= Console.WriteLine;
         if (!File.Exists(file)) throw new FileNotFoundException($"File non trovato: {file}");
@@ -224,10 +226,13 @@ public static class IncassiFatture
             "SELECT id, codice, descrizione, tipo, sezionale FROM berp.RegistriIva WHERE tipo = 'V' ORDER BY id")).ToList();
 
         // banca predefinita per le righe senza banca: id, codice o IBAN di berp.Banche
-        var scelta = banca is null ? null : banche.FirstOrDefault(b => b.id.ToString() == banca.Trim()
-            || b.codice.Equals(banca.Trim(), StringComparison.OrdinalIgnoreCase)
-            || (b.iban ?? "").Replace(" ", "").Equals(banca.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
-        if (banca is not null && scelta is null) throw new ArgumentException($"--banca «{banca}»: banca non trovata in Previsio.");
+        Banca? Trova(string? x, string opzione) => x is null ? null : banche.FirstOrDefault(b => b.id.ToString() == x.Trim()
+            || b.codice.Equals(x.Trim(), StringComparison.OrdinalIgnoreCase)
+            || (b.iban ?? "").Replace(" ", "").Equals(x.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"{opzione} «{x}»: banca non trovata in Previsio.");
+        var scelta = Trova(banca, "--banca");
+        var perCarte = Trova(bancaCarte, "--banca-carte");
+        log(perCarte is null ? "Pagamenti con carta: nessuna banca (restano da decidere)" : $"Pagamenti con carta senza banca: {perCarte.codice} · {perCarte.descrizione} {perCarte.iban}");
         log(scelta is null ? "Banca predefinita: nessuna (le righe senza banca restano da decidere)" : $"Banca predefinita per le righe senza banca: {scelta.codice} · {scelta.descrizione} {scelta.iban}");
 
         log($"Previsio: {fatture.Count:N0} fatture attive dal {dal:dd/MM/yyyy} al {al:dd/MM/yyyy} " +
@@ -235,7 +240,7 @@ public static class IncassiFatture
         foreach (var g in fatture.GroupBy(f => f.registro ?? "(senza registro)").OrderBy(g => g.Key))
             log($"  registro {g.Key}: {g.Count():N0} fatture, numeri da «{g.MinBy(f => f.data)!.numeroCompleto}» a «{g.MaxBy(f => f.data)!.numeroCompleto}»");
 
-        var esiti = Abbina(righe, fatture, scadenze, banche, scelta);
+        var esiti = Abbina(righe, fatture, scadenze, banche, scelta, perCarte);
 
         log("");
         log("Esito                                              righe        importo pagato");

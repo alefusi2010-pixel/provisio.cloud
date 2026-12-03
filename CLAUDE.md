@@ -25,7 +25,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   `pvNewsArchivio` (pagina `/archivio-news`: archivio con ricerca, scheda "Impatto sul software", fonti), stili `.nw-*`. Le notizie non si cancellano mai.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
-  `incassi --file … --simulazione [--banca …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.
+  `incassi --file … --simulazione [--banca …] [--banca-carte …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
