@@ -59,3 +59,13 @@
 .nw-titolo-modale{font-weight:600;margin:0 0 12px}
 .modale-corpo .campo{margin-top:12px}
 @media (max-width:640px){.nw-box{padding:14px}.nw-griglia{grid-template-columns:1fr}}
+
+/* Prima nota, righe della registrazione: Dare e Avere sempre leggibili per intero; su schermi stretti la tabella scorre in orizzontale */
+.riquadro:has(>table.pn-righe){overflow-x:auto}
+.tabella.pn-righe{min-width:880px}
+.tabella.pn-righe th,.tabella.pn-righe td{padding-left:6px;padding-right:6px}
+.tabella.pn-righe td input.num{min-width:calc(13ch + 20px)}
+.tabella.pn-righe td input[type=date]{min-width:124px}
+.tabella.pn-righe td:first-child input{min-width:200px}
+.tabella.pn-righe td:nth-child(3) input{min-width:160px}
+.tabella.pn-righe th.num{width:1%}
