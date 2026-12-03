@@ -214,8 +214,9 @@ public static class IncassiApi
             SELECT k.id, r.conto, r.anagraficaId, r.dare, r.avere, r.descrizione,
                    CAST(CASE WHEN k.tipo IN ('B', 'K') OR k.id IN (SELECT contoId FROM berp.Banche WHERE contoId IS NOT NULL) THEN 1 ELSE 0 END AS BIT)
             FROM berp.MovimentiRighe r LEFT JOIN berp.Conti k ON k.codice = r.conto WHERE r.movimentoId = @id ORDER BY r.riga", new { id }, tx)).ToList();
-        var cli = righe.Where(r => r.contoId == clienti).ToList();
-        var netto = B.R2(cli.Sum(r => r.avere - r.dare));
+        // solo le righe Clienti in avere (gli incassi): rimborsi a clienti e altre righe in dare restano
+        var cli = righe.Where(r => r.contoId == clienti && r.avere > 0).ToList();
+        var netto = B.R2(cli.Sum(r => r.avere));
         if (netto <= 0) return null;
         var nuove = cli.Select(r => new Scritture.Riga(clienti, r.avere, r.dare, r.anagraficaId, r.descrizione)).ToList();
         var resto = netto;

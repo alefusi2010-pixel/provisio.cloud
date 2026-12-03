@@ -382,7 +382,7 @@ public static class IncassiFatture
         if (clienti is null) return null;
         return (await c.QueryAsync<Precedente>(@"
             SELECT m.id, m.numeroRegistrazione, m.dataRegistrazione, m.causaleCodice AS causale, m.origine, m.descrizione,
-                   CAST(SUM(CASE WHEN r.conto = @clienti THEN r.avere - r.dare ELSE 0 END) AS DECIMAL(15,2)) AS importo
+                   CAST(SUM(CASE WHEN r.conto = @clienti THEN r.avere ELSE 0 END) AS DECIMAL(15,2)) AS importo
             FROM berp.Movimenti m JOIN berp.MovimentiRighe r ON r.movimentoId = m.id
             WHERE m.dataRegistrazione BETWEEN @dal AND @al
               AND m.descrizione NOT LIKE N'Storno reg.%'
