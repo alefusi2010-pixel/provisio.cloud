@@ -44,6 +44,15 @@ Lo script chiede il codice di registrazione che GitHub mostra in provisio.cloud 
 New self-hosted runner (la stringa dopo `--token`). Installa un secondo servizio in `C:\actions-runner-previsio`
 con etichetta `previsio-vps`; il runner di tariffe-it non viene toccato.
 
+## Diario Ruffini (`https://previsio.cloud/RUFFINI`)
+Calendario di interrogazioni e verifiche, pagine da studiare e test di 20 domande corretti da Claude. Si apre senza utente e password,
+back office compreso. Le tabelle (schema `ruffini`) le crea `db-init` alla pubblicazione. Per domande e correzioni serve la chiave di Claude
+nella configurazione del server, `C:\Previsio\config\appsettings.Production.json`:
+```
+"Ruffini": { "ChiaveApi": "sk-ant-..." }
+```
+Se c'è già `Assistente:ChiaveApi`, il diario usa quella. Dopo aver aggiunto la chiave riavvia il pool `Previsio` in IIS.
+
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
 contabilizzazione automatica di ammortamenti e ratei/risconti, assistente AI. BERP lo dice con un messaggio chiaro
