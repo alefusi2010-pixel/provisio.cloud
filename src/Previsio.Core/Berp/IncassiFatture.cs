@@ -310,25 +310,17 @@ public static class IncassiFatture
         foreach (var g in fatture.GroupBy(f => f.registro ?? "(senza registro)").OrderBy(g => g.Key))
             log($"  registro {g.Key}: {g.Count():N0} fatture, numeri da «{g.MinBy(f => f.data)!.numeroCompleto}» a «{g.MaxBy(f => f.data)!.numeroCompleto}»");
 
-        // incassi già presenti in prima nota sul conto Clienti (per esempio quelli caricati dal vecchio BERP): se ci sono, l'import li raddoppierebbe
-        var parametri = await c.ExecuteScalarAsync<string?>("SELECT dati FROM berp.Parametri WHERE id = 1");
-        int? clientiId = null;
-        if (parametri is not null)
-            using (var d = System.Text.Json.JsonDocument.Parse(parametri))
-                if (d.RootElement.TryGetProperty("contoClientiId", out var v) && v.TryGetInt32(out var x)) clientiId = x;
-        var kc = clientiId is null ? default : await c.QueryFirstOrDefaultAsync<(string codice, string descrizione)>("SELECT codice, descrizione FROM berp.Conti WHERE id = @clientiId", new { clientiId });
-        (string codice, string descrizione)? clienti = kc.codice is null ? null : kc;
-        if (clienti is null) log("ATTENZIONE: manca il conto Clienti in Impostazioni › Parametri: la registrazione non si potrà fare.");
+        // incassi già presenti in prima nota (per esempio quelli caricati dal vecchio BERP): se ci sono, l'import li raddoppierebbe
+        var gia = await PrecedentiAsync(db, dal, DateTime.Today);
+        log("");
+        if (gia is null) log("ATTENZIONE: manca il conto Clienti in Impostazioni › Parametri: la registrazione non si potrà fare.");
+        else if (gia.Count == 0) log($"Prima nota dal {dal:dd/MM/yyyy}: nessun incasso già registrato (Banca/Cassa in dare, Clienti in avere) fuori da questo import.");
         else
         {
-            var gia = (await c.QueryAsync<(string causale, string? origine, int movimenti, decimal avere)>(@"
-                SELECT m.causaleCodice, m.origine, COUNT(DISTINCT m.id), SUM(r.avere) FROM berp.MovimentiRighe r JOIN berp.Movimenti m ON m.id = r.movimentoId
-                WHERE m.dataRegistrazione BETWEEN @dal AND @fine AND r.conto = @codice AND r.avere > 0 GROUP BY m.causaleCodice, m.origine ORDER BY SUM(r.avere) DESC",
-                new { dal, fine = DateTime.Today, codice = clienti.Value.codice }, commandTimeout: 300)).ToList();
-            log("");
-            log(gia.Count == 0 ? $"Prima nota: nessun movimento in avere sul conto Clienti {clienti.Value.codice} dal {dal:dd/MM/yyyy} (nessun incasso già registrato)."
-                : $"Prima nota dal {dal:dd/MM/yyyy}: movimenti già presenti in AVERE sul conto Clienti {clienti.Value.codice} (se sono incassi, l'import li raddoppia):");
-            foreach (var g in gia) log($"  causale {g.causale,-5} origine {g.origine ?? "-",-6} {g.movimenti,7:N0} registrazioni {g.avere,18:N2}");
+            log($"Prima nota dal {dal:dd/MM/yyyy}: INCASSI GIÀ REGISTRATI fuori da questo import (Banca/Cassa in dare, Clienti in avere): l'import li raddoppierebbe.");
+            log("Si possono stornare dalla pagina «Incassi da CSV» prima di registrare.");
+            foreach (var g in gia.GroupBy(p => (p.causale, p.origine)).OrderByDescending(g => g.Sum(p => p.importo)))
+                log($"  causale {g.Key.causale,-5} origine {g.Key.origine ?? "-",-6} {g.Count(),7:N0} registrazioni {g.Sum(p => p.importo),18:N2}");
         }
 
         var esiti = Abbina(righe, fatture, scadenze, banche, scelta, perCarte, cassa);
@@ -368,6 +360,41 @@ public static class IncassiFatture
         foreach (var b in banche) log($"  {b.id,3} {b.codice,-10} {b.descrizione} {b.iban}{(b.contoId is null ? " · senza conto contabile" : "")}{(b.attivo ? "" : " · non attiva")}");
         log("Registri IVA vendite: " + string.Join(", ", registri.Select(r => $"{r.codice} (sezionale «{r.sezionale}»)")));
         return esiti;
+    }
+
+    /// <summary>Una registrazione di incasso già in prima nota, fuori da questo import.</summary>
+    public sealed record Precedente(int id, int numeroRegistrazione, DateTime dataRegistrazione, string causale, string? origine, string? descrizione, decimal importo);
+
+    /// <summary>
+    /// Incassi già in prima nota nel periodo e non fatti da questo import: registrazioni senza IVA con il conto Clienti in avere
+    /// e un conto di banca o di cassa (Banche.contoId, o conti di tipo B/K) in dare. Esclusi gli storni e le registrazioni già stornate.
+    /// Null se manca il conto Clienti nei parametri.
+    /// </summary>
+    public static async Task<List<Precedente>?> PrecedentiAsync(Db db, DateTime dal, DateTime al)
+    {
+        await using var c = await db.ApriAsync();
+        var parametri = await c.ExecuteScalarAsync<string?>("SELECT dati FROM berp.Parametri WHERE id = 1");
+        int? clientiId = null;
+        if (parametri is not null)
+            using (var d = System.Text.Json.JsonDocument.Parse(parametri))
+                if (d.RootElement.TryGetProperty("contoClientiId", out var v) && v.TryGetInt32(out var x)) clientiId = x;
+        var clienti = clientiId is null ? null : await c.ExecuteScalarAsync<string?>("SELECT codice FROM berp.Conti WHERE id = @clientiId", new { clientiId });
+        if (clienti is null) return null;
+        return (await c.QueryAsync<Precedente>(@"
+            SELECT m.id, m.numeroRegistrazione, m.dataRegistrazione, m.causaleCodice AS causale, m.origine, m.descrizione,
+                   CAST(SUM(CASE WHEN r.conto = @clienti THEN r.avere - r.dare ELSE 0 END) AS DECIMAL(15,2)) AS importo
+            FROM berp.Movimenti m JOIN berp.MovimentiRighe r ON r.movimentoId = m.id
+            WHERE m.dataRegistrazione BETWEEN @dal AND @al
+              AND m.descrizione NOT LIKE N'Storno reg.%'
+              AND NOT EXISTS (SELECT 1 FROM berp.MovimentiIva i WHERE i.movimentoId = m.id)
+              AND NOT EXISTS (SELECT 1 FROM berp.IncassiImportati x WHERE x.movimentoId = m.id)
+              AND EXISTS (SELECT 1 FROM berp.MovimentiRighe rc WHERE rc.movimentoId = m.id AND rc.conto = @clienti AND rc.avere > 0)
+              AND EXISTS (SELECT 1 FROM berp.MovimentiRighe rb JOIN berp.Conti k ON k.codice = rb.conto WHERE rb.movimentoId = m.id AND rb.dare > 0
+                          AND (k.tipo IN ('B', 'K') OR k.id IN (SELECT contoId FROM berp.Banche WHERE contoId IS NOT NULL)))
+              AND NOT EXISTS (SELECT 1 FROM berp.Movimenti s WHERE s.descrizione LIKE N'Storno reg. n. ' + CAST(m.numeroRegistrazione AS NVARCHAR(20))
+                              + N' del ' + CONVERT(NVARCHAR(10), m.dataRegistrazione, 103) + N'%')
+            GROUP BY m.id, m.numeroRegistrazione, m.dataRegistrazione, m.causaleCodice, m.origine, m.descrizione
+            ORDER BY m.dataRegistrazione, m.numeroRegistrazione", new { dal, al, clienti }, commandTimeout: 300)).ToList();
     }
 
     public static async Task ScriviReportAsync(List<Esito> esiti, TextWriter w)

@@ -22,20 +22,7 @@ public static class BerpOperazioni
             var data = Scritture.Data(req, "data", "Indica la data dello storno.");
             using var c = await db.ApriAsync();
             using var tx = c.BeginTransaction();
-            var m = await c.QueryFirstOrDefaultAsync<(int numeroRegistrazione, DateTime dataRegistrazione, string causaleCodice, string descrizione, int? anagraficaId,
-                string? numeroDocumento, DateTime? dataDocumento, int? registroIVAId)>(
-                "SELECT numeroRegistrazione, dataRegistrazione, causaleCodice, descrizione, anagraficaId, numeroDocumento, dataDocumento, registroIVAId FROM berp.Movimenti WHERE id = @id", new { id }, tx);
-            if (m.causaleCodice is null) throw new ErroreBerp("Registrazione inesistente.");
-            var righe = (await c.QueryAsync<(int? contoId, string conto, int? anagraficaId, decimal dare, decimal avere, string? descrizione)>(
-                "SELECT k.id, r.conto, r.anagraficaId, r.dare, r.avere, r.descrizione FROM berp.MovimentiRighe r LEFT JOIN berp.Conti k ON k.codice = r.conto WHERE r.movimentoId = @id ORDER BY r.riga", new { id }, tx)).ToList();
-            if (righe.FirstOrDefault(r => r.contoId is null) is { conto: not null } senza) throw new ErroreBerp($"Il conto {senza.conto} non è nel piano dei conti: lo storno va fatto a mano.");
-            var iva = (await c.QueryAsync<(string? codiceIva, string tipoRegistro, decimal imponibile, decimal imposta, decimal impostaIndetraibile, bool split, bool reverseCharge)>(
-                "SELECT codiceIva, tipoRegistro, imponibile, imposta, impostaIndetraibile, split, reverseCharge FROM berp.MovimentiIva WHERE movimentoId = @id", new { id }, tx)).ToList();
-            var nuovo = await Scritture.ScriviAsync(c, tx, Accesso.Utente(ctx),
-                new Scritture.Testata(data, m.causaleCodice, $"Storno reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy} · {m.descrizione}", "MAN",
-                    m.anagraficaId, m.numeroDocumento, m.dataDocumento, iva.Count > 0 ? m.registroIVAId : null, data),
-                righe.Select(r => new Scritture.Riga(r.contoId!.Value, r.avere, r.dare, r.anagraficaId, r.descrizione)),
-                iva.Count > 0 ? iva.Select(i => new Scritture.Iva(i.codiceIva ?? "", i.tipoRegistro, -i.imponibile, -i.imposta, -i.impostaIndetraibile, i.split, i.reverseCharge)) : null);
+            var nuovo = await StornaAsync(c, tx, id, data, Accesso.Utente(ctx));
             tx.Commit();
             await Accesso.Registro(db, Accesso.Utente(ctx), "storno", $"{id} -> {nuovo}");
             return Results.Json(new { id = nuovo });
@@ -321,6 +308,26 @@ public static class BerpOperazioni
         scrivi.MapPost("/sdd/distinte", () => B.Errore("Le distinte SDD non sono ancora attive su Previsio: gli addebiti si caricano dal CRM."));
         scrivi.MapPost("/sdd/distinte/{id:int}/annulla", () => B.Errore("Le distinte SDD non sono ancora attive su Previsio."));
         scrivi.MapPost("/sdd/distinte/{id:int}/incassa", () => B.Errore("Le distinte SDD non sono ancora attive su Previsio."));
+    }
+
+    /// <summary>Storno di una registrazione: una registrazione uguale con dare e avere invertiti (e IVA col segno opposto), alla data indicata.</summary>
+    public static async Task<int> StornaAsync(IDbConnection c, IDbTransaction tx, int id, DateTime data, string utente)
+    {
+        var m = await c.QueryFirstOrDefaultAsync<(int numeroRegistrazione, DateTime dataRegistrazione, string causaleCodice, string descrizione, int? anagraficaId,
+            string? numeroDocumento, DateTime? dataDocumento, int? registroIVAId)>(
+            "SELECT numeroRegistrazione, dataRegistrazione, causaleCodice, descrizione, anagraficaId, numeroDocumento, dataDocumento, registroIVAId FROM berp.Movimenti WHERE id = @id", new { id }, tx);
+        if (m.causaleCodice is null) throw new ErroreBerp("Registrazione inesistente.");
+        var righe = (await c.QueryAsync<(int? contoId, string conto, int? anagraficaId, decimal dare, decimal avere, string? descrizione)>(
+            "SELECT k.id, r.conto, r.anagraficaId, r.dare, r.avere, r.descrizione FROM berp.MovimentiRighe r LEFT JOIN berp.Conti k ON k.codice = r.conto WHERE r.movimentoId = @id ORDER BY r.riga", new { id }, tx)).ToList();
+        if (righe.FirstOrDefault(r => r.contoId is null) is { conto: not null } senza) throw new ErroreBerp($"Il conto {senza.conto} non è nel piano dei conti: lo storno va fatto a mano.");
+        var iva = (await c.QueryAsync<(string? codiceIva, string tipoRegistro, decimal imponibile, decimal imposta, decimal impostaIndetraibile, bool split, bool reverseCharge)>(
+            "SELECT codiceIva, tipoRegistro, imponibile, imposta, impostaIndetraibile, split, reverseCharge FROM berp.MovimentiIva WHERE movimentoId = @id", new { id }, tx)).ToList();
+        var nuovo = await Scritture.ScriviAsync(c, tx, utente,
+            new Scritture.Testata(data, m.causaleCodice, $"Storno reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy} · {m.descrizione}", "MAN",
+                m.anagraficaId, m.numeroDocumento, m.dataDocumento, iva.Count > 0 ? m.registroIVAId : null, data),
+            righe.Select(r => new Scritture.Riga(r.contoId!.Value, r.avere, r.dare, r.anagraficaId, r.descrizione)),
+            iva.Count > 0 ? iva.Select(i => new Scritture.Iva(i.codiceIva ?? "", i.tipoRegistro, -i.imponibile, -i.imposta, -i.impostaIndetraibile, i.split, i.reverseCharge)) : null);
+        return nuovo;
     }
 
     static decimal Num(JsonNode? r, string nome) =>

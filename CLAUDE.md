@@ -35,6 +35,8 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Dalla stessa pagina, dopo la simulazione, «Registra in prima nota» (con conferma) scrive gli incassi in background: una registrazione IN/INC per banca e giorno
   (Banca dare, Clienti avere per fattura), salda le scadenze aperte e annota ogni fattura in `berp.IncassiImportati`, che impedisce di incassarla due volte.
   «Già incassata» = scadenze saldate o fattura in `IncassiImportati`; il campo `incasso` delle fatture del CRM non conta.
+  Gli incassi già in prima nota fuori dall'import (Clienti in avere, banca/cassa in dare, senza IVA: `IncassiFatture.PrecedentiAsync`) si possono stornare
+  dalla stessa pagina, per causale e origine, con conferma (`BerpOperazioni.StornaAsync`, alla stessa data): mai cancellarli.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
