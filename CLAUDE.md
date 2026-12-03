@@ -30,8 +30,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   prepara 30 domande per materiale e corregge i test da 20 in background; con 60% o meno il test va ripetuto. "Elimina" imposta `eliminato = 1`.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
-  `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.
+  `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: il comando fa solo la simulazione.
   La stessa simulazione è nella pagina `/incassi` (ADMIN, CONTABILE; `src/Previsio.Web/IncassiApi.cs`): il browser manda il CSV compresso gzip, il report si scarica da `/api/incassi/report/{id}`.
+  Dalla stessa pagina, dopo la simulazione, «Registra in prima nota» (con conferma) scrive gli incassi in background: una registrazione IN/INC per banca e giorno
+  (Banca dare, Clienti avere per fattura), salda le scadenze aperte e annota ogni fattura in `berp.IncassiImportati`, che impedisce di incassarla due volte.
+  «Già incassata» = scadenze saldate o fattura in `IncassiImportati`; il campo `incasso` delle fatture del CRM non conta.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
