@@ -40,6 +40,23 @@ try {
 if ($LASTEXITCODE -ne 0) { Write-Warning 'Aggiornamento delle news non riuscito: riprova dall''Archivio news o aspetta la notte.' }
 $global:LASTEXITCODE = 0
 
+# Chiave di Claude per il diario Ruffini: se il segreto GitHub ANTHROPIC_API_KEY è impostato, il workflow la passa qui
+# e la scrivo in appsettings.Production.json (Ruffini:ChiaveApi), dopo una copia di sicurezza. Il riavvio qui sotto la fa leggere.
+# La chiave non passa mai dal repository né dai log.
+if ($env:RUFFINI_CHIAVE_API) {
+    $fileConfig = "$Cartella\config\appsettings.Production.json"
+    $conf = Get-Content $fileConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $attuale = if ($conf.PSObject.Properties['Ruffini']) { $conf.Ruffini.ChiaveApi } else { $null }
+    if ($attuale -ne $env:RUFFINI_CHIAVE_API) {
+        Copy-Item $fileConfig "$fileConfig.$(Get-Date -Format 'yyyyMMdd-HHmmss').copia" -Force
+        if (-not $conf.PSObject.Properties['Ruffini']) { $conf | Add-Member -NotePropertyName Ruffini -NotePropertyValue ([pscustomobject]@{}) }
+        if ($conf.Ruffini.PSObject.Properties['ChiaveApi']) { $conf.Ruffini.ChiaveApi = $env:RUFFINI_CHIAVE_API }
+        else { $conf.Ruffini | Add-Member -NotePropertyName ChiaveApi -NotePropertyValue $env:RUFFINI_CHIAVE_API }
+        [System.IO.File]::WriteAllText($fileConfig, ($conf | ConvertTo-Json -Depth 32), (New-Object System.Text.UTF8Encoding $false))
+        Write-Host 'Chiave di Claude del diario Ruffini aggiornata nella configurazione.'
+    }
+}
+
 Import-Module WebAdministration
 if ((Get-WebAppPoolState -Name $Pool).Value -eq 'Started') { Stop-WebAppPool -Name $Pool; Start-Sleep 2 }
 try {
