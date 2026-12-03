@@ -80,6 +80,7 @@ public static class BerpApi
         BerpContabilita.Mappa(api, scrivi);
         BerpSezioniContrapposte.Mappa(api);
         BerpDocumenti.Mappa(api, scrivi);
+        BerpDettaglioFatture.Mappa(api, scrivi);
         BerpBanche.Mappa(api, scrivi);
         BerpFinanziamenti.Mappa(api, scrivi);
         BerpIva.Mappa(api, scrivi);

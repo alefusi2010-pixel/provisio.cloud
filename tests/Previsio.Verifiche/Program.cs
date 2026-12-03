@@ -291,5 +291,86 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("storno totale: tutti gli incassi clienti", pianoTot.Sum(x => x.Importo) == 340.00m, pianoTot.Sum(x => x.Importo).ToString());
 }
 
+Console.WriteLine("Fatture fornitori (FatturaPA)");
+{
+    string Fattura(string numero, string righeExtra = "") => $"""
+        <?xml version="1.0" encoding="windows-1252"?>
+        <p:FatturaElettronica versione="FPR12" xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2">
+        <FatturaElettronicaHeader><CedentePrestatore><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>01234567890</IdCodice></IdFiscaleIVA>
+        <Anagrafica><Denominazione>Fornitore Più S.r.l.</Denominazione></Anagrafica></DatiAnagrafici><Sede><Indirizzo>Via Roma 1</Indirizzo><CAP>00100</CAP><Comune>Roma</Comune></Sede></CedentePrestatore>
+        <CessionarioCommittente><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>09876543210</IdCodice></IdFiscaleIVA><Anagrafica><Denominazione>Cliente</Denominazione></Anagrafica></DatiAnagrafici></CessionarioCommittente>
+        </FatturaElettronicaHeader>
+        <FatturaElettronicaBody><DatiGenerali><DatiGeneraliDocumento><TipoDocumento>TD01</TipoDocumento><Divisa>EUR</Divisa><Data>2026-11-30</Data><Numero>{numero}</Numero>
+        <ImportoTotaleDocumento>134.20</ImportoTotaleDocumento><Causale>Canone</Causale><Causale>novembre</Causale></DatiGeneraliDocumento></DatiGenerali>
+        <DatiBeniServizi>
+        <DettaglioLinee><NumeroLinea>1</NumeroLinea><CodiceArticolo><CodiceTipo>INT</CodiceTipo><CodiceValore>ART1</CodiceValore></CodiceArticolo><Descrizione>Canone fibra</Descrizione><Quantita>2.00</Quantita><UnitaMisura>NR</UnitaMisura>
+        <DataInizioPeriodo>2026-11-01</DataInizioPeriodo><DataFinePeriodo>2026-11-30</DataFinePeriodo><PrezzoUnitario>60.00</PrezzoUnitario>
+        <ScontoMaggiorazione><Tipo>SC</Tipo><Percentuale>10.00</Percentuale></ScontoMaggiorazione><PrezzoTotale>108.00</PrezzoTotale><AliquotaIVA>22.00</AliquotaIVA></DettaglioLinee>
+        <DettaglioLinee><NumeroLinea>2</NumeroLinea><Descrizione>Bollo</Descrizione><PrezzoUnitario>2.00</PrezzoUnitario><PrezzoTotale>2.00</PrezzoTotale><AliquotaIVA>0.00</AliquotaIVA><Natura>N1</Natura></DettaglioLinee>
+        {righeExtra}
+        <DatiRiepilogo><AliquotaIVA>22.00</AliquotaIVA><ImponibileImporto>108.00</ImponibileImporto><Imposta>23.76</Imposta><EsigibilitaIVA>I</EsigibilitaIVA></DatiRiepilogo>
+        <DatiRiepilogo><AliquotaIVA>0.00</AliquotaIVA><Natura>N1</Natura><ImponibileImporto>2.00</ImponibileImporto><Imposta>0.00</Imposta><RiferimentoNormativo>Art. 15</RiferimentoNormativo></DatiRiepilogo>
+        </DatiBeniServizi>
+        <DatiPagamento><CondizioniPagamento>TP02</CondizioniPagamento><DettaglioPagamento><ModalitaPagamento>MP05</ModalitaPagamento><DataScadenzaPagamento>2026-12-31</DataScadenzaPagamento>
+        <ImportoPagamento>133.76</ImportoPagamento><IBAN>IT60X0542811101000000123456</IBAN></DettaglioPagamento></DatiPagamento>
+        </FatturaElettronicaBody></p:FatturaElettronica>
+        """;
+    System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+    var w1252 = System.Text.Encoding.GetEncoding(1252);
+    var xmlFatt = w1252.GetBytes(Fattura("FT/1").TrimStart());
+    var fe = FatturaPA.Leggi("IT01234567890_00001.xml", xmlFatt);
+    var f1 = fe.Fatture.FirstOrDefault();
+    Verifica("XML: una fattura, nessun errore", fe.Fatture.Count == 1 && fe.Errori.Count == 0, string.Join("; ", fe.Errori));
+    Verifica("XML: testata", f1 is { IdFiscaleFornitore: "IT01234567890", Numero: "FT/1", TipoDocumento: "TD01", Imponibile: 110.00m, Imposta: 23.76m, Totale: 134.20m }
+        && f1.Data == new DateTime(2026, 11, 30) && f1.Causale == "Canone novembre" && f1.IdFiscaleCliente == "IT09876543210", $"{f1}");
+    Verifica("XML: codifica windows-1252", f1?.DenominazioneFornitore == "Fornitore Più S.r.l." && f1.Xml.Contains("Più"), f1?.DenominazioneFornitore);
+    Verifica("XML: righe di dettaglio", f1 is { Righe.Count: 2 } && f1.Righe[0] is { CodiceArticolo: "ART1", Quantita: 2.00m, PrezzoUnitario: 60.00m, ScontoPerc: 10.00m, PrezzoTotale: 108.00m, AliquotaIVA: 22.00m }
+        && f1.Righe[0].DataFinePeriodo == new DateTime(2026, 11, 30) && f1.Righe[1].Natura == "N1", f1 is null ? null : string.Join(" | ", f1.Righe));
+    Verifica("XML: riepiloghi e pagamenti", f1 is { Riepiloghi.Count: 2, Pagamenti.Count: 1 } && f1.Pagamenti[0] is { Modalita: "MP05", Importo: 133.76m, Iban: "IT60X0542811101000000123456" });
+
+    // p7m come lo producono le firme vere: CER, contenuto spezzato in blocchi da 1000 byte e lunghezze indefinite
+    byte[] P7m(byte[] contenuto)
+    {
+        var w = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.CER);
+        using (w.PushSequence())
+        {
+            w.WriteObjectIdentifier("1.2.840.113549.1.7.2");
+            using (w.PushSequence(new System.Formats.Asn1.Asn1Tag(System.Formats.Asn1.TagClass.ContextSpecific, 0, true)))
+            using (w.PushSequence())
+            {
+                w.WriteInteger(1);
+                using (w.PushSetOf()) { using (w.PushSequence()) { w.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1"); } }
+                using (w.PushSequence())
+                {
+                    w.WriteObjectIdentifier("1.2.840.113549.1.7.1");
+                    using (w.PushSequence(new System.Formats.Asn1.Asn1Tag(System.Formats.Asn1.TagClass.ContextSpecific, 0, true))) w.WriteOctetString(contenuto);
+                }
+                using (w.PushSetOf()) { }
+            }
+        }
+        return w.Encode();
+    }
+    var lunga = Fattura("FT/2", string.Concat(Enumerable.Range(3, 30).Select(n => $"<DettaglioLinee><NumeroLinea>{n}</NumeroLinea><Descrizione>Riga {n} con un testo lungo per superare i mille byte</Descrizione><PrezzoUnitario>0</PrezzoUnitario><PrezzoTotale>0</PrezzoTotale><AliquotaIVA>22.00</AliquotaIVA></DettaglioLinee>")));
+    var p7m = P7m(w1252.GetBytes(lunga.TrimStart()));
+    var fp = FatturaPA.Leggi("IT01234567890_00002.xml.p7m", p7m);
+    Verifica("p7m binario a blocchi", fp.Fatture.Count == 1 && fp.Fatture[0].Righe.Count == 32 && fp.Fatture[0].Numero == "FT/2", string.Join("; ", fp.Errori));
+    var fb = FatturaPA.Leggi("b64.xml.p7m", System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(p7m, Base64FormattingOptions.InsertLineBreaks)));
+    Verifica("p7m in base64", fb.Fatture.Count == 1 && fb.Fatture[0].Righe.Count == 32, string.Join("; ", fb.Errori));
+
+    var zipMs = new MemoryStream();
+    using (var z = new System.IO.Compression.ZipArchive(zipMs, System.IO.Compression.ZipArchiveMode.Create, true))
+    {
+        foreach (var (nome, dati) in new[] { ("a.xml", xmlFatt), ("b.xml.p7m", p7m), ("leggimi.txt", new byte[] { 1 }), ("rotto.xml", System.Text.Encoding.UTF8.GetBytes("<a>")) })
+            using (var s = z.CreateEntry(nome).Open()) s.Write(dati);
+    }
+    var fz = FatturaPA.Leggi("fatture.zip", zipMs.ToArray());
+    Verifica("zip: due fatture e un errore", fz.Fatture.Count == 2 && fz.Errori.Count == 1 && fz.Errori[0].Contains("rotto.xml"), $"{fz.Fatture.Count} {string.Join("; ", fz.Errori)}");
+    var lotto = Fattura("FT/3").Replace("</p:FatturaElettronica>", "") is var t ? t + t[t.IndexOf("<FatturaElettronicaBody>")..].Replace("<Numero>FT/3</Numero>", "<Numero>FT/4</Numero>") + "</p:FatturaElettronica>" : "";
+    var fl = FatturaPA.Leggi("lotto.xml", w1252.GetBytes(lotto.TrimStart()));
+    Verifica("lotto: due fatture nello stesso file", fl.Fatture.Select(x => x.Numero).SequenceEqual(["FT/3", "FT/4"]) && fl.Fatture[1].Indice == 2, string.Join("; ", fl.Errori));
+    var fx = FatturaPA.Leggi("altro.xml", System.Text.Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><Document/>"));
+    Verifica("XML che non è una fattura", fx.Fatture.Count == 0 && fx.Errori.Count == 1);
+}
+
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
 return falliti == 0 ? 0 : 1;

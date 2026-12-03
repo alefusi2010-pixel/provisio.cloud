@@ -684,3 +684,103 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpIncassiImportati_Mov')
 CREATE INDEX IX_BerpIncassiImportati_Mov ON berp.IncassiImportati (movimentoId);
 GO
+
+/* ---------------- Dettaglio fatture passive (pagina /dettaglio-fatture-passive) ----------------
+   Fatture dei fornitori caricate a mano (XML FatturaPA, .p7m, .zip) con testata, righe di dettaglio,
+   riepiloghi IVA e pagamenti. Una fattura (fornitore + tipo + numero + data) si carica una volta sola.
+   fatturaPassivaId la collega alla fattura in berp.FatturePassive (pagina Fatture passive SDI), quando c'è. */
+IF OBJECT_ID(N'berp.FattureFornitori') IS NULL
+CREATE TABLE berp.FattureFornitori (
+    id                     INT IDENTITY(1,1) CONSTRAINT PK_BerpFattForn PRIMARY KEY,
+    nomeFile               NVARCHAR(400)  NULL,
+    hashFile               CHAR(64)       NULL,          -- SHA-256 dell'XML
+    indiceNelFile          INT            NOT NULL CONSTRAINT DF_BerpFattForn_Ind DEFAULT (1),
+    idFiscaleFornitore     VARCHAR(40)    NOT NULL,      -- paese + partita IVA (es. IT01234567890)
+    partitaIVAFornitore    VARCHAR(30)    NOT NULL,
+    codiceFiscaleFornitore VARCHAR(30)    NULL,
+    denominazioneFornitore NVARCHAR(300)  NULL,
+    indirizzoFornitore     NVARCHAR(400)  NULL,
+    fornitoreId            INT            NULL,          -- berp.Anagrafiche
+    idFiscaleCliente       VARCHAR(40)    NULL,
+    denominazioneCliente   NVARCHAR(300)  NULL,
+    tipoDocumento          VARCHAR(5)     NOT NULL,
+    divisa                 VARCHAR(3)     NOT NULL CONSTRAINT DF_BerpFattForn_Div DEFAULT ('EUR'),
+    numero                 NVARCHAR(50)   NOT NULL,
+    data                   DATE           NOT NULL,
+    imponibile             DECIMAL(15,2)  NOT NULL CONSTRAINT DF_BerpFattForn_Imp DEFAULT (0),
+    imposta                DECIMAL(15,2)  NOT NULL CONSTRAINT DF_BerpFattForn_Iva DEFAULT (0),
+    totale                 DECIMAL(15,2)  NOT NULL CONSTRAINT DF_BerpFattForn_Tot DEFAULT (0),
+    ritenutaImporto        DECIMAL(15,2)  NOT NULL CONSTRAINT DF_BerpFattForn_Rit DEFAULT (0),
+    importoBollo           DECIMAL(15,2)  NOT NULL CONSTRAINT DF_BerpFattForn_Bol DEFAULT (0),
+    causale                NVARCHAR(MAX)  NULL,
+    nRighe                 INT            NOT NULL CONSTRAINT DF_BerpFattForn_NR DEFAULT (0),
+    fatturaPassivaId       INT            NULL,          -- berp.FatturePassive
+    caricataDa             NVARCHAR(100)  NULL,
+    caricataIl             DATETIME2(0)   NOT NULL CONSTRAINT DF_BerpFattForn_Il DEFAULT (SYSUTCDATETIME()),
+    xml                    NVARCHAR(MAX)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_BerpFattForn_Doc')
+CREATE UNIQUE INDEX UX_BerpFattForn_Doc ON berp.FattureFornitori (idFiscaleFornitore, tipoDocumento, numero, data);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpFattForn_Data')
+CREATE INDEX IX_BerpFattForn_Data ON berp.FattureFornitori (data);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpFattForn_Passiva')
+CREATE INDEX IX_BerpFattForn_Passiva ON berp.FattureFornitori (fatturaPassivaId);
+GO
+
+IF OBJECT_ID(N'berp.FattureFornitoriRighe') IS NULL
+CREATE TABLE berp.FattureFornitoriRighe (
+    fatturaId                 INT            NOT NULL CONSTRAINT FK_BerpFattFornRighe REFERENCES berp.FattureFornitori(id),
+    numeroLinea               INT            NOT NULL,
+    tipoCessionePrestazione   VARCHAR(5)     NULL,      -- SC sconto, PR premio, AB abbuono, AC spesa accessoria
+    codiceArticolo            NVARCHAR(200)  NULL,
+    descrizione               NVARCHAR(1000) NOT NULL,
+    quantita                  DECIMAL(21,8)  NULL,
+    unitaMisura               NVARCHAR(20)   NULL,
+    dataInizioPeriodo         DATE           NULL,
+    dataFinePeriodo           DATE           NULL,
+    prezzoUnitario            DECIMAL(21,8)  NOT NULL CONSTRAINT DF_BerpFFR_PU DEFAULT (0),
+    scontoPerc                DECIMAL(9,4)   NULL,      -- negativo = maggiorazione
+    scontoImporto             DECIMAL(21,8)  NULL,
+    prezzoTotale              DECIMAL(21,8)  NOT NULL CONSTRAINT DF_BerpFFR_PT DEFAULT (0),
+    aliquotaIVA               DECIMAL(6,2)   NOT NULL CONSTRAINT DF_BerpFFR_Al DEFAULT (0),
+    natura                    VARCHAR(10)    NULL,
+    ritenuta                  BIT            NOT NULL CONSTRAINT DF_BerpFFR_Rit DEFAULT (0),
+    riferimentoAmministrazione NVARCHAR(50)  NULL,
+    CONSTRAINT PK_BerpFattFornRighe PRIMARY KEY (fatturaId, numeroLinea)
+);
+GO
+
+IF OBJECT_ID(N'berp.FattureFornitoriRiepiloghi') IS NULL
+CREATE TABLE berp.FattureFornitoriRiepiloghi (
+    id                   INT IDENTITY(1,1) CONSTRAINT PK_BerpFattFornRiep PRIMARY KEY,
+    fatturaId            INT            NOT NULL CONSTRAINT FK_BerpFattFornRiep REFERENCES berp.FattureFornitori(id),
+    aliquota             DECIMAL(6,2)   NOT NULL,
+    natura               VARCHAR(10)    NULL,
+    imponibile           DECIMAL(15,2)  NOT NULL,
+    imposta              DECIMAL(15,2)  NOT NULL,
+    esigibilita          CHAR(1)        NULL,      -- I immediata, D differita, S split payment
+    riferimentoNormativo NVARCHAR(200)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpFattFornRiep_Fattura')
+CREATE INDEX IX_BerpFattFornRiep_Fattura ON berp.FattureFornitoriRiepiloghi (fatturaId);
+GO
+
+IF OBJECT_ID(N'berp.FattureFornitoriPagamenti') IS NULL
+CREATE TABLE berp.FattureFornitoriPagamenti (
+    id             INT IDENTITY(1,1) CONSTRAINT PK_BerpFattFornPag PRIMARY KEY,
+    fatturaId      INT            NOT NULL CONSTRAINT FK_BerpFattFornPag REFERENCES berp.FattureFornitori(id),
+    condizioni     VARCHAR(5)     NULL,      -- TP01 a rate, TP02 completo, TP03 anticipo
+    modalita       VARCHAR(5)     NULL,      -- MP05 bonifico, MP12 RIBA, MP19 SDD...
+    dataScadenza   DATE           NULL,
+    importo        DECIMAL(15,2)  NOT NULL,
+    iban           VARCHAR(34)    NULL,
+    istituto       NVARCHAR(200)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_BerpFattFornPag_Fattura')
+CREATE INDEX IX_BerpFattFornPag_Fattura ON berp.FattureFornitoriPagamenti (fatturaId);
+GO

@@ -40,6 +40,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   (righe Clienti in avere e banca/cassa in dare per lo stesso importo; rimborsi a clienti, fornitori, giroconti ecc. restano), le altre righe dei riepiloghi bancari del vecchio BERP restano. Lo storno è limitato, per conto banca/cassa e mese,
   a quanto rimette il CSV della simulazione (`IncassiFatture.Pianifica`, quote salvate nel `.json` della simulazione): incassi di fatture di altri anni e righe escluse restano;
   con la casella «Storno totale» (`totale`, quote null) si storna tutta la parte incassi clienti. Mai cancellarli.
+- Dettaglio fatture passive (`/dettaglio-fatture-passive`, menu Fatturazione sotto «Fatture passive SDI»): upload di fatture fornitori XML FatturaPA, .p7m (anche base64) e .zip, anche più file e lotti.
+  Lettura in `src/Previsio.Core/Berp/FatturaPA.cs` (p7m estratto con `System.Formats.Asn1`), API in `src/Previsio.Web/Berp/BerpDettaglioFatture.cs`,
+  tabelle `berp.FattureFornitori` (+ `Righe`, `Riepiloghi`, `Pagamenti`). Chiave: fornitore + tipo + numero + data, una fattura già caricata si salta.
+  L'abbinamento con `berp.FatturePassive` (numero, data, P.IVA con o senza paese) fa vedere le righe anche nella scheda di «Fatture passive SDI» (`dettaglio` in `GET /fatture-passive/{id}`, `pvFpDettaglio` nel bundle).
+  Nel bundle: `pvDettFp`, `pvFf*`. Il frontend usa l'HashRouter: la pagina è `/berp/#/dettaglio-fatture-passive`.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
