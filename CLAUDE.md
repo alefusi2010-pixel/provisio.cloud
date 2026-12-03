@@ -36,7 +36,8 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   (Banca dare, Clienti avere per fattura), salda le scadenze aperte e annota ogni fattura in `berp.IncassiImportati`, che impedisce di incassarla due volte.
   «Già incassata» = scadenze saldate o fattura in `IncassiImportati`; il campo `incasso` delle fatture del CRM non conta.
   Gli incassi già in prima nota fuori dall'import (Clienti in avere, banca/cassa in dare, senza IVA: `IncassiFatture.PrecedentiAsync`) si possono stornare
-  dalla stessa pagina, per causale e origine, con conferma (`BerpOperazioni.StornaAsync`, alla stessa data): mai cancellarli.
+  dalla stessa pagina, per causale e origine, con conferma (`IncassiApi.StornaIncassoAsync`, alla stessa data): si storna solo la parte incassi
+  (righe Clienti in avere e banca/cassa in dare per lo stesso importo; rimborsi a clienti, fornitori, giroconti ecc. restano), le altre righe dei riepiloghi bancari del vecchio BERP restano. Mai cancellarli.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
