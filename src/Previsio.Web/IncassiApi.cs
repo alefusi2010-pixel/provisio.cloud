@@ -25,7 +25,7 @@ public static class IncassiApi
 
     sealed record Parametri(string? banca, string? bancaCarte, string? contoCassa, int daRegistrare, Dictionary<string, decimal>? quote = null);
     public sealed record RichiestaRegistra(Guid simulazione, int conferma);
-    public sealed record RichiestaStorno(Guid simulazione, string[] gruppi, int conferma);
+    public sealed record RichiestaStorno(Guid simulazione, string[] gruppi, int conferma, bool totale = false);
     static string Gruppo(IncassiFatture.Precedente p) => $"{p.causale}|{p.origine}";
     static DateTime InizioAnno => new(DateTime.Today.Year, 1, 1);
 
@@ -137,16 +137,16 @@ public static class IncassiApi
 
         // incassi già in prima nota fuori da questo import (es. dal vecchio BERP), raggruppati per causale e origine,
         // con quanto si storna: per banca/cassa e mese al massimo quanto rimette il CSV della simulazione
-        app.MapGet("/api/incassi/precedenti", async (Guid simulazione, Db db) =>
+        app.MapGet("/api/incassi/precedenti", async (Guid simulazione, bool? totale, Db db) =>
         {
             var quote = Quote(simulazione);
             if (quote is null) return Results.Json(new { errori = new[] { "Simulazione non trovata o scaduta: rifai la simulazione." } }, statusCode: 400);
             var lista = await IncassiFatture.PrecedentiConBancheAsync(db, InizioAnno, DateTime.Today);
             if (lista is null) return Results.Json(new { errori = new[] { "Manca il conto Clienti in Impostazioni › Parametri." } }, statusCode: 400);
-            var piano = IncassiFatture.Pianifica(lista, quote);
+            var piano = IncassiFatture.Pianifica(lista, totale == true ? null : quote);
             return Results.Json(new
             {
-                dal = InizioAnno.ToString("dd/MM/yyyy"),
+                dal = InizioAnno.ToString("dd/MM/yyyy"), totale = totale == true,
                 gruppi = piano.GroupBy(x => Gruppo(x.Precedente)).OrderByDescending(g => g.Sum(x => x.Precedente.importo)).Select(g => new
                 {
                     chiave = g.Key, causale = g.First().Precedente.causale, origine = g.First().Precedente.origine,
@@ -161,7 +161,7 @@ public static class IncassiApi
         {
             var quote = Quote(req.simulazione);
             if (quote is null) return Results.Json(new { errori = new[] { "Simulazione non trovata o scaduta: rifai la simulazione." } }, statusCode: 400);
-            var piano = IncassiFatture.Pianifica(await IncassiFatture.PrecedentiConBancheAsync(db, InizioAnno, DateTime.Today) ?? [], quote)
+            var piano = IncassiFatture.Pianifica(await IncassiFatture.PrecedentiConBancheAsync(db, InizioAnno, DateTime.Today) ?? [], req.totale ? null : quote)
                 .Where(x => x.Importo > 0 && req.gruppi.Contains(Gruppo(x.Precedente))).ToList();
             if (piano.Count == 0 || piano.Count != req.conferma)
                 return Results.Json(new { errori = new[] { "Le registrazioni da stornare sono cambiate: ricarica la pagina e ricontrolla." } }, statusCode: 400);
@@ -177,7 +177,7 @@ public static class IncassiApi
                 try
                 {
                     lavoro.Log($"Storno di {piano.Sum(x => x.Importo):N2} euro di incassi clienti in {piano.Count:N0} registrazioni già in prima nota " +
-                        $"(su {piano.Sum(x => x.Precedente.importo):N2}: il resto non è nel CSV e resta). Righe Clienti e Banca/Cassa opposte, alla stessa data; le altre righe restano.");
+                        $"(su {piano.Sum(x => x.Precedente.importo):N2}{(req.totale ? ", storno totale" : ": il resto non è nel CSV e resta")}). Righe Clienti e Banca/Cassa opposte, alla stessa data; le altre righe restano.");
                     foreach (var x in piano)
                     {
                         using var c = await db.ApriAsync();
@@ -390,15 +390,19 @@ public static class IncassiApi
               };
             }
             const euro = v => v.toLocaleString('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-            async function mostraPrecedenti(simulazione) {
+            async function mostraPrecedenti(simulazione, totale) {
+              totale = !!totale;
               const box = document.getElementById('precedenti');
-              const r = await fetch('/api/incassi/precedenti?simulazione=' + simulazione); if (!r.ok) return;
+              const r = await fetch('/api/incassi/precedenti?simulazione=' + simulazione + '&totale=' + totale); if (!r.ok) return;
               const d = await r.json(); if (!d.gruppi.length) { box.style.display = 'none'; return; }
               box.style.display = '';
               box.innerHTML = '<form onsubmit="return false"><b>Incassi già in prima nota dal ' + d.dal + '</b><p class="nota">Sono incassi registrati fuori da questo import ' +
                 '(per esempio dal vecchio BERP): registrando anche quelli del CSV verrebbero contati due volte. Per ogni banca/cassa e mese si storna solo quanto rimette il CSV: ' +
                 'il resto (incassi di fatture di altri anni, righe senza banca o senza data) resta. Si annullano solo righe Clienti e Banca/Cassa, con una registrazione opposta ' +
-                'alla stessa data; le altre righe (fornitori, rimborsi, commissioni, F24...) restano e niente viene cancellato.</p><div id="gruppi"></div>' +
+                'alla stessa data; le altre righe (fornitori, rimborsi, commissioni, F24...) restano e niente viene cancellato.</p>' +
+                '<label style="display:block;color:inherit"><input type="checkbox" id="totale" style="width:auto;margin-right:8px"' + (totale ? ' checked' : '') + '>' +
+                'Storno totale: annulla tutti gli incassi clienti di queste registrazioni, anche quelli che il CSV non rimette (fatture di altri anni, righe senza banca o senza data)</label>' +
+                '<div id="gruppi"></div>' +
                 '<button id="storna">Storna le registrazioni selezionate</button><div class="errore" id="eSto"></div></form>';
               const g = document.getElementById('gruppi');
               for (const x of d.gruppi) {
@@ -408,12 +412,13 @@ public static class IncassiApi
                 const es = document.createElement('div'); es.className = 'nota'; es.style.marginLeft = '26px'; es.textContent = 'es. ' + x.esempi.join(' | ');
                 g.appendChild(l); g.appendChild(es);
               }
+              document.getElementById('totale').onchange = ev => mostraPrecedenti(simulazione, ev.target.checked);
               document.getElementById('storna').onclick = async () => {
                 const scelte = [...g.querySelectorAll('input:checked')];
                 const n = scelte.reduce((a, c) => a + +c.dataset.n, 0), imp = scelte.reduce((a, c) => a + +c.dataset.imp, 0);
                 if (!n) return;
-                if (!confirm('Storno ' + euro(imp) + ' euro di incassi clienti in ' + n.toLocaleString('it-IT') + ' registrazioni?\n\nPer ogni banca e mese si storna solo quanto rimette il CSV, con una registrazione opposta alla stessa data. Il resto e le altre righe restano.')) return;
-                const r = await fetch('/api/incassi/storna', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-BERP': '1'}, body: JSON.stringify({simulazione, gruppi: scelte.map(c => c.value), conferma: n})});
+                if (!confirm('Storno ' + euro(imp) + ' euro di incassi clienti in ' + n.toLocaleString('it-IT') + ' registrazioni?\n\n' + (totale ? 'Storno TOTALE: si annullano tutti gli incassi clienti, anche quelli che il CSV non rimette.' : 'Per ogni banca e mese si storna solo quanto rimette il CSV; il resto resta.') + ' Registrazione opposta alla stessa data; le altre righe restano.')) return;
+                const r = await fetch('/api/incassi/storna', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-BERP': '1'}, body: JSON.stringify({simulazione, gruppi: scelte.map(c => c.value), conferma: n, totale})});
                 let e = {}; try { e = await r.json(); } catch {}
                 if (!r.ok) { document.getElementById('eSto').textContent = (e.errori && e.errori[0]) || ('Errore ' + r.status); return; }
                 document.getElementById('storna').disabled = true;

@@ -447,9 +447,11 @@ public static class IncassiFatture
     /// del CSV in quel conto e mese, consumato in ordine di data. Il resto (incassi di fatture di altri anni, righe senza banca o senza data)
     /// resta in prima nota. Puro, senza database.
     /// </summary>
-    public static List<StornoPianificato> Pianifica(IEnumerable<(Precedente p, List<BancaInDare> banche)> precedenti, IReadOnlyDictionary<string, decimal> quote)
+    /// <remarks>Con <paramref name="quote"/> null lo storno è totale: tutta la parte incassi clienti di ogni registrazione.</remarks>
+    public static List<StornoPianificato> Pianifica(IEnumerable<(Precedente p, List<BancaInDare> banche)> precedenti, IReadOnlyDictionary<string, decimal>? quote)
     {
-        var resto = new Dictionary<string, decimal>(quote);
+        var totale = quote is null;
+        var resto = new Dictionary<string, decimal>(quote ?? new Dictionary<string, decimal>());
         var piano = new List<StornoPianificato>();
         foreach (var (p, banche) in precedenti.OrderBy(x => x.p.dataRegistrazione).ThenBy(x => x.p.numeroRegistrazione))
         {
@@ -458,9 +460,11 @@ public static class IncassiFatture
             {
                 if (daFare <= 0) break;
                 var k = ChiaveMese(b.contoId, p.dataRegistrazione);
-                var x = Math.Min(Math.Min(daFare, b.dare), resto.GetValueOrDefault(k));
+                var x = Math.Min(daFare, b.dare);
+                if (!totale) x = Math.Min(x, resto.GetValueOrDefault(k));
                 if (x <= 0) continue;
-                resto[k] = Math.Round(resto[k] - x, 2); daFare = Math.Round(daFare - x, 2);
+                if (!totale) resto[k] = Math.Round(resto[k] - x, 2);
+                daFare = Math.Round(daFare - x, 2);
                 usate.Add(new(b.contoId, Math.Round(x, 2)));
             }
             piano.Add(new(p, Math.Round(usate.Sum(b => b.dare), 2), usate));
