@@ -203,9 +203,20 @@ public static class IncassiFatture
     {
         log ??= Console.WriteLine;
         if (!File.Exists(file)) throw new FileNotFoundException($"File non trovato: {file}");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(report))!);
+        using var sr = new StreamReader(file, Encoding.UTF8);
+        int n;
+        await using (var w = new StreamWriter(report, false, new UTF8Encoding(true)))
+            n = await SimulaAsync(db, sr, w, banca, bancaCarte, log);
+        log($"Report riga per riga: {Path.GetFullPath(report)}");
+        return n;
+    }
+
+    /// <summary>Simulazione da un testo CSV già aperto (riga di comando o pagina «Incassi da CSV»): report in <paramref name="report"/>.</summary>
+    public static async Task<int> SimulaAsync(Db db, TextReader csv, TextWriter report, string? banca, string? bancaCarte, Action<string> log)
+    {
         var errori = new List<string>();
-        List<Riga> righe;
-        using (var sr = new StreamReader(file, Encoding.UTF8)) righe = Leggi(sr, errori);
+        var righe = Leggi(csv, errori);
         log($"File: {righe.Count:N0} righe lette, {errori.Count} non leggibili");
         foreach (var e in errori.Take(20)) log($"  {e}");
         if (righe.Count == 0) return 0;
@@ -276,8 +287,7 @@ public static class IncassiFatture
         foreach (var b in banche) log($"  {b.id,3} {b.codice,-10} {b.descrizione} {b.iban}{(b.contoId is null ? " · senza conto contabile" : "")}{(b.attivo ? "" : " · non attiva")}");
         log("Registri IVA vendite: " + string.Join(", ", registri.Select(r => $"{r.codice} (sezionale «{r.sezionale}»)")));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(report))!);
-        await using (var w = new StreamWriter(report, false, new UTF8Encoding(true)))
+        var w = report;
         {
             await w.WriteLineAsync("esito;abbinata per;riga file;id gestionale;sezionale;numero;data fattura;cliente;partita IVA;totale;pagato;residuo;data pagamento;" +
                 "id Previsio;numero Previsio;registro Previsio;totale Previsio;incasso Previsio;scadenze Previsio;stato scadenze;banca Previsio;modo pagamento;banca file;note");
@@ -291,8 +301,8 @@ public static class IncassiFatture
                 await w.WriteLineAsync(string.Join(";", v.Select(x => x.Replace(';', ',').Replace('\n', ' ').Replace('\r', ' '))));
             }
         }
+        await w.FlushAsync();
         log("");
-        log($"Report riga per riga: {Path.GetFullPath(report)}");
         log("SIMULAZIONE: nel database non è stato scritto nulla.");
         return daReg.Count;
     }

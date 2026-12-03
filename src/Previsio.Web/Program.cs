@@ -164,5 +164,6 @@ Accesso.Mappa(app);       // /api/auth/*, /api/utenti
 IfmApi.Mappa(app);        // /admin/api/ifm/* (stessi indirizzi di prima: l'interfaccia del cruscotto non cambia)
 BerpApi.Mappa(app);       // /api/* del gestionale
 NewsApi.Mappa(app);       // /api/news/* box delle news fiscali e archivio
+IncassiApi.Mappa(app);    // /incassi e /api/incassi/*: simulazione dell'import degli incassi da CSV
 
 app.Run();

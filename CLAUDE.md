@@ -26,6 +26,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
   `incassi --file … --simulazione [--banca …] [--banca-carte …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.
+  La stessa simulazione è nella pagina `/incassi` (ADMIN, CONTABILE; `src/Previsio.Web/IncassiApi.cs`): il browser manda il CSV compresso gzip, il report si scarica da `/api/incassi/report/{id}`.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
