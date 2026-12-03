@@ -11,7 +11,7 @@ using Previsio.Importer;
 //   berp-dati   carica i dati estratti da BERP (tabelle vuote) --cartella percorso [--simulazione]
 //   ifm-copia   copia lo schema ifm da un altro database        --da "connection string" [--simulazione]
 //   ifm-dati    dati di base del cruscotto IFM dai CSV         --cartella percorso [--tabelle fidi,voci] [--solo-vuote]
-//   incassi     incassi delle fatture attive da CSV: per ora solo simulazione  --file percorso --banca id|codice|IBAN --simulazione [--report percorso]
+//   incassi     incassi delle fatture attive da CSV: per ora solo simulazione  --file percorso --simulazione [--banca id|codice|IBAN per le righe senza banca] [--report percorso]
 //   news        aggiorna le news fiscali dai feed (ogni notte)  [--origine notte]
 var baseDir = AppContext.BaseDirectory;
 var config = new ConfigurationBuilder()
