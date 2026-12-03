@@ -337,6 +337,23 @@ public static class IncassiFatture
             foreach (var g in piano.GroupBy(x => x.Precedente.dataRegistrazione.ToString("yyyy-MM")).OrderBy(g => g.Key))
                 log($"  {g.Key,-8} {g.Sum(x => x.Precedente.importo),22:N2} {g.Sum(x => x.Importo),18:N2} {g.Sum(x => x.Precedente.importo - x.Importo),18:N2}");
             log($"  {"totale",-8} {piano.Sum(x => x.Precedente.importo),22:N2} {piano.Sum(x => x.Importo),18:N2} {piano.Sum(x => x.Precedente.importo - x.Importo),18:N2}");
+
+            // per banca/cassa: quanto il CSV mette in più di quanto si storna (= di quanto sale il saldo rispetto al vecchio BERP)
+            var nomi = banche.Where(b => b.contoId is not null).GroupBy(b => b.contoId!.Value).ToDictionary(g => g.Key, g => $"{g.First().codice} {g.First().descrizione}");
+            if (cassa?.contoId is { } kc) nomi[kc] = $"{cassa.codice} {cassa.descrizione}";
+            var csvConto = esiti.Where(e => e.Stato.StartsWith("da registrare") && e.Banca?.contoId is not null)
+                .GroupBy(e => e.Banca!.contoId!.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Riga.Pagato));
+            var giaConto = conBanche.Where(x => x.banche.Count > 0).GroupBy(x => x.banche[0].contoId).ToDictionary(g => g.Key, g => g.Sum(x => x.p.importo));
+            var stoConto = piano.SelectMany(x => x.Banche).GroupBy(b => b.contoId).ToDictionary(g => g.Key, g => g.Sum(b => b.dare));
+            log("");
+            log("Per banca/cassa: il CSV registra, si storna, il saldo sale di (CSV meno storno)");
+            log($"  {"banca/cassa",-40} {"CSV da registrare",18} {"vecchio BERP",15} {"da stornare",15} {"saldo sale di",15}");
+            foreach (var k in csvConto.Keys.Union(giaConto.Keys).OrderByDescending(k => csvConto.GetValueOrDefault(k) - stoConto.GetValueOrDefault(k)))
+            {
+                var nome = nomi.GetValueOrDefault(k) ?? $"conto id {k}";
+                if (nome.Length > 40) nome = nome[..40];
+                log($"  {nome,-40} {csvConto.GetValueOrDefault(k),18:N2} {giaConto.GetValueOrDefault(k),15:N2} {stoConto.GetValueOrDefault(k),15:N2} {csvConto.GetValueOrDefault(k) - stoConto.GetValueOrDefault(k),15:N2}");
+            }
         }
 
         log("");
