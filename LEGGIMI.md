@@ -52,6 +52,8 @@ nella configurazione del server, `C:\Previsio\config\appsettings.Production.json
 "Ruffini": { "ChiaveApi": "sk-ant-..." }
 ```
 Se c'è già `Assistente:ChiaveApi`, il diario usa quella. Dopo aver aggiunto la chiave riavvia il pool `Previsio` in IIS.
+In alternativa, senza entrare nel server: salva la chiave come segreto `ANTHROPIC_API_KEY` in GitHub (provisio.cloud → Settings →
+Secrets and variables → Actions) e rilancia il workflow «Pubblicazione»: `aggiorna.ps1` la scrive nella configurazione (con una copia di sicurezza) e riavvia il sito.
 
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
