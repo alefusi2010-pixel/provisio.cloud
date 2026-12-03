@@ -23,9 +23,9 @@ public static class IncassiApi
 {
     static string CartellaReport => Path.Combine(Path.GetTempPath(), "previsio-incassi");
 
-    sealed record Parametri(string? banca, string? bancaCarte, string? contoCassa, int daRegistrare);
+    sealed record Parametri(string? banca, string? bancaCarte, string? contoCassa, int daRegistrare, Dictionary<string, decimal>? quote = null);
     public sealed record RichiestaRegistra(Guid simulazione, int conferma);
-    public sealed record RichiestaStorno(string[] gruppi, int conferma);
+    public sealed record RichiestaStorno(Guid simulazione, string[] gruppi, int conferma);
     static string Gruppo(IncassiFatture.Precedente p) => $"{p.causale}|{p.origine}";
     static DateTime InizioAnno => new(DateTime.Today.Year, 1, 1);
 
@@ -83,10 +83,11 @@ public static class IncassiApi
                 dati.Position = 0;
                 using var csv = new StreamReader(dati, Encoding.UTF8);
                 int n;
+                var quote = new Dictionary<string, decimal>();
                 await using (var w = new StreamWriter(Path.Combine(CartellaReport, $"{id}.csv"), false, new UTF8Encoding(true)))
-                    n = await IncassiFatture.SimulaAsync(db, csv, w, Vuoto(banca), Vuoto(bancaCarte), Vuoto(contoCassa), log.Add);
+                    n = await IncassiFatture.SimulaAsync(db, csv, w, Vuoto(banca), Vuoto(bancaCarte), Vuoto(contoCassa), log.Add, quote);
                 await File.WriteAllTextAsync(Path.Combine(CartellaReport, $"{id}.json"),
-                    System.Text.Json.JsonSerializer.Serialize(new Parametri(Vuoto(banca), Vuoto(bancaCarte), Vuoto(contoCassa), n)));
+                    System.Text.Json.JsonSerializer.Serialize(new Parametri(Vuoto(banca), Vuoto(bancaCarte), Vuoto(contoCassa), n, quote)));
                 await Accesso.Registro(db, Accesso.Utente(ctx), "simulazione incassi", $"{n} da registrare");
                 return Results.Json(new { righe = log, report = id, daRegistrare = n });
             }
@@ -134,48 +135,56 @@ public static class IncassiApi
             return Results.Json(new { avviata = true });
         }).RequireAuthorization(Accesso.Scrittura);
 
-        // incassi già in prima nota fuori da questo import (es. dal vecchio BERP), raggruppati per causale e origine
-        app.MapGet("/api/incassi/precedenti", async (Db db) =>
+        // incassi già in prima nota fuori da questo import (es. dal vecchio BERP), raggruppati per causale e origine,
+        // con quanto si storna: per banca/cassa e mese al massimo quanto rimette il CSV della simulazione
+        app.MapGet("/api/incassi/precedenti", async (Guid simulazione, Db db) =>
         {
-            var lista = await IncassiFatture.PrecedentiAsync(db, InizioAnno, DateTime.Today);
+            var quote = Quote(simulazione);
+            if (quote is null) return Results.Json(new { errori = new[] { "Simulazione non trovata o scaduta: rifai la simulazione." } }, statusCode: 400);
+            var lista = await IncassiFatture.PrecedentiConBancheAsync(db, InizioAnno, DateTime.Today);
             if (lista is null) return Results.Json(new { errori = new[] { "Manca il conto Clienti in Impostazioni › Parametri." } }, statusCode: 400);
+            var piano = IncassiFatture.Pianifica(lista, quote);
             return Results.Json(new
             {
                 dal = InizioAnno.ToString("dd/MM/yyyy"),
-                gruppi = lista.GroupBy(Gruppo).OrderByDescending(g => g.Sum(p => p.importo)).Select(g => new
+                gruppi = piano.GroupBy(x => Gruppo(x.Precedente)).OrderByDescending(g => g.Sum(x => x.Precedente.importo)).Select(g => new
                 {
-                    chiave = g.Key, causale = g.First().causale, origine = g.First().origine, numero = g.Count(), importo = g.Sum(p => p.importo),
-                    esempi = g.Take(5).Select(p => $"n. {p.numeroRegistrazione} del {p.dataRegistrazione:dd/MM/yyyy} · {p.descrizione} · {p.importo:N2}"),
+                    chiave = g.Key, causale = g.First().Precedente.causale, origine = g.First().Precedente.origine,
+                    numero = g.Count(x => x.Importo > 0), registrazioni = g.Count(), importo = g.Sum(x => x.Precedente.importo), storno = g.Sum(x => x.Importo),
+                    esempi = g.Take(5).Select(x => $"n. {x.Precedente.numeroRegistrazione} del {x.Precedente.dataRegistrazione:dd/MM/yyyy} · {x.Precedente.descrizione} · incassi {x.Precedente.importo:N2}, si stornano {x.Importo:N2}"),
                 }),
             });
         }).RequireAuthorization(Accesso.Scrittura);
 
-        // storno degli incassi scelti: una registrazione opposta per ciascuno, alla stessa data (i dati non si cancellano mai)
+        // storno degli incassi scelti, limitato a quanto rimette il CSV: una registrazione opposta per ciascuno, alla stessa data (i dati non si cancellano mai)
         app.MapPost("/api/incassi/storna", async (RichiestaStorno req, HttpContext ctx, Db db) =>
         {
-            var lista = (await IncassiFatture.PrecedentiAsync(db, InizioAnno, DateTime.Today) ?? []).Where(p => req.gruppi.Contains(Gruppo(p))).ToList();
-            if (lista.Count == 0 || lista.Count != req.conferma)
+            var quote = Quote(req.simulazione);
+            if (quote is null) return Results.Json(new { errori = new[] { "Simulazione non trovata o scaduta: rifai la simulazione." } }, statusCode: 400);
+            var piano = IncassiFatture.Pianifica(await IncassiFatture.PrecedentiConBancheAsync(db, InizioAnno, DateTime.Today) ?? [], quote)
+                .Where(x => x.Importo > 0 && req.gruppi.Contains(Gruppo(x.Precedente))).ToList();
+            if (piano.Count == 0 || piano.Count != req.conferma)
                 return Results.Json(new { errori = new[] { "Le registrazioni da stornare sono cambiate: ricarica la pagina e ricontrolla." } }, statusCode: 400);
             var utente = Accesso.Utente(ctx);
             Lavoro lavoro;
             lock (_blocco)
             {
                 if (_lavoro is { Finito: false }) return Results.Json(new { errori = new[] { $"C'è già un lavoro in corso (avviato da {_lavoro.Utente})." } }, statusCode: 409);
-                _lavoro = lavoro = new Lavoro { Utente = utente, Tipo = "storno", TotaleIncassi = lista.Count };
+                _lavoro = lavoro = new Lavoro { Utente = utente, Tipo = "storno", TotaleIncassi = piano.Count };
             }
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    lavoro.Log($"Storno della parte incassi clienti di {lista.Count:N0} registrazioni già in prima nota per {lista.Sum(p => p.importo):N2} euro (righe Clienti e Banca/Cassa opposte, alla stessa data; le altre righe restano).");
-                    foreach (var p in lista)
+                    lavoro.Log($"Storno di {piano.Sum(x => x.Importo):N2} euro di incassi clienti in {piano.Count:N0} registrazioni già in prima nota " +
+                        $"(su {piano.Sum(x => x.Precedente.importo):N2}: il resto non è nel CSV e resta). Righe Clienti e Banca/Cassa opposte, alla stessa data; le altre righe restano.");
+                    foreach (var x in piano)
                     {
                         using var c = await db.ApriAsync();
                         using var tx = c.BeginTransaction();
-                        var nuovo = await StornaIncassoAsync(c, tx, p.id, utente);
+                        await StornaIncassoAsync(c, tx, x, utente);
                         tx.Commit();
-                        lavoro.Incassi++;
-                        if (nuovo is not null) { lavoro.Registrazioni++; lavoro.Importo += p.importo; }
+                        lavoro.Incassi++; lavoro.Registrazioni++; lavoro.Importo += x.Importo;
                         if (lavoro.Registrazioni % 100 == 0) lavoro.Log($"  {lavoro.Registrazioni:N0} storni…");
                     }
                     lavoro.Log($"FINITO: {lavoro.Registrazioni:N0} storni per {lavoro.Importo:N2} euro. Ora puoi registrare gli incassi del CSV.");
@@ -199,37 +208,45 @@ public static class IncassiApi
         }).RequireAuthorization(Accesso.Scrittura);
     }
 
-    /// <summary>
-    /// Storno della sola parte «incasso clienti» di una registrazione (es. riepilogo mensile di una banca dal vecchio BERP):
-    /// righe del conto Clienti invertite e, per lo stesso importo netto, i conti di banca o cassa in dare invertiti in avere.
-    /// Le altre righe (fornitori, commissioni, F24...) non si toccano. Nuova registrazione alla stessa data, niente cancellato.
-    /// </summary>
-    internal static async Task<int?> StornaIncassoAsync(IDbConnection c, IDbTransaction tx, int id, string utente)
+    /// <summary>Importi «da registrare» per banca/cassa e mese salvati con la simulazione, o null se la simulazione non c'è più.</summary>
+    static Dictionary<string, decimal>? Quote(Guid simulazione)
     {
+        var json = Path.Combine(CartellaReport, $"{simulazione}.json");
+        if (!File.Exists(json)) return null;
+        return System.Text.Json.JsonSerializer.Deserialize<Parametri>(File.ReadAllText(json))?.quote;
+    }
+
+    /// <summary>
+    /// Storno di una parte degli incassi clienti di una registrazione (es. riepilogo mensile di una banca dal vecchio BERP), come da piano:
+    /// Clienti in dare per l'importo (sulle righe Clienti in avere, in ordine) e i conti di banca/cassa del piano in avere.
+    /// Le altre righe (fornitori, rimborsi, commissioni, F24...) non si toccano. Nuova registrazione alla stessa data, niente cancellato.
+    /// </summary>
+    internal static async Task<int> StornaIncassoAsync(IDbConnection c, IDbTransaction tx, IncassiFatture.StornoPianificato piano, string utente)
+    {
+        var id = piano.Precedente.id;
         var m = await c.QueryFirstOrDefaultAsync<(int numeroRegistrazione, DateTime dataRegistrazione, string causaleCodice, string descrizione)>(
             "SELECT numeroRegistrazione, dataRegistrazione, causaleCodice, descrizione FROM berp.Movimenti WITH (UPDLOCK) WHERE id = @id", new { id }, tx);
         if (m.causaleCodice is null) throw new ErroreBerp("Registrazione inesistente.");
         var clienti = await Scritture.ContoParametroAsync(c, tx, "contoClientiId", "Clienti");
-        var righe = (await c.QueryAsync<(int? contoId, string conto, int? anagraficaId, decimal dare, decimal avere, string? descrizione, bool banca)>(@"
-            SELECT k.id, r.conto, r.anagraficaId, r.dare, r.avere, r.descrizione,
-                   CAST(CASE WHEN k.tipo IN ('B', 'K') OR k.id IN (SELECT contoId FROM berp.Banche WHERE contoId IS NOT NULL) THEN 1 ELSE 0 END AS BIT)
-            FROM berp.MovimentiRighe r LEFT JOIN berp.Conti k ON k.codice = r.conto WHERE r.movimentoId = @id ORDER BY r.riga", new { id }, tx)).ToList();
-        // solo le righe Clienti in avere (gli incassi): rimborsi a clienti e altre righe in dare restano
-        var cli = righe.Where(r => r.contoId == clienti && r.avere > 0).ToList();
-        var netto = B.R2(cli.Sum(r => r.avere));
-        if (netto <= 0) return null;
-        var nuove = cli.Select(r => new Scritture.Riga(clienti, r.avere, r.dare, r.anagraficaId, r.descrizione)).ToList();
-        var resto = netto;
-        foreach (var b in righe.Where(r => r.banca && r.dare > 0 && r.contoId is not null))
+        var cli = (await c.QueryAsync<(int? anagraficaId, decimal avere, string? descrizione)>(@"
+            SELECT r.anagraficaId, r.avere, r.descrizione FROM berp.MovimentiRighe r JOIN berp.Conti k ON k.codice = r.conto
+            WHERE r.movimentoId = @id AND k.id = @clienti AND r.avere > 0 ORDER BY r.riga", new { id, clienti }, tx)).ToList();
+        var importo = B.R2(piano.Importo);
+        if (importo <= 0 || importo > B.R2(cli.Sum(r => r.avere)) || importo != B.R2(piano.Banche.Sum(b => b.dare)))
+            throw new ErroreBerp($"Reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy}: gli importi sono cambiati, rifai la simulazione.");
+        var nuove = new List<Scritture.Riga>();
+        var resto = importo;
+        foreach (var r in cli)
         {
-            var x = Math.Min(resto, b.dare);
-            nuove.Add(new(b.contoId!.Value, 0, x, b.anagraficaId, b.descrizione));
+            var x = Math.Min(resto, r.avere);
+            nuove.Add(new(clienti, x, 0, r.anagraficaId, r.descrizione));
             resto = B.R2(resto - x);
             if (resto == 0) break;
         }
-        if (resto != 0) throw new ErroreBerp($"Reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy}: la banca in dare ({netto - resto:N2}) è meno degli incassi clienti ({netto:N2}), va stornata a mano.");
+        nuove.AddRange(piano.Banche.Select(b => new Scritture.Riga(b.contoId, 0, b.dare, null, "Storno incassi clienti")));
+        var parte = importo == B.R2(piano.Precedente.importo) ? "solo incassi clienti" : $"incassi clienti, {importo:N2} su {piano.Precedente.importo:N2}";
         return await Scritture.ScriviAsync(c, tx, utente,
-            new Scritture.Testata(m.dataRegistrazione, m.causaleCodice, $"Storno reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy} (solo incassi clienti) · {m.descrizione}", "MAN"),
+            new Scritture.Testata(m.dataRegistrazione, m.causaleCodice, $"Storno reg. n. {m.numeroRegistrazione} del {m.dataRegistrazione:dd/MM/yyyy} ({parte}) · {m.descrizione}", "MAN"),
             nuove);
     }
 
@@ -352,7 +369,7 @@ public static class IncassiApi
                   esito.appendChild(ok);
                 }
                 if (pre.textContent) esito.appendChild(pre);
-                if (r.ok && d.daRegistrare > 0) { mostraRegistra(d.report, d.daRegistrare); mostraPrecedenti(); }
+                if (r.ok && d.daRegistrare > 0) { mostraRegistra(d.report, d.daRegistrare); mostraPrecedenti(d.report); }
               } catch (x) { err.textContent = 'Simulazione non riuscita: ' + x.message; }
               finally { bottone.disabled = false; bottone.textContent = 'Avvia la simulazione'; }
             });
@@ -373,20 +390,21 @@ public static class IncassiApi
               };
             }
             const euro = v => v.toLocaleString('it-IT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-            async function mostraPrecedenti() {
+            async function mostraPrecedenti(simulazione) {
               const box = document.getElementById('precedenti');
-              const r = await fetch('/api/incassi/precedenti'); if (!r.ok) return;
+              const r = await fetch('/api/incassi/precedenti?simulazione=' + simulazione); if (!r.ok) return;
               const d = await r.json(); if (!d.gruppi.length) { box.style.display = 'none'; return; }
               box.style.display = '';
               box.innerHTML = '<form onsubmit="return false"><b>Incassi già in prima nota dal ' + d.dal + '</b><p class="nota">Sono incassi registrati fuori da questo import ' +
-                '(per esempio dal vecchio BERP): registrando anche quelli del CSV verrebbero contati due volte. Scegli quali stornare: di ogni registrazione si annulla solo la parte incassi clienti (righe Clienti e Banca/Cassa) ' +
-                'con una registrazione opposta alla stessa data; le altre righe (fornitori, commissioni, F24...) restano e niente viene cancellato.</p><div id="gruppi"></div>' +
+                '(per esempio dal vecchio BERP): registrando anche quelli del CSV verrebbero contati due volte. Per ogni banca/cassa e mese si storna solo quanto rimette il CSV: ' +
+                'il resto (incassi di fatture di altri anni, righe senza banca o senza data) resta. Si annullano solo righe Clienti e Banca/Cassa, con una registrazione opposta ' +
+                'alla stessa data; le altre righe (fornitori, rimborsi, commissioni, F24...) restano e niente viene cancellato.</p><div id="gruppi"></div>' +
                 '<button id="storna">Storna le registrazioni selezionate</button><div class="errore" id="eSto"></div></form>';
               const g = document.getElementById('gruppi');
               for (const x of d.gruppi) {
                 const l = document.createElement('label'); l.style.display = 'block'; l.style.color = 'inherit';
-                const c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.value = x.chiave; c.dataset.n = x.numero; c.dataset.imp = x.importo; c.style.width = 'auto'; c.style.marginRight = '8px';
-                l.appendChild(c); l.appendChild(document.createTextNode('causale ' + x.causale + ' · origine ' + (x.origine || '-') + ': ' + x.numero.toLocaleString('it-IT') + ' registrazioni, ' + euro(x.importo) + ' euro'));
+                const c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.value = x.chiave; c.dataset.n = x.numero; c.dataset.imp = x.storno; c.style.width = 'auto'; c.style.marginRight = '8px';
+                l.appendChild(c); l.appendChild(document.createTextNode('causale ' + x.causale + ' · origine ' + (x.origine || '-') + ': ' + x.registrazioni.toLocaleString('it-IT') + ' registrazioni con ' + euro(x.importo) + ' euro di incassi clienti; si stornano ' + euro(x.storno) + ' euro, restano ' + euro(x.importo - x.storno)));
                 const es = document.createElement('div'); es.className = 'nota'; es.style.marginLeft = '26px'; es.textContent = 'es. ' + x.esempi.join(' | ');
                 g.appendChild(l); g.appendChild(es);
               }
@@ -394,8 +412,8 @@ public static class IncassiApi
                 const scelte = [...g.querySelectorAll('input:checked')];
                 const n = scelte.reduce((a, c) => a + +c.dataset.n, 0), imp = scelte.reduce((a, c) => a + +c.dataset.imp, 0);
                 if (!n) return;
-                if (!confirm('Storno ' + n.toLocaleString('it-IT') + ' registrazioni di incasso per ' + euro(imp) + ' euro?\n\nDi ogni registrazione si annulla solo la parte incassi clienti, con una registrazione opposta alla stessa data. Le altre righe restano.')) return;
-                const r = await fetch('/api/incassi/storna', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-BERP': '1'}, body: JSON.stringify({gruppi: scelte.map(c => c.value), conferma: n})});
+                if (!confirm('Storno ' + euro(imp) + ' euro di incassi clienti in ' + n.toLocaleString('it-IT') + ' registrazioni?\n\nPer ogni banca e mese si storna solo quanto rimette il CSV, con una registrazione opposta alla stessa data. Il resto e le altre righe restano.')) return;
+                const r = await fetch('/api/incassi/storna', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-BERP': '1'}, body: JSON.stringify({simulazione, gruppi: scelte.map(c => c.value), conferma: n})});
                 let e = {}; try { e = await r.json(); } catch {}
                 if (!r.ok) { document.getElementById('eSto').textContent = (e.errori && e.errori[0]) || ('Errore ' + r.status); return; }
                 document.getElementById('storna').disabled = true;

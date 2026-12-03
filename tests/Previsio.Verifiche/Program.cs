@@ -275,6 +275,18 @@ Console.WriteLine("Incassi fatture da CSV");
     var e4 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], null, mps, cassa);
     Verifica("PayPal con --conto-cassa: in cassa", e4[1].Stato == IncassiFatture.DaRegistrare && e4[1].Banca == cassa, e4[1].Stato);
     Verifica("cassa non usata per le righe senza banca", e4[4].Stato == IncassiFatture.SenzaBanca, e4[4].Stato);
+
+    // storno limitato: per banca e mese al massimo quanto rimette il CSV
+    var gen = new IncassiFatture.Precedente(72, 72, new DateTime(2026, 1, 31), "BAN", "BANCA", "UniCredit gennaio", 290.00m);
+    var feb = new IncassiFatture.Precedente(80, 80, new DateTime(2026, 2, 28), "BAN", "BANCA", "UniCredit febbraio", 100.00m);
+    var gen2 = new IncassiFatture.Precedente(73, 73, new DateTime(2026, 1, 31), "BAN", "BANCA", "Intesa gennaio", 50.00m);
+    var quote = new Dictionary<string, decimal> { ["10|2026-01"] = 200.00m, ["10|2026-02"] = 150.00m };
+    var piano = IncassiFatture.Pianifica([(gen, [new(10, 318.00m)]), (feb, [new(10, 120.00m)]), (gen2, [new(20, 50.00m)])], quote);
+    Verifica("storno limitato al CSV del mese", piano.Single(x => x.Precedente.id == 72).Importo == 200.00m, piano.Single(x => x.Precedente.id == 72).Importo.ToString());
+    Verifica("storno non oltre gli incassi della registrazione", piano.Single(x => x.Precedente.id == 80).Importo == 100.00m, piano.Single(x => x.Precedente.id == 80).Importo.ToString());
+    Verifica("niente storno se il CSV non ha quella banca", piano.Single(x => x.Precedente.id == 73).Importo == 0 && piano.Single(x => x.Precedente.id == 73).Banche.Count == 0);
+    var piano2 = IncassiFatture.Pianifica([(gen, [new(10, 318.00m)]), (gen with { id = 74, numeroRegistrazione = 74 }, [new(10, 318.00m)])], quote);
+    Verifica("quota del mese consumata una volta sola", piano2.Sum(x => x.Importo) == 200.00m, piano2.Sum(x => x.Importo).ToString());
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");

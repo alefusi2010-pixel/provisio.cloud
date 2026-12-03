@@ -37,7 +37,8 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   «Già incassata» = scadenze saldate o fattura in `IncassiImportati`; il campo `incasso` delle fatture del CRM non conta.
   Gli incassi già in prima nota fuori dall'import (Clienti in avere, banca/cassa in dare, senza IVA: `IncassiFatture.PrecedentiAsync`) si possono stornare
   dalla stessa pagina, per causale e origine, con conferma (`IncassiApi.StornaIncassoAsync`, alla stessa data): si storna solo la parte incassi
-  (righe Clienti in avere e banca/cassa in dare per lo stesso importo; rimborsi a clienti, fornitori, giroconti ecc. restano), le altre righe dei riepiloghi bancari del vecchio BERP restano. Mai cancellarli.
+  (righe Clienti in avere e banca/cassa in dare per lo stesso importo; rimborsi a clienti, fornitori, giroconti ecc. restano), le altre righe dei riepiloghi bancari del vecchio BERP restano. Lo storno è limitato, per conto banca/cassa e mese,
+  a quanto rimette il CSV della simulazione (`IncassiFatture.Pianifica`, quote salvate nel `.json` della simulazione): incassi di fatture di altri anni e righe escluse restano. Mai cancellarli.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

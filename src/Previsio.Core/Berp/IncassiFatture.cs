@@ -250,7 +250,8 @@ public static class IncassiFatture
     }
 
     /// <summary>Simulazione da un testo CSV già aperto (riga di comando o pagina «Incassi da CSV»): report in <paramref name="report"/>.</summary>
-    public static async Task<int> SimulaAsync(Db db, TextReader csv, TextWriter report, string? banca, string? bancaCarte, string? contoCassa, Action<string> log)
+    public static async Task<int> SimulaAsync(Db db, TextReader csv, TextWriter report, string? banca, string? bancaCarte, string? contoCassa, Action<string> log,
+        Dictionary<string, decimal>? quote = null)
     {
         var errori = new List<string>();
         var righe = Leggi(csv, errori);
@@ -259,6 +260,7 @@ public static class IncassiFatture
         if (righe.Count == 0) return 0;
         var esiti = await AnalizzaAsync(db, righe, banca, bancaCarte, contoCassa, log);
         await ScriviReportAsync(esiti, report);
+        if (quote is not null) foreach (var (k, v) in QuotePerMese(esiti)) quote[k] = v;
         log("");
         log("SIMULAZIONE: nel database non è stato scritto nulla.");
         return esiti.Count(e => e.Stato.StartsWith("da registrare"));
@@ -324,6 +326,18 @@ public static class IncassiFatture
         }
 
         var esiti = Abbina(righe, fatture, scadenze, banche, scelta, perCarte, cassa);
+
+        if (gia is { Count: > 0 } && await PrecedentiConBancheAsync(db, dal, DateTime.Today) is { } conBanche)
+        {
+            // storno limitato: per banca e mese solo quanto rimette il CSV; il resto (fatture di altri anni, righe escluse) resta
+            var piano = Pianifica(conBanche, QuotePerMese(esiti));
+            log("");
+            log("Storno limitato a quanto rimette il CSV (per banca/cassa e mese): il resto resta in prima nota");
+            log($"  {"mese",-8} {"incassi già registrati",22} {"da stornare",18} {"restano",18}");
+            foreach (var g in piano.GroupBy(x => x.Precedente.dataRegistrazione.ToString("yyyy-MM")).OrderBy(g => g.Key))
+                log($"  {g.Key,-8} {g.Sum(x => x.Precedente.importo),22:N2} {g.Sum(x => x.Importo),18:N2} {g.Sum(x => x.Precedente.importo - x.Importo),18:N2}");
+            log($"  {"totale",-8} {piano.Sum(x => x.Precedente.importo),22:N2} {piano.Sum(x => x.Importo),18:N2} {piano.Sum(x => x.Precedente.importo - x.Importo),18:N2}");
+        }
 
         log("");
         log("Esito                                              righe        importo pagato");
@@ -395,6 +409,64 @@ public static class IncassiFatture
                               + N' del ' + CONVERT(NVARCHAR(10), m.dataRegistrazione, 103) + N'%')
             GROUP BY m.id, m.numeroRegistrazione, m.dataRegistrazione, m.causaleCodice, m.origine, m.descrizione
             ORDER BY m.dataRegistrazione, m.numeroRegistrazione", new { dal, al, clienti }, commandTimeout: 300)).ToList();
+    }
+
+    /// <summary>Chiave conto contabile e mese (es. "12|2026-01") per confrontare incassi del CSV e registrazioni precedenti.</summary>
+    public static string ChiaveMese(int contoId, DateTime data) => $"{contoId}|{data:yyyy-MM}";
+
+    /// <summary>Importo «da registrare» del CSV per conto di banca/cassa e mese di pagamento.</summary>
+    public static Dictionary<string, decimal> QuotePerMese(IEnumerable<Esito> esiti) => esiti
+        .Where(e => e.Stato.StartsWith("da registrare") && e.Banca?.contoId is not null && e.Riga.DataPagamento is not null)
+        .GroupBy(e => ChiaveMese(e.Banca!.contoId!.Value, e.Riga.DataPagamento!.Value))
+        .ToDictionary(g => g.Key, g => Math.Round(g.Sum(e => e.Riga.Pagato), 2));
+
+    /// <summary>Conto di banca/cassa in dare di una registrazione precedente, con l'importo.</summary>
+    public sealed record BancaInDare(int contoId, decimal dare);
+    /// <summary>Quanto stornare di una registrazione precedente e su quali conti di banca/cassa.</summary>
+    public sealed record StornoPianificato(Precedente Precedente, decimal Importo, List<BancaInDare> Banche);
+
+    /// <summary>
+    /// Storno limitato a quanto rimette il CSV: per ogni conto di banca/cassa e mese si storna al massimo l'importo «da registrare»
+    /// del CSV in quel conto e mese, consumato in ordine di data. Il resto (incassi di fatture di altri anni, righe senza banca o senza data)
+    /// resta in prima nota. Puro, senza database.
+    /// </summary>
+    public static List<StornoPianificato> Pianifica(IEnumerable<(Precedente p, List<BancaInDare> banche)> precedenti, IReadOnlyDictionary<string, decimal> quote)
+    {
+        var resto = new Dictionary<string, decimal>(quote);
+        var piano = new List<StornoPianificato>();
+        foreach (var (p, banche) in precedenti.OrderBy(x => x.p.dataRegistrazione).ThenBy(x => x.p.numeroRegistrazione))
+        {
+            var daFare = p.importo; var usate = new List<BancaInDare>();
+            foreach (var b in banche)
+            {
+                if (daFare <= 0) break;
+                var k = ChiaveMese(b.contoId, p.dataRegistrazione);
+                var x = Math.Min(Math.Min(daFare, b.dare), resto.GetValueOrDefault(k));
+                if (x <= 0) continue;
+                resto[k] = Math.Round(resto[k] - x, 2); daFare = Math.Round(daFare - x, 2);
+                usate.Add(new(b.contoId, Math.Round(x, 2)));
+            }
+            piano.Add(new(p, Math.Round(usate.Sum(b => b.dare), 2), usate));
+        }
+        return piano;
+    }
+
+    /// <summary>Registrazioni precedenti con i conti di banca/cassa in dare, per <see cref="Pianifica"/>.</summary>
+    public static async Task<List<(Precedente p, List<BancaInDare> banche)>?> PrecedentiConBancheAsync(Db db, DateTime dal, DateTime al)
+    {
+        var lista = await PrecedentiAsync(db, dal, al);
+        if (lista is null) return null;
+        await using var c = await db.ApriAsync();
+        var righe = new List<(int movimentoId, int contoId, decimal dare)>();
+        foreach (var pezzo in lista.Select(p => p.id).Chunk(1000))
+            righe.AddRange(await c.QueryAsync<(int, int, decimal)>(@"
+                SELECT r.movimentoId, k.id, CAST(SUM(r.dare) AS DECIMAL(15,2))
+                FROM berp.MovimentiRighe r JOIN berp.Conti k ON k.codice = r.conto
+                WHERE r.movimentoId IN @pezzo AND r.dare > 0
+                  AND (k.tipo IN ('B', 'K') OR k.id IN (SELECT contoId FROM berp.Banche WHERE contoId IS NOT NULL))
+                GROUP BY r.movimentoId, k.id", new { pezzo }));
+        var perMov = righe.ToLookup(r => r.movimentoId);
+        return lista.Select(p => (p, perMov[p.id].Select(r => new BancaInDare(r.contoId, r.dare)).ToList())).ToList();
     }
 
     public static async Task ScriviReportAsync(List<Esito> esiti, TextWriter w)
