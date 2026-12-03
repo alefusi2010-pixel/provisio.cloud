@@ -185,5 +185,75 @@ foreach (var f in Directory.GetFiles(Path.Combine(dir, "database"), "*.sql").Ord
     Verifica($"{nome}: {tabelle.Count} tabelle create solo se mancano", nonProtette.Count == 0, string.Join(", ", nonProtette));
 }
 
+Console.WriteLine("Incassi fatture da CSV");
+{
+    var csv = "\uFEFF1612079;1;Principale;1;1;2026-01-01 00:00:00.000;Alfa srl;IT02419480567;0;14,50;3,19;17,69;17,69;0,00;;2026-01-05 06:45:01.693\n"
+            + "1612122;5;Separata PA;1;PA/1;2026-01-01 00:00:00.000;Comune;80004330900;0;38,50;8,47;46,97;46,97;0,00;;2026-01-20 11:09:02.373\n"
+            + "1613060;2;Separata (HW);1;A/1;2026-01-02 00:00:00.000;Beta srl;02046650566;0;444,40;0,00;444,40;444,40;0,00;;NULL\n"
+            + "1613073;1;Principale;834;834;2026-01-02 00:00:00.000;Gamma;STRSVN75E25Z129S;1;-163,1147;-35,8852;-198,9999;-198,9999;0,00;;NULL\n"
+            + "1681256;1;Principale;66568;66568;2026-07-01 00:00:00.000;Delta;03907210789;0;92,7049;20,3951;113,10;85,40;27,70;SI;2026-07-20 10:00:00.000\n"
+            + "1700000;1;Principale;9;9;2026-07-01 00:00:00.000;Epsilon;01234567890;0;10,00;2,20;12,20;12,20;0,00;;2026-07-02 10:00:00.000\n"
+            + "1700001;1;Principale;10;10;2026-07-01 00:00:00.000;Zeta;01234567891;0;10,00;2,20;12,20;12,20;0,00;;2026-07-02 10:00:00.000\n"
+            + "riga rotta\n";
+    var err = new List<string>();
+    var righe = IncassiFatture.Leggi(new StringReader(csv), err);
+    Verifica("CSV incassi: righe lette e riga rotta segnalata", righe.Count == 7 && err.Count == 1, $"{righe.Count} {string.Join(";", err)}");
+    Verifica("CSV incassi: decimali con la virgola, NULL e nota di credito",
+        righe[0].Totale == 17.69m && righe[0].DataPagamento == new DateTime(2026, 1, 5, 6, 45, 1, 693) && righe[2].DataPagamento is null && righe[3].NotaCredito && righe[4].Parziale);
+    Verifica("numero completo: «1/PA» = «PA/1», zeri iniziali", IncassiFatture.Normalizza("1/pa") == "PA/1" && IncassiFatture.Normalizza(" PA/01") == "PA/1" && IncassiFatture.Normalizza("0087") == "87");
+    var d1 = new DateTime(2026, 1, 1); var d2 = new DateTime(2026, 1, 2); var d7 = new DateTime(2026, 7, 1);
+    var fatture = new List<IncassiFatture.Fattura>
+    {
+        new(1612079, 2026, 1, "1", d1, "TD01", "02419480567", 17.69m, null, null, "CRM", "", "V1"),       // stesso id
+        new(50, 2026, 1, "1/PA", d1, "TD01", "80004330900", 46.97m, null, null, "CRM", "PA", "VPA"),        // numero completo al contrario
+        new(51, 2026, 1, "A/1", d2, "TD01", "02046650566", 444.40m, null, null, "CRM", "A", "VA"),
+        new(52, 2026, 66568, "66568", d7, "TD01", "03907210789", 113.10m, null, null, "CRM", "", "V1"),
+        new(53, 2026, 9, "9", d7, "TD01", "01234567890", 12.20m, "Bonifico 01/07", null, "CRM", "", "V1"), // già incassata
+    };
+    var scad = new List<IncassiFatture.Scadenza> { new(1, "PA/1", d1, 46.97m, 0, "S") };
+    var bancaUni = new IncassiFatture.Banca(1, "UNI", "Banca UniCredit", "IT33N0200814502000010575525", 100, true);
+    var es = IncassiFatture.Abbina(righe, fatture, scad, [bancaUni], bancaUni);
+    string S(int i) => es[i].Stato;
+    Verifica("abbinata per id", S(0) == IncassiFatture.DaRegistrare && es[0].Metodo == "id", S(0));
+    Verifica("scadenza già saldata: esclusa", S(1) == IncassiFatture.GiaIncassata && es[1].Metodo == "numero completo", S(1));
+    Verifica("senza data di pagamento: da decidere", S(2) == IncassiFatture.SenzaData, S(2));
+    Verifica("nota di credito esclusa", S(3) == IncassiFatture.NotaDiCredito, S(3));
+    Verifica("pagamento parziale", S(4) == IncassiFatture.DaRegistrareParziale, S(4));
+    Verifica("incasso già presente in Previsio: escluso", S(5) == IncassiFatture.GiaIncassata, S(5));
+    Verifica("fattura assente: scartata", S(6) == IncassiFatture.NonTrovata, S(6));
+    Verifica("tracciato vecchio: banca predefinita", es[0].Banca == bancaUni);
+
+    // tracciato con la banca (23 colonne)
+    var csv2 = "1;Principale;1;1;2026-01-01 00:00:00.000;Alfa srl;02419480567;0;14,50;3,19;17,69;17,69;0,00;0;2026-01-05 06:45:01.693;(nota vuota);NULL;Banca UniCredit;IT33 N020 0814 5020 0001 0575 525;incasso SDD;NULL;NULL;0\n"
+             + "1;Principale;2;2;2026-01-01 00:00:00.000;Beta;01234567891;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;PAYPAL;Pagamento PayPal;NULL;NULL;non determinata;NULL;NULL;0\n"
+             + "1;Principale;3;3;2026-01-01 00:00:00.000;Gamma;01234567892;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;OMAGGIO;Pagamento Forzato Omaggio;NULL;NULL;non determinata;NULL;NULL;0\n"
+             + "1;Principale;4;4;2026-01-01 00:00:00.000;Delta;01234567893;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;BONIFICO;NULL;Banca Orvieto;IT54Y0622014501000001105000;movimento bancario;2026-01-05;12,20;0\n"
+             + "1;Principale;5;5;2026-01-01 00:00:00.000;Epsilon;01234567894;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;(nota vuota);NULL;NULL;NULL;non determinata;NULL;NULL;0\n";
+    var err2 = new List<string>();
+    var r2 = IncassiFatture.Leggi(new StringReader(csv2), err2);
+    Verifica("tracciato con banca: righe, IBAN e modo", r2.Count == 5 && err2.Count == 0 && r2[0].Iban == "IT33N0200814502000010575525" && r2[1].Modo == "PAYPAL" && r2[0].IdSorgente == "",
+        $"{r2.Count} {string.Join(";", err2)}");
+    var f2 = Enumerable.Range(1, 5).Select(i => new IncassiFatture.Fattura(i, 2026, i, i.ToString(), d1, "TD01", null, i == 1 ? 17.69m : 12.20m, null, null, "CRM", "", "V1")).ToList();
+    var e2 = IncassiFatture.Abbina(r2, f2, [], [bancaUni]);
+    Verifica("banca dall'IBAN", e2[0].Stato == IncassiFatture.DaRegistrare && e2[0].Banca == bancaUni, e2[0].Stato);
+    Verifica("PayPal senza banca: da decidere", e2[1].Stato == IncassiFatture.SenzaBancaAltroModo, e2[1].Stato);
+    Verifica("omaggio escluso", e2[2].Stato == IncassiFatture.Omaggio, e2[2].Stato);
+    Verifica("banca assente in Previsio: da decidere", e2[3].Stato == IncassiFatture.BancaSconosciuta, e2[3].Stato);
+    Verifica("senza banca e senza predefinita: da decidere", e2[4].Stato == IncassiFatture.SenzaBanca, e2[4].Stato);
+    var e3 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], bancaUni);
+    Verifica("predefinita solo per le righe senza banca, mai per PayPal", e3[4].Banca == bancaUni && e3[1].Stato == IncassiFatture.SenzaBancaAltroModo);
+    var csvCarta = "1;Principale;6;6;2026-01-01 00:00:00.000;Zeta;01234567895;0;10,00;2,20;12,20;12,20;0,00;0;2026-01-05 06:45:01.693;CARTA;Pagamento Forzato Carta di credito;NULL;NULL;non determinata;NULL;NULL;0\n";
+    var rc = IncassiFatture.Leggi(new StringReader(csvCarta), new List<string>());
+    var fc = new List<IncassiFatture.Fattura> { new(6, 2026, 6, "6", d1, "TD01", null, 12.20m, null, null, "CRM", "", "V1") };
+    var mps = new IncassiFatture.Banca(2, "MPS", "Banca MPS", "IT29T0103014500000002794414", 101, true);
+    Verifica("carta senza --banca-carte: da decidere", IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps])[0].Stato == IncassiFatture.SenzaBancaAltroModo);
+    var ec = IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps], bancaUni, mps)[0];
+    Verifica("carta con --banca-carte: sulla banca delle carte", ec.Stato == IncassiFatture.DaRegistrare && ec.Banca == mps, ec.Stato);
+    var cassa = new IncassiFatture.Banca(-50, "1.1.01", "Cassa contanti", null, 50, true);
+    var e4 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], null, mps, cassa);
+    Verifica("PayPal con --conto-cassa: in cassa", e4[1].Stato == IncassiFatture.DaRegistrare && e4[1].Banca == cassa, e4[1].Stato);
+    Verifica("cassa non usata per le righe senza banca", e4[4].Stato == IncassiFatture.SenzaBanca, e4[4].Stato);
+}
+
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
 return falliti == 0 ? 0 : 1;

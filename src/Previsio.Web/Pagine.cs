@@ -3,10 +3,10 @@ using System.Security.Claims;
 
 namespace Previsio.Web;
 
-/// <summary>Le due pagine del sito fuori dalle interfacce: accesso e scelta fra IFM e BERP.</summary>
+/// <summary>Le pagine del sito fuori dalle interfacce: accesso e scelta fra IFM, BERP e incassi da CSV (questa in IncassiApi).</summary>
 public static class Pagine
 {
-    const string Stile = """
+    internal const string Stile = """
         <style>
         :root{--sfondo:#f4f6f9;--carta:#fff;--testo:#1c2430;--tenue:#5d6878;--accento:#0b6bcb;--bordo:#dde3ea}
         @media (prefers-color-scheme:dark){:root{--sfondo:#11161d;--carta:#1a212b;--testo:#e6ebf1;--tenue:#9aa6b5;--accento:#5aa6f0;--bordo:#2b3442}}
@@ -57,6 +57,7 @@ public static class Pagine
             <div class="schede">
               <a class="scheda" href="/ifm/"><b>IFM</b><span>Cruscotto finanziario previsionale: tesoreria, finanziamenti, piano 2027–2030.</span></a>
               <a class="scheda" href="/berp/"><b>BERP</b><span>Contabilità: prima nota, fatture, IVA, scadenzario, banche, finanziamenti.</span></a>
+              {(u.IsInRole("ADMIN") || u.IsInRole("CONTABILE") ? """<a class="scheda" href="/incassi"><b>Incassi da CSV</b><span>Carica il file delle fatture pagate e guarda la simulazione dell'import.</span></a>""" : "")}
             </div>
             <p class="piede"><a href="/esci">Esci</a></p>
             </main></body></html>

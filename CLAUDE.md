@@ -29,7 +29,9 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Claude (SDK `Anthropic`, modello `claude-opus-5-5`, chiave `Ruffini:ChiaveApi` o `Assistente:ChiaveApi` nella configurazione del server) trascrive le scansioni,
   prepara 30 domande per materiale e corregge i test da 20 in background; con 60% o meno il test va ripetuto. "Elimina" imposta `eliminato = 1`.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
-- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `news`.
+- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
+  `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: per ora solo simulazione, non scrive nel database.
+  La stessa simulazione è nella pagina `/incassi` (ADMIN, CONTABILE; `src/Previsio.Web/IncassiApi.cs`): il browser manda il CSV compresso gzip, il report si scarica da `/api/incassi/report/{id}`.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi
