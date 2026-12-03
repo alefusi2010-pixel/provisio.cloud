@@ -11,7 +11,7 @@ using Previsio.Importer;
 //   berp-dati   carica i dati estratti da BERP (tabelle vuote) --cartella percorso [--simulazione]
 //   ifm-copia   copia lo schema ifm da un altro database        --da "connection string" [--simulazione]
 //   ifm-dati    dati di base del cruscotto IFM dai CSV         --cartella percorso [--tabelle fidi,voci] [--solo-vuote]
-//   incassi     incassi delle fatture attive da CSV: per ora solo simulazione  --file percorso --simulazione [--banca id|codice|IBAN per le righe senza banca] [--banca-carte … per le carte] [--report percorso]
+//   incassi     incassi delle fatture attive da CSV: per ora solo simulazione  --file percorso --simulazione [--banca id|codice|IBAN per le righe senza banca] [--banca-carte … per le carte] [--conto-cassa codice per PayPal e contanti] [--report percorso]
 //   news        aggiorna le news fiscali dai feed (ogni notte)  [--origine notte]
 var baseDir = AppContext.BaseDirectory;
 var config = new ConfigurationBuilder()
@@ -54,7 +54,7 @@ try
         "ifm-dati" => await IfmDati.EseguiAsync(db, opz.Get("cartella"), opz.Get("tabelle"), opz.Has("solo-vuote")),
         "incassi" => opz.Has("simulazione")
             ? await IncassiFatture.SimulaAsync(db, opz.Get("file") ?? throw new ArgumentException("Indica --file"),
-                opz.Get("report") ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(opz.Get("file")!))!, $"incassi_simulazione_{DateTime.Now:yyyyMMdd_HHmm}.csv"), opz.Get("banca"), opz.Get("banca-carte"))
+                opz.Get("report") ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(opz.Get("file")!))!, $"incassi_simulazione_{DateTime.Now:yyyyMMdd_HHmm}.csv"), opz.Get("banca"), opz.Get("banca-carte"), opz.Get("conto-cassa"))
             : throw new ArgumentException("Per ora c'è solo la simulazione: aggiungi --simulazione. La registrazione in prima nota arriverà dopo l'OK sul report."),
         "news" => (await Previsio.Core.News.AggiornaNews.EseguiAsync(db, opz.Get("origine") ?? "notte", Console.WriteLine)).Nuove,
         _ => throw new ArgumentException($"Comando sconosciuto: {opz.Comando}")

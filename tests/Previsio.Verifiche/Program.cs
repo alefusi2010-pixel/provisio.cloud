@@ -232,6 +232,10 @@ Console.WriteLine("Incassi fatture da CSV");
     Verifica("carta senza --banca-carte: da decidere", IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps])[0].Stato == IncassiFatture.SenzaBancaAltroModo);
     var ec = IncassiFatture.Abbina(rc, fc, [], [bancaUni, mps], bancaUni, mps)[0];
     Verifica("carta con --banca-carte: sulla banca delle carte", ec.Stato == IncassiFatture.DaRegistrare && ec.Banca == mps, ec.Stato);
+    var cassa = new IncassiFatture.Banca(-50, "1.1.01", "Cassa contanti", null, 50, true);
+    var e4 = IncassiFatture.Abbina(r2, f2, [], [bancaUni], null, mps, cassa);
+    Verifica("PayPal con --conto-cassa: in cassa", e4[1].Stato == IncassiFatture.DaRegistrare && e4[1].Banca == cassa, e4[1].Stato);
+    Verifica("cassa non usata per le righe senza banca", e4[4].Stato == IncassiFatture.SenzaBanca, e4[4].Stato);
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");

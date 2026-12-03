@@ -24,10 +24,12 @@ public static class IncassiApi
             using var c = await db.ApriAsync();
             var banche = (await c.QueryAsync<(int id, string codice, string descrizione, string? iban, int? contoId, bool attivo)>(
                 "SELECT id, codice, descrizione, iban, contoId, attivo FROM berp.Banche ORDER BY descrizione")).ToList();
-            return Results.Content(Pagina(banche), "text/html; charset=utf-8");
+            var casse = (await c.QueryAsync<(string codice, string descrizione)>(
+                "SELECT codice, descrizione FROM berp.Conti WHERE movimentabile = 1 AND attivo = 1 AND descrizione LIKE N'%cassa%' ORDER BY codice")).ToList();
+            return Results.Content(Pagina(banche, casse), "text/html; charset=utf-8");
         }).RequireAuthorization(Accesso.Scrittura);
 
-        app.MapPost("/api/incassi/simula", async (HttpContext ctx, Db db, string? banca, string? bancaCarte) =>
+        app.MapPost("/api/incassi/simula", async (HttpContext ctx, Db db, string? banca, string? bancaCarte, string? contoCassa) =>
         {
             Directory.CreateDirectory(CartellaReport);
             foreach (var vecchio in Directory.EnumerateFiles(CartellaReport, "*.csv").Where(f => File.GetCreationTimeUtc(f) < DateTime.UtcNow.AddDays(-1)))
@@ -49,7 +51,7 @@ public static class IncassiApi
                 using var csv = new StreamReader(dati, Encoding.UTF8);
                 int n;
                 await using (var w = new StreamWriter(Path.Combine(CartellaReport, $"{id}.csv"), false, new UTF8Encoding(true)))
-                    n = await IncassiFatture.SimulaAsync(db, csv, w, Vuoto(banca), Vuoto(bancaCarte), log.Add);
+                    n = await IncassiFatture.SimulaAsync(db, csv, w, Vuoto(banca), Vuoto(bancaCarte), Vuoto(contoCassa), log.Add);
                 await Accesso.Registro(db, Accesso.Utente(ctx), "simulazione incassi", $"{n} da registrare");
                 return Results.Json(new { righe = log, report = id, daRegistrare = n });
             }
@@ -72,8 +74,10 @@ public static class IncassiApi
 
     static string? Vuoto(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    static string Pagina(List<(int id, string codice, string descrizione, string? iban, int? contoId, bool attivo)> banche)
+    static string Pagina(List<(int id, string codice, string descrizione, string? iban, int? contoId, bool attivo)> banche, List<(string codice, string descrizione)> casse)
     {
+        var opzioniCassa = "<option value=\"\">(nessuno: restano da decidere)</option>" + string.Concat(casse.Select((k, i) =>
+            $"<option value=\"{WebUtility.HtmlEncode(k.codice)}\"{(i == 0 ? " selected" : "")}>" + WebUtility.HtmlEncode($"{k.codice} · {k.descrizione}") + "</option>"));
         string Opzioni(string? preferita) => "<option value=\"\">(nessuna: restano da decidere)</option>" + string.Concat(banche.Where(b => b.attivo).Select(b =>
             $"<option value=\"{b.id}\"{(preferita is not null && (b.iban ?? "").Replace(" ", "").Equals(preferita, StringComparison.OrdinalIgnoreCase) ? " selected" : "")}>" +
             WebUtility.HtmlEncode($"{b.descrizione} · {b.iban}{(b.contoId is null ? " (senza conto contabile)" : "")}") + "</option>"));
@@ -91,7 +95,9 @@ public static class IncassiApi
               <input id="file" type="file" accept=".csv,text/csv" required>
               <label for="carte">Banca dei pagamenti con carta</label>
               <select id="carte">{{Opzioni("IT29T0103014500000002794414")}}</select>
-              <label for="banca">Banca per gli incassi senza banca (mai usata per PayPal, carta e contanti)</label>
+              <label for="cassa">Conto di cassa per PayPal e contanti</label>
+              <select id="cassa">{{opzioniCassa}}</select>
+              <label for="banca">Banca per gli altri incassi senza banca (mai usata per PayPal, carta e contanti)</label>
               <select id="banca">{{Opzioni(null)}}</select>
               <button id="vai">Avvia la simulazione</button>
               <div class="errore" id="e"></div>
@@ -111,7 +117,7 @@ public static class IncassiApi
                   corpo = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob();
                   intestazioni['X-Gzip'] = '1';
                 }
-                const q = new URLSearchParams({bancaCarte: document.getElementById('carte').value, banca: document.getElementById('banca').value});
+                const q = new URLSearchParams({bancaCarte: document.getElementById('carte').value, contoCassa: document.getElementById('cassa').value, banca: document.getElementById('banca').value});
                 const r = await fetch('/api/incassi/simula?' + q, {method: 'POST', headers: intestazioni, body: corpo});
                 let d = {}; try { d = await r.json(); } catch {}
                 if (!r.ok) { err.textContent = (d.errori && d.errori[0]) || ('Errore ' + r.status + (r.status === 413 ? ': file troppo grande' : '')); }

@@ -19,7 +19,8 @@ namespace Previsio.Core.Berp;
 ///   14 data pagamento · 15 modo di pagamento (PAYPAL, BONIFICO, RID, OMAGGIO, CARTA, CONTANTI…) · 16 nota pagamento · 17 banca · 18 IBAN
 ///   19 fonte della banca · 20 data movimento bancario · 21 importo movimento · 22 (non usata)
 /// La banca di Previsio si trova dall'IBAN (o dal nome); --banca indica quella da usare per le righe senza banca
-/// (mai per PayPal, carta, contanti e omaggi); --banca-carte quella per i pagamenti con carta senza banca.
+/// (mai per PayPal, carta, contanti e omaggi); --banca-carte quella per i pagamenti con carta senza banca;
+/// --conto-cassa il conto di cassa (codice del piano dei conti) per PayPal e contanti senza banca.
 /// Le righe escluse o «da decidere» non lasciano traccia: si possono importare più avanti, e quelle già incassate vengono saltate.
 /// </summary>
 public static class IncassiFatture
@@ -121,7 +122,7 @@ public static class IncassiFatture
     /// Ordine di abbinamento: stesso id del gestionale (con data e totale uguali), poi numero completo e anno, poi numero, data e totale.
     /// </summary>
     public static List<Esito> Abbina(IReadOnlyList<Riga> righe, IReadOnlyList<Fattura> fatture, IReadOnlyList<Scadenza> scadenze,
-        IReadOnlyList<Banca>? banche = null, Banca? predefinita = null, Banca? carte = null)
+        IReadOnlyList<Banca>? banche = null, Banca? predefinita = null, Banca? carte = null, Banca? cassa = null)
     {
         banche ??= [];
         static string Iban(string? x) => (x ?? "").Replace(" ", "").ToUpperInvariant();
@@ -188,6 +189,7 @@ public static class IncassiFatture
                     if (banca is null) { stato = BancaSconosciuta; note.Add($"banca del file: {r.Banca} {r.Iban}".Trim()); }
                 }
                 else if (r.Modo == "CARTA" && carte is not null) { banca = carte; note.Add("pagamento con carta (--banca-carte)"); }
+                else if (r.Modo is "PAYPAL" or "CONTANTI" && cassa is not null) { banca = cassa; note.Add($"{(r.Modo == "PAYPAL" ? "PayPal" : "contanti")} in cassa (--conto-cassa)"); }
                 else if (ModiSenzaBanca.Contains(r.Modo)) stato = SenzaBancaAltroModo;
                 else if (predefinita is not null) { banca = predefinita; note.Add("banca predefinita (--banca)"); }
                 else stato = SenzaBanca;
@@ -199,7 +201,7 @@ public static class IncassiFatture
     }
 
     /// <summary>Simulazione: legge file e database, scrive il report CSV e stampa il riepilogo. Non scrive nulla nel database.</summary>
-    public static async Task<int> SimulaAsync(Db db, string file, string report, string? banca, string? bancaCarte = null, Action<string>? log = null)
+    public static async Task<int> SimulaAsync(Db db, string file, string report, string? banca, string? bancaCarte = null, string? contoCassa = null, Action<string>? log = null)
     {
         log ??= Console.WriteLine;
         if (!File.Exists(file)) throw new FileNotFoundException($"File non trovato: {file}");
@@ -207,13 +209,13 @@ public static class IncassiFatture
         using var sr = new StreamReader(file, Encoding.UTF8);
         int n;
         await using (var w = new StreamWriter(report, false, new UTF8Encoding(true)))
-            n = await SimulaAsync(db, sr, w, banca, bancaCarte, log);
+            n = await SimulaAsync(db, sr, w, banca, bancaCarte, contoCassa, log);
         log($"Report riga per riga: {Path.GetFullPath(report)}");
         return n;
     }
 
     /// <summary>Simulazione da un testo CSV già aperto (riga di comando o pagina «Incassi da CSV»): report in <paramref name="report"/>.</summary>
-    public static async Task<int> SimulaAsync(Db db, TextReader csv, TextWriter report, string? banca, string? bancaCarte, Action<string> log)
+    public static async Task<int> SimulaAsync(Db db, TextReader csv, TextWriter report, string? banca, string? bancaCarte, string? contoCassa, Action<string> log)
     {
         var errori = new List<string>();
         var righe = Leggi(csv, errori);
@@ -243,6 +245,17 @@ public static class IncassiFatture
             ?? throw new ArgumentException($"{opzione} «{x}»: banca non trovata in Previsio.");
         var scelta = Trova(banca, "--banca");
         var perCarte = Trova(bancaCarte, "--banca-carte");
+        // cassa: un conto del piano dei conti (id o codice), trattato come una «banca» senza IBAN
+        Banca? cassa = null;
+        if (contoCassa is not null)
+        {
+            var k = await c.QueryFirstOrDefaultAsync<(int id, string codice, string descrizione, bool movimentabile, bool attivo)>(
+                "SELECT id, codice, descrizione, movimentabile, attivo FROM berp.Conti WHERE codice = @x OR CAST(id AS VARCHAR(20)) = @x", new { x = contoCassa.Trim() });
+            if (k.codice is null) throw new ArgumentException($"--conto-cassa «{contoCassa}»: conto non trovato nel piano dei conti.");
+            if (!k.movimentabile || !k.attivo) throw new ArgumentException($"--conto-cassa: il conto {k.codice} {k.descrizione} non è movimentabile o non è attivo.");
+            cassa = new Banca(-k.id, k.codice, k.descrizione, null, k.id, true);
+        }
+        log(cassa is null ? "PayPal e contanti: nessun conto di cassa (restano da decidere)" : $"PayPal e contanti senza banca: in cassa, conto {cassa.codice} · {cassa.descrizione}");
         log(perCarte is null ? "Pagamenti con carta: nessuna banca (restano da decidere)" : $"Pagamenti con carta senza banca: {perCarte.codice} · {perCarte.descrizione} {perCarte.iban}");
         log(scelta is null ? "Banca predefinita: nessuna (le righe senza banca restano da decidere)" : $"Banca predefinita per le righe senza banca: {scelta.codice} · {scelta.descrizione} {scelta.iban}");
 
@@ -251,7 +264,7 @@ public static class IncassiFatture
         foreach (var g in fatture.GroupBy(f => f.registro ?? "(senza registro)").OrderBy(g => g.Key))
             log($"  registro {g.Key}: {g.Count():N0} fatture, numeri da «{g.MinBy(f => f.data)!.numeroCompleto}» a «{g.MaxBy(f => f.data)!.numeroCompleto}»");
 
-        var esiti = Abbina(righe, fatture, scadenze, banche, scelta, perCarte);
+        var esiti = Abbina(righe, fatture, scadenze, banche, scelta, perCarte, cassa);
 
         log("");
         log("Esito                                              righe        importo pagato");
