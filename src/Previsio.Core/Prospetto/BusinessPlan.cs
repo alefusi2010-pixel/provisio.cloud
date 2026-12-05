@@ -9,13 +9,15 @@ public sealed record RigaPiano(string voce, decimal[] valori, bool totale = fals
 /// <summary>Un indicatore per anno; null dove non ha senso (es. divisione per zero).</summary>
 public sealed record Indicatore(string nome, decimal?[] valori, string formato, string spiegazione);
 
-public sealed record ConfrontoScenario(string nome, decimal ricaviUltimo, decimal ebitdaUltimo, decimal utileUltimo, decimal cassaUltimo, decimal pfnUltimo);
+public sealed record ConfrontoScenario(string nome, decimal ricaviUltimo, decimal ebitdaUltimo, decimal utileUltimo, decimal cassaUltimo, decimal pfnUltimo,
+    decimal incassiUltimo, decimal usciteUltimo, decimal cassaNettaUltimo, decimal cassaMinima);
 
 public sealed record Piano(
     string azienda, string scenario, int annoBilancio, IReadOnlyList<int> anni, IReadOnlyList<string> colonne,
     IReadOnlyList<RigaPiano> contoEconomico, IReadOnlyList<RigaPiano> statoPatrimoniale, IReadOnlyList<RigaPiano> rendiconto, IReadOnlyList<RigaPiano> flussi,
     IReadOnlyList<Indicatore> indicatori, IReadOnlyList<string> ipotesi, IReadOnlyList<string> sintesi, IReadOnlyList<string> rischi,
-    IReadOnlyList<string> avvisi, RisultatoProspetto prospetto, DatiProspetto dati)
+    IReadOnlyList<string> avvisi, RisultatoProspetto prospetto, DatiProspetto dati,
+    IReadOnlyList<string> sintesiFinanziaria, IReadOnlyList<string> rischiFinanziari)
 {
     public List<ConfrontoScenario> scenari { get; } = [];
     public decimal Valore(IReadOnlyList<RigaPiano> righe, string voce, int col) => righe.First(r => r.voce == voce).valori[col];
@@ -54,7 +56,9 @@ public static class BusinessPlan
             U(p.contoEconomico, x => x.StartsWith("EBITDA")),
             U(p.contoEconomico, x => x.StartsWith("Utile")),
             U(p.flussi, x => x == "Cassa di fine periodo (prospetto)"),
-            p.indicatori.First(i => i.nome == "Posizione finanziaria netta").valori[^1] ?? 0m);
+            p.indicatori.First(i => i.nome == "Posizione finanziaria netta").valori[^1] ?? 0m,
+            p.prospetto.totali[^1].incassi, p.prospetto.totali[^1].usciteOperative, p.prospetto.totali[^1].cassaNetta,
+            p.prospetto.totali.Min(t => t.cassaFine));
     }
 
     public static Piano Calcola(string azienda, BilancioBase bil, DatiProspetto dati)
@@ -309,10 +313,11 @@ public static class BusinessPlan
         if (liquidita[u] < liquidita[0]) sintesi[3] = sintesi[3].Replace("sale", "scende");
 
         var rischi = new List<string>();
+        var rischiFin = new List<string>();
         var quotaFo = Div(-Voci(Acquisti, ultimo), -Sez(ultimo, t => t.usciteOperative));
         if (quotaFo > 0.5m) rischi.Add($"Concentrazione dei costi: le forniture (FO e FO HW) valgono il {P(quotaFo)} delle uscite operative del {ultimo}. Una variazione dei prezzi d'acquisto dell'1% sposta la cassa di circa {E(-Voci(Acquisti, ultimo) * 0.01m)} l'anno.");
         var quotaSdd = Div(VoceP("SDD", ultimo), Sez(ultimo, t => t.incassi));
-        if (quotaSdd > 0.5m) rischi.Add($"Dipendenza dagli incassi SDD: valgono {P(quotaSdd)} degli incassi del {ultimo}; insoluti e richiami vanno monitorati mese per mese.");
+        if (quotaSdd > 0.5m) rischiFin.Add($"Dipendenza dagli incassi SDD: valgono {P(quotaSdd)} degli incassi del {ultimo}; insoluti e richiami vanno monitorati mese per mese.");
         if (liquidita.Skip(1).Any(x => x < 0) || cassaProspetto.Skip(1).Any(x => x < 0)) rischi.Add("In almeno un anno la liquidità di fine periodo è negativa: servono linee di credito o una revisione dei tempi di investimenti e dividendi.");
         var maxLeva = indicatori[7].valori.Skip(1).Where(x => x is not null).Select(x => x!.Value).DefaultIfEmpty(0).Max();
         if (maxLeva > 3) rischi.Add($"Leva finanziaria elevata: il rapporto PFN/EBITDA arriva a {maxLeva.ToString("N1", it)}x, sopra la soglia di attenzione di 3x usata dalle banche.");
@@ -323,7 +328,19 @@ public static class BusinessPlan
         if (Math.Abs(diff[u]) > Math.Abs(totAttivo[u]) * 0.03m)
             rischi.Add($"Il prospetto di cassa e il conto economico stimato non coincidono: a fine {ultimo} la cassa del prospetto supera la liquidità del business plan di {E(diff[u])}" +
                 " (se negativo, è inferiore). Le cause tipiche sono l'IVA compresa negli incassi e nei pagamenti, voci di cassa non collegate a un costo (es. ERA), i tempi di incasso e la cassa iniziale del prospetto diversa dal saldo contabile. Va chiarita prima di presentare il piano all'esterno.");
-        rischi.Add("Le proiezioni dipendono dalle ipotesi del prospetto: il confronto tra scenari (sezione 7) mostra l'effetto di incassi in calo e costi in aumento.");
+        rischi.Add("Le proiezioni dipendono dalle ipotesi del prospetto: il confronto tra scenari mostra l'effetto di incassi in calo e costi in aumento.");
+        rischiFin.InsertRange(0, rischi.Where(x => !x.StartsWith("Le proiezioni")));
+        var tot = r.totali; var t1 = tot[0]; var tu = tot[^1];
+        var annoMin = tot.MinBy(t => t.cassaFine)!;
+        rischiFin.Add("Le proiezioni dipendono dalle ipotesi del prospetto: il confronto tra scenari mostra quanto cambia la cassa con incassi in calo e costi in aumento.");
+        var sintesiFin = new List<string>
+        {
+            $"La cassa parte da {E(t1.cassaInizio)} a inizio {primo} e arriva a {E(tu.cassaFine)} a fine {ultimo}; il valore più basso del periodo è {E(annoMin.cassaFine)} a fine {annoMin.anno}.",
+            $"Gli incassi passano da {E(t1.incassi)} nel {primo} a {E(tu.incassi)} nel {ultimo}; le uscite operative da {E(-t1.usciteOperative)} a {E(-tu.usciteOperative)}.",
+            $"La gestione genera cassa netta per {E(tot.Sum(t => t.cassaNetta))} in tutto il periodo, da {E(t1.cassaNetta)} nel {primo} a {E(tu.cassaNetta)} nel {ultimo}.",
+            $"La gestione straordinaria e finanziaria (alienazioni, finanziamenti, titoli, dividendi) " + (tot.Sum(t => t.straordinari) < 0 ? $"assorbe {E(-tot.Sum(t => t.straordinari))}" : $"porta {E(tot.Sum(t => t.straordinari))}") + " in tutto il periodo.",
+            $"I debiti finanziari passano da {E(debitiFin[0])} a fine {bil.anno} a {E(debitiFin[u])} a fine {ultimo}; la copertura del servizio del debito (DSCR) va da {indicatori[10].valori[1]?.ToString("N2", it) ?? "n.d."} nel {primo} a {indicatori[10].valori[u]?.ToString("N2", it) ?? "n.d."} nel {ultimo}.",
+        };
 
         var ipotesi = new List<string>
         {
@@ -333,10 +350,10 @@ public static class BusinessPlan
             $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
             "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce \"Rata + comm. + comp.\" meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
-            "Stato patrimoniale: disponibilità liquide uguali alla cassa di fine periodo del prospetto; crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
+            "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
             $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : primo - 1 > bil.anno ? $"Il periodo {bil.anno + 1}–{primo - 1}" : "Il periodo intermedio")} non è modellato separatamente: il primo anno di piano parte direttamente dal consuntivo {bil.anno}. La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };
 
-        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati);
+        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin);
     }
 }

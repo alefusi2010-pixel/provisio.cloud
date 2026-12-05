@@ -78,8 +78,15 @@ public static class ProspettoApi
         }).RequireAuthorization(Accesso.Scrittura);
 
         // business plan in PDF: conto economico e flussi dal prospetto, stato patrimoniale di partenza dalla contabilità di Previsio
-        api.MapGet("/business-plan", async (int? scenarioId, int? annoBilancio, Db db, HttpContext ctx, IConfiguration conf) =>
+        api.MapGet("/business-plan", async (int? scenarioId, int? annoBilancio, string? tipo, Db db, HttpContext ctx, IConfiguration conf) =>
         {
+            var t = tipo?.ToLowerInvariant() switch
+            {
+                null or "" or "economico" => TipoBusinessPlan.Economico,
+                "finanziario" => TipoBusinessPlan.Finanziario,
+                _ => (TipoBusinessPlan?)null
+            };
+            if (t is null) return Errore("Tipo non valido: usa economico o finanziario.");
             if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
             var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
             if (bil is null) return Errore("Nella contabilità di Previsio non c'è un esercizio con ricavi da usare come bilancio di partenza.", 404);
@@ -92,9 +99,9 @@ public static class ProspettoApi
                 piano.scenari.Add(BusinessPlan.Confronto(ps));
             }
             var utente = Accesso.Utente(ctx);
-            var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, utente);
-            await Accesso.Registro(db, utente, "prospetto-business-plan", $"scenario {d.scenario.id}, bilancio {bil.anno}");
-            var nome = $"Business_plan_{string.Concat(azienda.Where(char.IsLetterOrDigit))}_{d.scenario.annoBase}_{d.scenario.annoFine}_{string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit))}.pdf";
+            var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, utente, t.Value);
+            await Accesso.Registro(db, utente, "prospetto-business-plan", $"{t.Value.ToString().ToLowerInvariant()}, scenario {d.scenario.id}, bilancio {bil.anno}");
+            var nome = $"Business_plan_{t.Value.ToString().ToLowerInvariant()}_{string.Concat(azienda.Where(char.IsLetterOrDigit))}_{d.scenario.annoBase}_{d.scenario.annoFine}_{string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit))}.pdf";
             return Results.File(pdf, "application/pdf", nome);
         });
 
