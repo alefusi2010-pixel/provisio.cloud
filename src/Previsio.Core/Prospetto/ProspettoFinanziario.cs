@@ -17,13 +17,17 @@ public sealed record Ipotesi(string codice, short anno, decimal? variazionePct, 
 
 public sealed record IpotesiSezione(string sezione, short anno, decimal? variazionePct);
 
-public sealed record DatiProspetto(Scenario scenario, IReadOnlyList<Voce> voci, IReadOnlyList<Ipotesi> ipotesi, IReadOnlyList<IpotesiSezione> sezioni);
+/// <summary>basi: importo dell'anno prima del prospetto (es. 2026) per voce, IVA inclusa, da cui crescono le voci ricorrenti; null = valoreBase.</summary>
+public sealed record DatiProspetto(Scenario scenario, IReadOnlyList<Voce> voci, IReadOnlyList<Ipotesi> ipotesi, IReadOnlyList<IpotesiSezione> sezioni,
+    IReadOnlyDictionary<string, decimal>? basi = null);
 
 public sealed record TotaleAnno(short anno, decimal cassaInizio, decimal incassi, decimal usciteOperative,
     decimal cassaNetta, decimal straordinari, decimal cassaFine);
 
+/// <summary>basi: importo dell'anno prima del prospetto per voce (aggregate comprese), da cui parte il primo anno.</summary>
 public sealed record RisultatoProspetto(int scenarioId, IReadOnlyList<short> anni,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<short, decimal>> valori, IReadOnlyList<TotaleAnno> totali);
+    IReadOnlyDictionary<string, IReadOnlyDictionary<short, decimal>> valori, IReadOnlyList<TotaleAnno> totali,
+    IReadOnlyDictionary<string, decimal>? basi = null);
 
 public sealed record SalvaIpotesi(decimal? cassaIniziale, List<Ipotesi>? ipotesi, List<IpotesiSezione>? sezioni);
 
@@ -41,7 +45,8 @@ public static class ProspettoFinanziario
 
     /// <summary>
     /// Stessa logica della funzione calc() in prospetto_finanziario/index.html.
-    /// Anno base: importoManuale se c'è, altrimenti valoreBase. Anni dopo: importoManuale se c'è; voce puntuale senza importo = 0;
+    /// Primo anno: importoManuale se c'è; voce puntuale = valoreBase; voce ricorrente = base dell'anno prima (basi, altrimenti valoreBase)
+    /// × (1 + (% voce + % sezione) / 100). Anni dopo: importoManuale se c'è; voce puntuale senza importo = 0;
     /// voce ricorrente = anno prima × (1 + (% voce + % sezione) / 100). Le voci aggregate sommano le figlie.
     /// Cassa fine = cassa inizio + incassi + uscite operative + straordinari; la cassa inizio è la cassa fine dell'anno prima.
     /// </summary>
@@ -64,13 +69,13 @@ public static class ProspettoFinanziario
                 var anno = anni[k];
                 ip.TryGetValue((v.codice, anno), out var h);
                 decimal x;
-                if (k == 0) x = h?.importoManuale ?? v.valoreBase;
-                else if (h?.importoManuale is decimal man) x = man;
-                else if (v.tipo == Puntuale) x = 0m;
+                if (h?.importoManuale is decimal man) x = man;
+                else if (v.tipo == Puntuale) x = k == 0 ? v.valoreBase : 0m;
                 else
                 {
                     var pct = (h?.variazionePct ?? 0m) + sez.GetValueOrDefault((v.sezione, anno));
-                    x = serie[anni[k - 1]] * (1m + pct / 100m);
+                    var prima = k == 0 ? Base(d, v) : serie[anni[k - 1]];
+                    x = prima * (1m + pct / 100m);
                 }
                 serie[anno] = x;
             }
@@ -89,8 +94,13 @@ public static class ProspettoFinanziario
             totali.Add(new TotaleAnno(y, cassa, inc, usc, inc + usc, str, fine));
             cassa = fine;
         }
-        return new RisultatoProspetto(s.id, anni, valori, totali);
+        var basi = foglie.ToDictionary(v => v.codice, v => Base(d, v));
+        foreach (var a in d.voci.Where(v => v.tipo == Aggregato)) basi[a.codice] = foglie.Where(f => f.padre == a.codice).Sum(f => basi[f.codice]);
+        return new RisultatoProspetto(s.id, anni, valori, totali, basi);
     }
+
+    /// <summary>Importo dell'anno prima del prospetto da cui parte la voce: dalle basi (bilancio + IVA) o, se mancano, valoreBase.</summary>
+    public static decimal Base(DatiProspetto d, Voce v) => d.basi is { } b && b.TryGetValue(v.codice, out var x) ? x : v.valoreBase;
 
     // ---------------- Database ----------------
 

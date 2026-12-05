@@ -74,11 +74,18 @@ public static class BusinessPlan
         var v = bil.voci;
         var avvisi = new List<string>();
 
-        decimal Voci(string[] codici, int a) => codici.Where(r.valori.ContainsKey).Sum(c => r.valori[c][(short)a]);
+        // se il bilancio di partenza è l'anno prima del prospetto e il prospetto ha le basi di quell'anno, la crescita si misura
+        // da lì (così il primo anno di piano cresce rispetto al bilancio); altrimenti dal primo anno del prospetto
+        var annoIndice = bil.anno == anni[0] - 1 && r.basi is not null ? bil.anno : anni[0];
+        decimal Voci(string[] codici, int a) => a == annoIndice && r.basi is { } bs && a != anni[0]
+            ? codici.Where(bs.ContainsKey).Sum(c => bs[c])
+            : codici.Where(r.valori.ContainsKey).Sum(c => r.valori[c][(short)a]);
         decimal VoceP(string codice, int a) => r.valori.TryGetValue(codice, out var s) ? s[(short)a] : 0m;
         decimal Sez(int a, Func<TotaleAnno, decimal> f) => f(r.totali.First(t => t.anno == a));
-        // indice di una o più voci di cassa rispetto al primo anno del prospetto (1 se la base è zero)
-        decimal Indice(Func<int, decimal> f, int a) { var b = f(anni[0]); return b == 0 ? 1m : f(a) / b; }
+        decimal BaseIncassi() => dati.voci.Where(x => x.sezione == ProspettoFinanziario.Incassi && x.tipo != ProspettoFinanziario.Aggregato).Sum(x => r.basi![x.codice]);
+        decimal Incassi(int a) => a == annoIndice && a != anni[0] ? BaseIncassi() : Sez(a, t => t.incassi);
+        // indice di una o più voci di cassa rispetto all'anno di riferimento (1 se la base è zero)
+        decimal Indice(Func<int, decimal> f, int a) { var b = f(annoIndice); return b == 0 ? 1m : f(a) / b; }
 
         decimal[] Riga() => new decimal[n];
 
@@ -130,7 +137,7 @@ public static class BusinessPlan
         for (var k = 1; k < n; k++)
         {
             var a = anni[k - 1];
-            var iInc = Indice(x => Sez(x, t => t.incassi), a);
+            var iInc = Indice(Incassi, a);
             ricavi[k] = ricavi[0] * iInc;
             altriRicavi[k] = altriRicavi[0];
             acquisti[k] = acquisti[0] * Indice(x => Voci(Acquisti, x), a);
@@ -349,7 +356,7 @@ public static class BusinessPlan
         {
             $"Punto di partenza: bilancio {bil.anno} ({bil.fonte}), riclassificato secondo lo schema CEE (stato patrimoniale al 31/12/{bil.anno} e conto economico dell'esercizio).",
             $"Flussi di cassa {primo}–{ultimo}: prospetto finanziario, scenario \"{dati.scenario.nome}\", con le ipotesi di variazione salvate per ogni voce.",
-            $"Conto economico: il livello {bil.anno} è riportato al {primo}; dal {primo} ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
+            $"Conto economico: " + (annoIndice == bil.anno ? $"dal {bil.anno} " : $"il livello {bil.anno} è riportato al {primo}; dal {primo} ") + "ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
             $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
             "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce \"Rata + comm. + comp.\" meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",

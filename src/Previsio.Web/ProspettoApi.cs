@@ -25,11 +25,12 @@ public static class ProspettoApi
 
         api.MapGet("", async (int? scenarioId, Db db, HttpContext ctx) =>
         {
-            var d = await P.LeggiAsync(db, scenarioId);
+            var d = await DatiAsync(db, scenarioId);
             if (d is null) return Errore("Scenario non trovato.", 404);
+            var (basi, annoBil, fonteBil) = await BasiAsync(db, d);
             return Results.Json(new
             {
-                d.scenario, d.voci, d.ipotesi, d.sezioni,
+                d.scenario, d.voci, d.ipotesi, d.sezioni, basi, bilancioBase = new { anno = annoBil, fonte = fonteBil },
                 scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
                 admin = ctx.User.IsInRole("ADMIN"),
                 utente = Accesso.Utente(ctx)
@@ -39,11 +40,11 @@ public static class ProspettoApi
         api.MapGet("/scenari", async (Db db) => Results.Json(await P.ScenariAsync(db)));
 
         api.MapGet("/risultati", async (int? scenarioId, Db db) =>
-            await P.LeggiAsync(db, scenarioId) is { } d ? Results.Json(P.Calcola(d)) : Errore("Scenario non trovato.", 404));
+            await DatiAsync(db, scenarioId) is { } d ? Results.Json(P.Calcola(d)) : Errore("Scenario non trovato.", 404));
 
         api.MapGet("/csv", async (int? scenarioId, Db db) =>
         {
-            if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
+            if (await DatiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
             var r = P.Calcola(d);
             var it = CultureInfo.GetCultureInfo("it-IT");
             var sb = new StringBuilder("Voce;" + string.Join(';', r.anni) + "\r\n");
@@ -61,7 +62,7 @@ public static class ProspettoApi
 
         api.MapPut("/scenari/{id:int}/ipotesi", async (int id, SalvaIpotesi req, Db db, HttpContext ctx) =>
         {
-            if (await P.LeggiAsync(db, id) is not { } d || d.scenario.id != id) return Errore("Scenario non trovato.", 404);
+            if (await DatiAsync(db, id) is not { } d || d.scenario.id != id) return Errore("Scenario non trovato.", 404);
             if (P.Valida(d.scenario, d.voci.Select(v => v.codice).ToHashSet(), req) is { } err) return Errore(err);
             await P.SalvaAsync(db, id, req, Accesso.Utente(ctx));
             await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-ipotesi", $"scenario {id}: {req.ipotesi?.Count ?? 0} ipotesi, {req.sezioni?.Count ?? 0} di sezione");
@@ -88,14 +89,14 @@ public static class ProspettoApi
                 _ => (TipoBusinessPlan?)null
             };
             if (t is null) return Errore("Tipo non valido: usa economico o finanziario.");
-            if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
+            if (await DatiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
             var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
             if (bil is null) return Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404);
             var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
             var piano = BusinessPlan.Calcola(azienda, bil, d);
             foreach (var s in await P.ScenariAsync(db))
             {
-                if (await P.LeggiAsync(db, s.id) is not { } ds) continue;
+                if (await DatiAsync(db, s.id) is not { } ds) continue;
                 var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
                 piano.scenari.Add(BusinessPlan.Confronto(ps));
             }
@@ -140,7 +141,7 @@ public static class ProspettoApi
         {
             var imp = await CollegamentoIfm.LeggiAsync(db);
             var scenari = await P.ScenariAsync(db);
-            var d = await P.LeggiAsync(db, imp.scenarioId);
+            var d = await DatiAsync(db, imp.scenarioId);
             var r = d is null ? null : P.Calcola(d);
             var anni = r?.anni.Select(a => (int)a).ToList() ?? [];
             var anag = (await dati.RigheAsync(SchemaDatiIfm.Trova("voci")!)).ToDictionary(x => x["voce"]?.ToString() ?? "", x => x);
@@ -171,11 +172,36 @@ public static class ProspettoApi
 
         api.MapPut("/ifm", async (SalvaCollegamentoIfm req, Db db, HttpContext ctx) =>
         {
-            var d = await P.LeggiAsync(db, req.scenarioId);
+            var d = await DatiAsync(db, req.scenarioId);
             if (d is null) return Errore("Scenario non trovato.", 404);
             if (CollegamentoIfm.Valida(req, d.voci) is { } err) return Errore(err);
             await CollegamentoIfm.SalvaAsync(db, req, Accesso.Utente(ctx));
             await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-ifm", $"attivo {req.attivo}, scenario {req.scenarioId?.ToString() ?? "predefinito"}, {req.abbinamenti?.Count(a => !string.IsNullOrEmpty(a.codiceProspetto)) ?? 0} abbinamenti");
+            return Results.Json(new { ok = true });
+        }).RequireAuthorization(Accesso.Scrittura);
+
+        // base 2026 delle voci di cassa: collegamento alle macrocategorie del bilancio di partenza e aliquote IVA
+        api.MapGet("/basi", async (Db db, HttpContext ctx) =>
+        {
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            var salvati = await BasiCassa.LeggiAsync(db);
+            var (basi, annoBil, fonteBil) = await BasiAsync(db, d);
+            return Results.Json(new
+            {
+                anno = annoBil, fonte = fonteBil,
+                macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE"),
+                collegamenti = BasiCassa.Effettivi(d.voci, salvati), proposti = salvati.Count == 0,
+                basi, voci = d.voci.Where(v => v.tipo == P.Ricorrente).Select(v => new { v.codice, v.nome, v.sezione, v.padre, v.valoreBase }),
+                scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE")
+            });
+        });
+
+        api.MapPut("/basi", async (SalvaBasi req, Db db, HttpContext ctx) =>
+        {
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            if (BasiCassa.Valida(req, d.voci) is { } err) return Errore(err);
+            await BasiCassa.SalvaAsync(db, req, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-basi", $"{req.collegamenti?.Count ?? 0} voci, {req.collegamenti?.Count(c => c.macro is not null) ?? 0} collegate al bilancio");
             return Results.Json(new { ok = true });
         }).RequireAuthorization(Accesso.Scrittura);
 
@@ -208,11 +234,32 @@ public static class ProspettoApi
     {
         var imp = await CollegamentoIfm.LeggiAsync(db);
         if (!imp.attivo || imp.abbinamenti.Count == 0) return null;
-        if (await P.LeggiAsync(db, imp.scenarioId) is not { } d) return null;
+        if (await DatiAsync(db, imp.scenarioId) is not { } d) return null;
         var r = P.Calcola(d);
         var esito = CollegamentoIfm.Applica(Mensili(righe), uscita, imp.abbinamenti, r);
         return (esito.Select(x => new Dictionary<string, object?> { ["mese"] = x.mese, ["voce"] = x.voce, ["importo"] = x.importo }).ToList(),
             d.scenario.nome, r.anni, imp.abbinamenti.Count);
+    }
+
+    /// <summary>Dati dello scenario con le basi dell'anno prima del prospetto (bilancio di partenza + IVA) per le voci ricorrenti.</summary>
+    public static async Task<DatiProspetto?> DatiAsync(Db db, int? scenarioId)
+    {
+        if (await P.LeggiAsync(db, scenarioId) is not { } d) return null;
+        var (basi, _, _) = await BasiAsync(db, d);
+        return d with { basi = basi.ToDictionary(b => b.codice, b => b.importo) };
+    }
+
+    /// <summary>Basi per voce e da dove viene il bilancio dell'anno prima del prospetto (contabilità, valori inseriti o nessuno).</summary>
+    static async Task<(List<BaseVoce> basi, int anno, string fonte)> BasiAsync(Db db, DatiProspetto d)
+    {
+        var anno = d.scenario.annoBase - 1;
+        var stato = await BilancioPartenza.LeggiAsync(db, anno);
+        IReadOnlyDictionary<string, decimal?>? bil = null; var fonte = "nessuno";
+        if (stato.fonte == "contabilita" && await ContabilitaAsync(db, anno) is { } c)
+        { bil = BilancioPartenza.DaContabilita(c.voci, c.risultato).ToDictionary(x => x.Key, x => (decimal?)x.Value); fonte = "contabilita"; }
+        else if (stato.valori.Values.Any(v => v is not null)) { bil = stato.valori; fonte = "manuale"; }
+        var col = BasiCassa.Effettivi(d.voci, await BasiCassa.LeggiAsync(db));
+        return (BasiCassa.Calcola(d.voci, col, bil), anno, fonte);
     }
 
     public const string FonteManuale = "valori inseriti a mano nel cruscotto, in attesa del bilancio definitivo della contabilità";

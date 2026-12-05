@@ -455,6 +455,24 @@ Console.WriteLine("Prospetto finanziario");
         && Math.Abs(Ifm("2028-03-01", "Costi uno") - 70) < 1e-9 && col.Count(x => x.mese.StartsWith("2028") && x.voce == "Costi uno") == 12);
     Verifica("IFM: padre e figlia insieme rifiutati", Previsio.Core.Prospetto.CollegamentoIfm.Valida(new(true, null, [new("x", "A"), new("y", "A1")]), voci) is not null
         && Previsio.Core.Prospetto.CollegamentoIfm.Valida(new(true, null, [new("x", "A1"), new("y", "A2")]), voci) is null);
+    // base 2026: il primo anno cresce dalla base (bilancio + IVA) con la % del primo anno
+    var basiC = Previsio.Core.Prospetto.BasiCassa.Calcola(voci,
+        [new("A1", "CE.A.1", 22m, null), new("A2", "CE.A.1", 22m, null), new("C", "CE.B.7", 22m, null)],
+        new Dictionary<string, decimal?> { ["CE.A.1"] = 1000m, ["CE.B.7"] = 500m });
+    decimal Bc(string c) => basiC.First(b => b.codice == c).importo;
+    Verifica("base 2026: macrocategoria + IVA divisa per quota", Bc("A1") == 732m && Bc("A2") == 488m && Bc("C") == -610m, string.Join(" ", basiC.Select(b => $"{b.codice}:{b.importo}:{b.origine}")));
+    var basiN = Previsio.Core.Prospetto.BasiCassa.Calcola(voci, [new("A1", null, null, 300m), new("C", "CE.B.7", 22m, null)], new Dictionary<string, decimal?> { ["CE.B.7"] = null });
+    Verifica("base 2026: importo inserito o valore di origine", basiN.First(b => b.codice == "A1").importo == 300m && basiN.First(b => b.codice == "C").origine == "origine"
+        && basiN.First(b => b.codice == "A2").importo == 400m);
+    var ip27 = ip.Append(new("A1", 2027, 10m, null)).ToList();
+    var r27 = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, voci, ip27, [new("USC", 2027, 5m)], basiC.ToDictionary(b => b.codice, b => b.importo)));
+    Verifica("primo anno = base × (1 + % voce + % sezione)", r27.valori["A1"][2027] == 732m * 1.10m && r27.valori["A2"][2027] == 488m && r27.valori["C"][2027] == -610m * 1.05m
+        && r27.valori["S"][2027] == 50m && r27.basi!["A"] == 1220m, $"{r27.valori["A1"][2027]} {r27.valori["C"][2027]}");
+    Verifica("senza basi il primo anno resta il valore di origine", r.valori["A1"][2027] == 600m && r.basi!["A1"] == 600m);
+    var bil26 = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macro.ToDictionary(x => x.Key, x => (decimal?)x.Value), "valori inseriti a mano");
+    var bp26 = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil26, new(sc, voci, ip27, [], basiC.ToDictionary(b => b.codice, b => b.importo)));
+    var ric26 = bp26.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori;
+    Verifica("business plan: il 2027 cresce dal bilancio 2026", Math.Abs(ric26[1] - 1000m * (732m * 1.1m + 488m) / 1220m) < 0.01m, $"{ric26[0]} {ric26[1]}");
     Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?tipo="));
 }
 
