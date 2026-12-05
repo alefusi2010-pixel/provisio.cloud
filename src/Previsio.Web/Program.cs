@@ -140,7 +140,7 @@ app.Use(async (ctx, next) =>
     if (ctx.Request.Path.StartsWithSegments("/ifm/data", StringComparison.OrdinalIgnoreCase)) { ctx.Response.StatusCode = 404; return; }
     await next();
 });
-foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp"), ("ruffini", RuffiniApi.Url) })
+foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp"), ("ruffini", RuffiniApi.Url), ("prospetto_finanziario", ProspettoApi.Url) })
 {
     var dir = Cartella(nome);
     if (dir is null) continue;
@@ -180,5 +180,6 @@ BerpApi.Mappa(app);       // /api/* del gestionale
 NewsApi.Mappa(app);       // /api/news/* box delle news fiscali e archivio
 RuffiniApi.Mappa(app);    // /RUFFINI/api/* diario di interrogazioni e verifiche (pubblico)
 IncassiApi.Mappa(app);    // /incassi e /api/incassi/*: simulazione dell'import degli incassi da CSV
+ProspettoApi.Mappa(app);  // /api/prospetto/*: prospetto finanziario 2027–2030 (pagina su /prospetto_finanziario)
 
 app.Run();

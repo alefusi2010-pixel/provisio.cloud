@@ -372,5 +372,41 @@ Console.WriteLine("Fatture fornitori (FatturaPA)");
     Verifica("XML che non è una fattura", fx.Fatture.Count == 0 && fx.Errori.Count == 1);
 }
 
+Console.WriteLine("Prospetto finanziario");
+{
+    // dati di prova (non aziendali): un aggregato con due figlie, una voce ricorrente, una puntuale e un importo fisso
+    var sc = new Previsio.Core.Prospetto.Scenario(1, "Prova", null, 2027, 2030, 1000m, true, DateTime.UtcNow, null);
+    var voci = new List<Previsio.Core.Prospetto.Voce>
+    {
+        new(1, "A", "Incassi A", "INC", "agg", null, 10, 0m, null, false),
+        new(2, "A1", "A uno", "INC", "ric", "A", 20, 600m, null, false),
+        new(3, "A2", "A due", "INC", "ric", "A", 30, 400m, null, false),
+        new(4, "C", "Costi", "USC", "ric", null, 40, -800m, null, false),
+        new(5, "S", "Straordinario", "STR", "punt", null, 50, 50m, null, false),
+    };
+    var ip = new List<Previsio.Core.Prospetto.Ipotesi> { new("A1", 2028, 10m, null), new("C", 2029, null, -900m), new("S", 2030, null, -20m) };
+    var sz = new List<Previsio.Core.Prospetto.IpotesiSezione> { new("USC", 2028, 5m) };
+    var r = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, voci, ip, sz));
+    Verifica("anni 2027–2030", r.anni.SequenceEqual(new short[] { 2027, 2028, 2029, 2030 }));
+    Verifica("aggregato = somma delle figlie", r.valori["A"][2028] == 660m + 400m, r.valori["A"][2028].ToString());
+    Verifica("% voce + % sezione", r.valori["C"][2028] == -840m, r.valori["C"][2028].ToString());
+    Verifica("importo fisso, poi si riparte da quello", r.valori["C"][2029] == -900m && r.valori["C"][2030] == -900m);
+    Verifica("puntuale: 0 senza importo", r.valori["S"][2028] == 0m && r.valori["S"][2030] == -20m);
+    var t27 = r.totali[0]; var t30 = r.totali[3];
+    Verifica("cassa 2027", t27.cassaNetta == 200m && t27.cassaFine == 1250m, $"{t27}");
+    Verifica("cassa a catena", r.totali.Zip(r.totali.Skip(1)).All(p => p.Second.cassaInizio == p.First.cassaFine));
+    Verifica("cassa 2030", t30.cassaFine == 1250m + 220m + 160m + 140m, t30.cassaFine.ToString());
+    var fileOk = new Previsio.Core.Prospetto.FileDati(100m, [new("X", "X", "INC", "agg", null, 0m, null, null), new("X1", "X1", "INC", "ric", "X", 5m, null, null)], [new("X1", 2028, 7m)]);
+    Verifica("file dati valido", Previsio.Core.Prospetto.ProspettoFinanziario.ControllaFile(fileOk).Count == 0);
+    var fileNo = new Previsio.Core.Prospetto.FileDati(null, [new("Y1", "Y1", "INC", "ric", "Y", 5m, null, null), new("Y1", "Y1", "XXX", "boh", null, 0m, null, null)], [new("Z", 2028, 1m)]);
+    Verifica("file dati: errori trovati", Previsio.Core.Prospetto.ProspettoFinanziario.ControllaFile(fileNo).Count >= 4,
+        string.Join("; ", Previsio.Core.Prospetto.ProspettoFinanziario.ControllaFile(fileNo)));
+    var err = Previsio.Core.Prospetto.ProspettoFinanziario.Valida(sc, new HashSet<string> { "A1" },
+        new(null, [new("A1", 2031, 1m, null)], null));
+    Verifica("ipotesi fuori dagli anni rifiutata", err is not null);
+    var html = File.ReadAllText(Path.Combine(dir, "prospetto_finanziario", "index.html"));
+    Verifica("pagina senza dati aziendali (voci vuote)", html.Contains("const SEED={cassaIniziale:0,voci:[]};"));
+}
+
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
 return falliti == 0 ? 0 : 1;

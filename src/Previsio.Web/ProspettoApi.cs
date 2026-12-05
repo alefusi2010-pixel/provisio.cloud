@@ -1,0 +1,96 @@
+using System.Globalization;
+using System.Text;
+using Previsio.Core.Data;
+using Previsio.Core.Prospetto;
+using P = Previsio.Core.Prospetto.ProspettoFinanziario;
+
+namespace Previsio.Web;
+
+/// <summary>
+/// Prospetto finanziario: pagina statica su /prospetto_finanziario (cartella prospetto_finanziario/), API sotto /api/prospetto.
+/// Lettura per tutti gli utenti, salvataggio delle ipotesi per ADMIN e CONTABILE, caricamento delle voci per ADMIN.
+/// </summary>
+public static class ProspettoApi
+{
+    public const string Url = "/prospetto_finanziario";
+
+    public sealed record NuovoScenario(string? nome, string? descrizione, int? copiaDa);
+
+    static IResult Errore(string msg, int codice = 400) => Results.Json(new { errori = new[] { msg } }, statusCode: codice);
+
+    public static void Mappa(WebApplication app)
+    {
+        var api = app.MapGroup("/api/prospetto").RequireAuthorization(Accesso.Lettura);
+
+        api.MapGet("", async (int? scenarioId, Db db, HttpContext ctx) =>
+        {
+            var d = await P.LeggiAsync(db, scenarioId);
+            if (d is null) return Errore("Scenario non trovato.", 404);
+            return Results.Json(new
+            {
+                d.scenario, d.voci, d.ipotesi, d.sezioni,
+                scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
+                admin = ctx.User.IsInRole("ADMIN"),
+                utente = Accesso.Utente(ctx)
+            });
+        });
+
+        api.MapGet("/scenari", async (Db db) => Results.Json(await P.ScenariAsync(db)));
+
+        api.MapGet("/risultati", async (int? scenarioId, Db db) =>
+            await P.LeggiAsync(db, scenarioId) is { } d ? Results.Json(P.Calcola(d)) : Errore("Scenario non trovato.", 404));
+
+        api.MapGet("/csv", async (int? scenarioId, Db db) =>
+        {
+            if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
+            var r = P.Calcola(d);
+            var it = CultureInfo.GetCultureInfo("it-IT");
+            var sb = new StringBuilder("Voce;" + string.Join(';', r.anni) + "\r\n");
+            string Riga(string nome, IEnumerable<decimal> v) => "\"" + nome.Replace("\"", "\"\"") + "\";" + string.Join(';', v.Select(x => Math.Round(x).ToString("0", it))) + "\r\n";
+            foreach (var v in d.voci) sb.Append(Riga(v.nome, r.anni.Select(a => r.valori[v.codice][a])));
+            sb.Append(Riga("Totale incassi", r.totali.Select(t => t.incassi)));
+            sb.Append(Riga("Totale uscite operative", r.totali.Select(t => t.usciteOperative)));
+            sb.Append(Riga("Cassa netta generata/consumata", r.totali.Select(t => t.cassaNetta)));
+            sb.Append(Riga("Gestione straordinaria", r.totali.Select(t => t.straordinari)));
+            sb.Append(Riga("Cassa di inizio periodo", r.totali.Select(t => t.cassaInizio)));
+            sb.Append(Riga("Cassa di fine periodo", r.totali.Select(t => t.cassaFine)));
+            var nomeFile = "prospetto_" + string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit)) + ".csv";
+            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", nomeFile);
+        });
+
+        api.MapPut("/scenari/{id:int}/ipotesi", async (int id, SalvaIpotesi req, Db db, HttpContext ctx) =>
+        {
+            if (await P.LeggiAsync(db, id) is not { } d || d.scenario.id != id) return Errore("Scenario non trovato.", 404);
+            if (P.Valida(d.scenario, d.voci.Select(v => v.codice).ToHashSet(), req) is { } err) return Errore(err);
+            await P.SalvaAsync(db, id, req, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-ipotesi", $"scenario {id}: {req.ipotesi?.Count ?? 0} ipotesi, {req.sezioni?.Count ?? 0} di sezione");
+            return Results.Json(new { id });
+        }).RequireAuthorization(Accesso.Scrittura);
+
+        api.MapPost("/scenari", async (NuovoScenario req, Db db, HttpContext ctx) =>
+        {
+            var nome = req.nome?.Trim();
+            if (string.IsNullOrEmpty(nome) || nome.Length > 100) return Errore("Indica un nome (massimo 100 caratteri).");
+            if ((await P.ScenariAsync(db)).Any(s => string.Equals(s.nome, nome, StringComparison.OrdinalIgnoreCase))) return Errore("Esiste già uno scenario con questo nome.");
+            var id = await P.NuovoScenarioAsync(db, nome, req.descrizione?.Trim(), req.copiaDa, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-scenario", $"{id} {nome} (copia da {req.copiaDa?.ToString() ?? "-"})");
+            return Results.Json(new { id });
+        }).RequireAuthorization(Accesso.Scrittura);
+
+        // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
+        // o sul server con "Previsio.Importer prospetto-dati --file ..."
+        api.MapPost("/importa", async (HttpRequest r, Db db, HttpContext ctx) =>
+        {
+            string json;
+            using (var sr = new StreamReader(r.Body, Encoding.UTF8)) json = await sr.ReadToEndAsync();
+            if (json.Length > 1_000_000) return Errore("File troppo grande.");
+            FileDati f;
+            try { f = P.LeggiFile(json); } catch (Exception ex) { return Errore("File non leggibile: " + ex.Message); }
+            var err = P.ControllaFile(f);
+            if (err.Count > 0) return Results.Json(new { errori = err }, statusCode: 400);
+            var n = await P.CaricaFileAsync(db, f, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-importa", $"{n} voci");
+            return Results.Json(new { voci = n });
+        }).RequireAuthorization(Accesso.Admin);
+    }
+}

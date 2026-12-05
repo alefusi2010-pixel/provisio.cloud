@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prospetto finanziario · Previsio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: cruscotto di tesoreria per la direzione, denso e ordinato
+   IDEA il prospetto dei flussi di cassa del direttore finanziario, con la linea della cassa che attraversa gli anni come una linea di metro
+   PICTURE la cassa di fine periodo 2027-2030 come linea spessa a stazioni, sopra le barre di incassi e uscite
+   COLOUR bianco, inchiostro nero, blu #0a5cff incassi, rosso #e6261f uscite, ambra #ffb400 gestione straordinaria, verde #00a05a cassa
+   TYPE Figtree 800 + Figtree
+   LAYOUT laptop: titolo e cifre in alto, grafico largo, poi ipotesi a tutta larghezza; telefono: titolo, grafico, cifre, ipotesi */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#0b0b10,#eef0f4);--mut:light-dark(#5b6170,#9aa1b0);--rule:light-dark(#e3e5ea,#252a33);--pane:light-dark(#f5f6f8,#161a21);--blu:light-dark(#0a5cff,#5b8fff);--red:light-dark(#e6261f,#ff6a63);--amb:#ffb400;--grn:light-dark(#00a05a,#2fd08a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:800;text-wrap:balance}
+h2{font-size:22px;margin:0 0 4px;font-weight:800;letter-spacing:-.01em}
+p{margin:0}.mut{color:var(--mut)}.small{font-size:13px}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:end;border-bottom:3px solid var(--ink);padding-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+.kpi{padding:6px 12px;border-left:1px solid var(--rule)}
+.kpi b{display:block;font-size:clamp(18px,2.2vw,26px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mut);white-space:nowrap}
+.up{color:var(--grn)}.dn{color:var(--red)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;margin-top:20px}
+.fig{position:relative;min-height:360px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Figtree,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin:6px 0 0}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.comp .row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) max-content;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.comp .bar{height:12px;border-radius:2px}
+.comp .v{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;border-right:1px solid var(--rule)}.seg button:last-child{border-right:0}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+button:hover{background:var(--pane)}button:focus-visible,input:focus-visible{outline:3px solid var(--blu);outline-offset:1px}
+select{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+.bar-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:8px 0 14px}
+.bar-tools .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto;border-top:2px solid var(--ink)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;vertical-align:top}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:11em}
+thead th{font-size:13px;color:var(--mut);font-weight:600;background:var(--bg)}
+tr.sec td{background:var(--pane);font-weight:800;font-size:15px}
+tr.tot td{font-weight:800;border-bottom:2px solid var(--ink)}
+tr.sub td:first-child{padding-left:22px;color:var(--mut);font-size:14px}
+tr.sub.hide{display:none}
+.cell{display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.cell .val{display:block;font-size:13px;color:var(--mut);margin-top:2px}
+input.n{font:16px Figtree,system-ui,sans-serif;width:6.2em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input.n.amt{width:8.4em}
+input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
+.mode{min-height:36px;padding:0 8px;font-size:13px}
+.tog{background:none;border:0;padding:0 6px 0 0;min-height:28px;font-weight:800;color:var(--blu)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+.note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
+details{margin-top:18px}summary{cursor:pointer;font-weight:600;min-height:32px}
+pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-radius:6px}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(max-width:860px){.top,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fig{min-height:300px}th,td{padding:6px 4px}table{font-size:13px}input.n{width:5.4em}input.n.amt{width:7.2em}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1 id="title">Prospetto finanziario 2027–2030</h1>
+      <p class="mut" id="lead">Flussi di cassa dall'analisi 2027, proiettati anno per anno con le ipotesi di variazione di ciascuna voce.</p>
+      <p class="small mut" style="margin-top:6px"><a href="/" style="color:inherit">Previsio</a> · <span id="chi"></span></p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div>
+
+  <div class="grid2">
+    <section>
+      <h2>Cassa di fine periodo e flussi operativi</h2>
+      <div class="leg"><span><i style="background:var(--blu)"></i>Incassi</span><span><i style="background:var(--red)"></i>Uscite operative</span><span><i style="background:var(--amb)"></i>Gestione straordinaria netta</span><span><i style="background:var(--grn);border-radius:50%"></i>Cassa di fine periodo</span></div>
+      <div class="fig" id="figwrap"><svg id="chart" role="img" aria-label="Grafico dei flussi e della cassa per anno"></svg></div>
+    </section>
+    <section class="comp">
+      <div class="bar-tools" style="margin:0 0 8px">
+        <h2>Composizione</h2>
+        <div class="seg" id="yearSeg"></div>
+      </div>
+      <div id="comp"></div>
+    </section>
+  </div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <h2>Ipotesi di variazione per voce</h2>
+  <p class="mut small">Per ogni anno indica la variazione % rispetto all'anno precedente. Con il pulsante € fissi un importo annuo al posto della percentuale. Le voci straordinarie si inseriscono come importi. La riga "scenario" si somma alla % di ogni voce della sezione.</p>
+  <div class="bar-tools">
+    <div class="g"><span class="small mut">Scenario rapido</span><div class="seg" id="presets"></div></div>
+    <div class="g">
+      <button id="undo" disabled>Annulla</button>
+      <button id="reset">Ripristina salvato</button>
+      <button id="csv">Scarica CSV</button>
+      <select id="scen" aria-label="Scenario salvato"></select>
+      <button id="nuovo" hidden>Nuovo scenario</button>
+      <button id="save" hidden>Salva</button>
+    </div>
+  </div>
+  <div id="vuoto" hidden class="note"><b>Nessuna voce caricata.</b> <span id="vuotoTxt">Chiedi a un amministratore di caricare il file prospetto-dati.json.</span>
+    <div id="carica" hidden style="margin-top:10px"><label for="file">Carica prospetto-dati.json </label><input type="file" id="file" accept=".json,application/json"></div></div>
+  <div class="scroll"><table id="tab"></table></div>
+  <div class="note" id="notes"></div>
+  <details><summary>Formule del foglio Excel di origine (2027)</summary><div class="scroll" style="border:0"><table id="src"></table></div></details>
+</div></div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const YEARS=[2027,2028,2029,2030];
+// Voci e valori arrivano dal server (/api/prospetto): nel repository non ci sono dati aziendali.
+const SEED={cassaIniziale:0,voci:[]};
+const SECS={INC:{n:'Incassi',col:'var(--blu)'},USC:{n:'Uscite operative',col:'var(--red)'},STR:{n:'Gestione straordinaria',col:'var(--amb)'}};
+const PRESETS={base:{n:'Base',g:{}},prud:{n:'Prudente',g:{INC:-3,USC:2.5}},esp:{n:'Espansione',g:{INC:6,USC:4}}};
+const API='/api/prospetto';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('it-IT',{maximumFractionDigits:0});
+const eur=v=>fmt.format(Math.round(v))+' €';
+const mln=v=>(v/1e6).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' mln';
+const k=(c,y)=>c+'|'+y;
+
+let voci=SEED.voci, cassaIniziale=SEED.cassaIniziale, scenarioId=null;
+// stato: ip[k(codice,anno)]={pct,man}; gl[k(sezione,anno)]=pct; base[codice]=importo 2027 modificato
+let st=blank(), hist=[], selYear=2030, open=false;
+function blank(){return {ip:{},gl:{},base:{}}}
+let salvato=null, puoScrivere=false, dirty=false;
+function persist(){dirty=true;$('save').textContent='Salva *'}
+function push(){hist.push(JSON.stringify(st));if(hist.length>50)hist.shift();$('undo').disabled=false}
+
+// Motore di calcolo (identico a ProspettoCalculator.cs)
+function calc(){
+  const val={};
+  const leaves=voci.filter(v=>v.t!=='agg');
+  for(const v of leaves){
+    YEARS.forEach((y,i)=>{
+      const ip=st.ip[k(v.c,y)]||{};
+      let x;
+      if(i===0) x=st.base[v.c]??v.b;
+      else if(ip.man!=null&&ip.man!=='') x=+ip.man;
+      else if(v.t==='punt') x=0;
+      else{const g=st.gl[k(v.s,y)]||0;x=val[k(v.c,YEARS[i-1])]*(1+((+ip.pct||0)+(+g))/100)}
+      val[k(v.c,y)]=x;
+    });
+  }
+  for(const a of voci.filter(v=>v.t==='agg')) YEARS.forEach(y=>val[k(a.c,y)]=leaves.filter(v=>v.p===a.c).reduce((s,v)=>s+val[k(v.c,y)],0));
+  const tot={};let cassa=cassaIniziale;
+  YEARS.forEach(y=>{
+    const sum=s=>leaves.filter(v=>v.s===s).reduce((t,v)=>t+val[k(v.c,y)],0);
+    const inc=sum('INC'),usc=sum('USC'),str=sum('STR');
+    const t={inizio:cassa,inc,usc,netto:inc+usc,str};t.fine=cassa+t.netto+str;cassa=t.fine;tot[y]=t;
+  });
+  return {val,tot};
+}
+
+function render(){
+  const R=calc();
+  renderKpis(R);renderChart(R);renderComp(R);renderTable(R);
+  const f=R.tot[2030].fine,f27=R.tot[2027].fine;
+  $('title').textContent=`Cassa a fine 2030: ${mln(f)} € (${f>=f27?'+':''}${mln(f-f27)} sul 2027)`;
+}
+function renderKpis(R){
+  $('kpis').innerHTML=YEARS.map((y,i)=>{const t=R.tot[y],d=t.fine-t.inizio;
+    return `<div class="kpi"><span>Cassa fine ${y}</span><b>${mln(t.fine)}</b><span class="${d>=0?'up':'dn'}">${d>=0?'▲':'▼'} ${mln(Math.abs(d))} nell'anno</span></div>`}).join('');
+}
+const svg=$('chart');
+function renderChart(R){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+  const narrow=W<520,m={l:narrow?44:64,r:12,t:28,b:30};
+  const all=YEARS.flatMap(y=>{const t=R.tot[y];return [t.inc,t.usc,t.fine,t.str,0]});
+  let hi=Math.max(...all),lo=Math.min(...all);
+  if(hi===lo)hi=lo+1;
+  const step=niceStep((hi-lo)/5);hi=Math.ceil(hi/step)*step;lo=Math.floor(lo/step)*step;
+  const Y=v=>m.t+(hi-v)/(hi-lo)*(H-m.t-m.b);
+  const band=(W-m.l-m.r)/YEARS.length,bw=Math.min(34,band/5);
+  let s='';
+  for(let v=lo;v<=hi+1;v+=step){s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)" ${v===0?'stroke-width="2" stroke="var(--mut)"':''}/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" style="fill:var(--mut)">${(v/1e6).toLocaleString('it-IT',{maximumFractionDigits:1})}${narrow?'':' mln'}</text>`}
+  const pts=[];
+  YEARS.forEach((y,i)=>{const t=R.tot[y],cx=m.l+band*i+band/2;
+    const bar=(x,v,c)=>`<rect x="${x}" y="${Math.min(Y(v),Y(0))}" width="${bw}" height="${Math.max(1,Math.abs(Y(v)-Y(0)))}" fill="${c}" rx="2"><title>${eur(v)}</title></rect>`;
+    s+=bar(cx-bw*1.5-4,t.inc,'var(--blu)')+bar(cx-bw/2,t.usc,'var(--red)')+bar(cx+bw/2+4,t.str,'var(--amb)');
+    s+=`<text x="${cx}" y="${H-8}" text-anchor="middle" style="font-weight:${y===selYear?800:400}">${y}</text>`;
+    pts.push([cx,Y(t.fine),t.fine]);
+  });
+  s+=`<polyline points="${pts.map(p=>p[0]+","+p[1]).join(" ")}" fill="none" stroke="var(--grn)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+  pts.forEach(p=>s+=`<circle cx="${p[0]}" cy="${p[1]}" r="8" fill="var(--bg)" stroke="var(--grn)" stroke-width="4"/><text x="${p[0]}" y="${p[1]-14}" text-anchor="middle" style="font-weight:800">${mln(p[2])}</text>`);
+  svg.innerHTML=s;
+}
+function niceStep(x){const p=10**Math.floor(Math.log10(x||1)),f=x/p;return (f<=1?1:f<=2?2:f<=5?5:10)*p}
+const ro=new ResizeObserver(()=>renderChart(calc()));ro.observe($('figwrap'));
+
+function renderComp(R){
+  $('yearSeg').innerHTML=YEARS.map(y=>`<button data-y="${y}" aria-pressed="${y===selYear}">${y}</button>`).join('');
+  const rows=voci.filter(v=>!v.p).map(v=>({v,x:R.val[k(v.c,selYear)]})).filter(r=>r.x);
+  const max=Math.max(...rows.map(r=>Math.abs(r.x)));
+  const t=R.tot[selYear];
+  const sec=s=>rows.filter(r=>r.v.s===s).sort((a,b)=>Math.abs(b.x)-Math.abs(a.x)).map(r=>`<div class="row"><span>${esc(r.v.n)}</span><div class="bar" style="width:${Math.abs(r.x)/max*100}%;background:${SECS[s].col};opacity:${r.x<0&&s==='INC'?.45:1}"></div><span class="v">${eur(r.x)}</span></div>`).join('');
+  $('comp').innerHTML=`<p class="small mut" style="margin-bottom:6px">Cassa iniziale ${eur(t.inizio)} · flusso operativo <b class="${t.netto>=0?'up':'dn'}">${eur(t.netto)}</b> · straordinari ${eur(t.str)}</p>`+sec('INC')+'<div style="height:10px"></div>'+sec('USC')+'<div style="height:10px"></div>'+sec('STR');
+}
+
+function cellInput(v,y){
+  const ip=st.ip[k(v.c,y)]||{};
+  if(y===YEARS[0]){const b=st.base[v.c]??v.b;return `<input class="n amt${st.base[v.c]!=null?' set':''}" id="b-${v.c}" data-base="${v.c}" inputmode="decimal" value="${Math.round(b)}" aria-label="${esc(v.n)} importo 2027">`}
+  const manual=v.t==='punt'||(ip.man!=null&&ip.man!=='');
+  if(manual) return (v.t==='punt'?'':`<button class="mode" data-mode="${v.c}|${y}" title="Torna alla percentuale">%</button>`)+`<input class="n amt${ip.man!=null&&ip.man!==''?' set':''}" id="m-${v.c}-${y}" data-man="${v.c}|${y}" inputmode="decimal" value="${ip.man??''}" placeholder="0" aria-label="${esc(v.n)} importo ${y}">`;
+  return `<button class="mode" data-mode="${v.c}|${y}" title="Fissa un importo">€</button><input class="n${ip.pct?' set':''}" id="p-${v.c}-${y}" data-pct="${v.c}|${y}" inputmode="decimal" value="${ip.pct??''}" placeholder="0 %" aria-label="${esc(v.n)} variazione % ${y}">`;
+}
+function renderTable(R){
+  const head=`<thead><tr><th>Voce</th>${YEARS.map((y,i)=>`<th>${y}${i?' · var. %':' · base Excel'}</th>`).join('')}</tr></thead>`;
+  let b='';
+  for(const s of ['INC','USC','STR']){
+    b+=`<tr class="sec"><td><span class="dot" style="background:${SECS[s].col}"></span>${SECS[s].n}</td>${YEARS.map(()=>'<td></td>').join('')}</tr>`;
+    if(s!=='STR') b+=`<tr><td class="mut small">Scenario: variazione % su tutta la sezione</td>${YEARS.map((y,i)=>`<td>${i?`<input class="n${st.gl[k(s,y)]?' set':''}" id="g-${s}-${y}" data-gl="${s}|${y}" inputmode="decimal" value="${st.gl[k(s,y)]??''}" placeholder="0 %" aria-label="Scenario ${SECS[s].n} ${y}">`:''}</td>`).join('')}</tr>`;
+    for(const v of voci.filter(v=>v.s===s)){
+      if(v.t==='agg'){b+=`<tr><td><button class="tog" data-open aria-expanded="${open}">${open?'−':'+'}</button><b>${esc(v.n)}</b> <span class="small mut">(${voci.filter(x=>x.p===v.c).length} voci)</span></td>${YEARS.map(y=>`<td><b>${eur(R.val[k(v.c,y)])}</b></td>`).join('')}</tr>`;continue}
+      b+=`<tr class="${v.p?'sub'+(open?'':' hide'):''}"><td>${esc(v.n)}${v.warn?' <span class="dn small" title="Formula Excel con riferimento rotto">⚠ #REF!</span>':''}</td>${YEARS.map((y,i)=>`<td><div class="cell">${cellInput(v,y)}</div>${i?`<span class="val">${eur(R.val[k(v.c,y)])}</span>`:''}</td>`).join('')}</tr>`;
+    }
+    const key={INC:'inc',USC:'usc',STR:'str'}[s];
+    b+=`<tr class="tot"><td>Totale ${SECS[s].n.toLowerCase()}</td>${YEARS.map(y=>`<td>${eur(R.tot[y][key])}</td>`).join('')}</tr>`;
+  }
+  const line=(n,f,cls='')=>`<tr class="tot ${cls}"><td>${n}</td>${YEARS.map(y=>`<td>${f(R.tot[y])}</td>`).join('')}</tr>`;
+  b+=line('Cassa netta generata/consumata',t=>`<span class="${t.netto>=0?'up':'dn'}">${eur(t.netto)}</span>`);
+  b+=`<tr><td>Cassa di inizio periodo</td>${YEARS.map((y,i)=>`<td>${i?eur(R.tot[y].inizio):`<input class="n amt" id="cassa0" inputmode="decimal" value="${cassaIniziale}" aria-label="Cassa iniziale 2027">`}</td>`).join('')}</tr>`;
+  b+=line('Cassa di fine periodo',t=>eur(t.fine));
+  $('tab').innerHTML=head+'<tbody>'+b+'</tbody>';
+}
+function renderSrc(){
+  $('src').innerHTML='<thead><tr><th>Voce</th><th>Formula Excel</th><th>Valore</th></tr></thead><tbody>'+voci.filter(v=>v.t!=='agg').map(v=>`<tr><td>${esc(v.n)}</td><td style="text-align:left;font-size:13px">=${esc(v.f||'')}</td><td>${eur(v.b)}</td></tr>`).join('')+'</tbody>';
+  const dv=voci.filter(v=>v.warn).map(v=>esc(v.n));
+  $('notes').innerHTML=(dv.length?'<b>Da verificare:</b> '+dv.join(', ')+'. ':'')+'Gli anni dopo il 2027 ripetono il valore dell\'anno precedente finché non inserisci una variazione. Le voci straordinarie (alienazioni, finanziamenti, titoli, dividendi) valgono 0 finché non inserisci un importo. Le modifiche restano in questa pagina finché non premi Salva.';
+}
+function num(s){if(s==null)return null;s=String(s).trim().replace(/\s|€|%/g,'');if(s==='')return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=Number(s);return isFinite(n)?n:NaN}
+
+document.addEventListener('change',e=>{
+  const el=e.target;if(!el.matches('input.n'))return;
+  const n=num(el.value);if(Number.isNaN(n)){toast('Valore non valido');render();return}
+  push();
+  if(el.id==='cassa0'){cassaIniziale=n??SEED.cassaIniziale;st.cassa0=cassaIniziale}
+  else if(el.dataset.base){if(n==null)delete st.base[el.dataset.base];else st.base[el.dataset.base]=n}
+  else if(el.dataset.gl){if(n==null)delete st.gl[el.dataset.gl];else st.gl[el.dataset.gl]=n}
+  else{const [c,y]=(el.dataset.pct||el.dataset.man).split('|'),kk=k(c,y),ip=st.ip[kk]||{};
+    if(el.dataset.pct)ip.pct=n;else ip.man=n;
+    if(ip.pct==null&&ip.man==null)delete st.ip[kk];else st.ip[kk]=ip}
+  commit();
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.y){selYear=+b.dataset.y;render();return}
+  if(b.hasAttribute('data-open')){open=!open;render();return}
+  if(b.dataset.mode){push();const kk=b.dataset.mode,ip=st.ip[kk]||{};const [c,y]=kk.split('|');
+    if(ip.man!=null){delete ip.man}else{ip.man=Math.round(calc().val[k(c,+y)])}
+    if(ip.pct==null&&ip.man==null)delete st.ip[kk];else st.ip[kk]=ip;commit();return}
+  if(b.dataset.preset){push();const p=PRESETS[b.dataset.preset];st.gl={};YEARS.slice(1).forEach(y=>{for(const s in p.g)st.gl[k(s,y)]=p.g[s]});commit();toast('Scenario '+p.n+' applicato');return}
+});
+function commit(){persist();setTimeout(()=>{const id=document.activeElement?.id;render();if(id){const el=$(id);if(el)el.focus()}},0)}
+$('undo').onclick=()=>{if(!hist.length)return;st=JSON.parse(hist.pop());cassaIniziale=st.cassa0??SEED.cassaIniziale;$('undo').disabled=!hist.length;persist();render()};
+$('reset').onclick=()=>{if(!salvato)return;push();st=JSON.parse(salvato);cassaIniziale=st.cassa0;dirty=false;$('save').textContent='Salva';render();toast('Ripristinate le ipotesi salvate')};
+$('csv').onclick=()=>{const R=calc();const rows=[['Voce',...YEARS]];
+  voci.forEach(v=>rows.push([v.n,...YEARS.map(y=>Math.round(R.val[k(v.c,y)]))]));
+  [['Totale incassi','inc'],['Totale uscite operative','usc'],['Cassa netta','netto'],['Straordinari','str'],['Cassa inizio','inizio'],['Cassa fine','fine']].forEach(([n,f])=>rows.push([n,...YEARS.map(y=>Math.round(R.tot[y][f]))]));
+  const txt='\ufeff'+rows.map(r=>r.map(x=>typeof x==='string'?'"'+x.replace(/"/g,'""')+'"':x).join(';')).join('\r\n');
+  const u=URL.createObjectURL(new Blob([txt],{type:'text/csv;charset=utf-8'}));const l=document.createElement('a');
+  l.href=u;l.download='prospetto_'+(($('scen').selectedOptions[0]||{}).textContent||'scenario').replace(/[^\w]+/g,'_')+'.csv';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+$('presets').innerHTML=Object.entries(PRESETS).map(([id,p])=>`<button data-preset="${id}">${p.n}</button>`).join('');
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,2200)}
+
+// Dati dal server: voci, scenario e ipotesi salvate
+async function getJson(url,opt){const r=await fetch(url,Object.assign({credentials:'same-origin'},opt||{}));
+  if(r.status===401){location.href='/accedi?ReturnUrl='+encodeURIComponent(location.pathname+location.search);throw new Error('401')}
+  let d=null;try{d=await r.json()}catch(e){}
+  if(!r.ok)throw new Error((d&&d.errori&&d.errori.join('; '))||('Errore '+r.status));return d}
+async function fromApi(){
+  const sid=new URLSearchParams(location.search).get('scenario');
+  const d=await getJson(API+(sid?'?scenarioId='+encodeURIComponent(sid):''));
+  scenarioId=d.scenario.id;cassaIniziale=d.scenario.cassaIniziale;puoScrivere=d.scrittura;
+  voci=d.voci.map(v=>({c:v.codice,n:v.nome,s:v.sezione,t:v.tipo,p:v.padre||undefined,b:v.valoreBase,f:(v.formulaOrigine||'').replace(/^=/,''),warn:v.daVerificare}));
+  st=blank();st.cassa0=cassaIniziale;
+  for(const i of d.ipotesi){if(i.anno===YEARS[0]){if(i.importoManuale!=null)st.base[i.codice]=i.importoManuale;continue}
+    const o={};if(i.variazionePct!=null)o.pct=i.variazionePct;if(i.importoManuale!=null)o.man=i.importoManuale;st.ip[k(i.codice,i.anno)]=o}
+  for(const g of d.sezioni)if(g.variazionePct!=null)st.gl[k(g.sezione,g.anno)]=g.variazionePct;
+  salvato=JSON.stringify(st);dirty=false;hist=[];$('undo').disabled=true;
+  $('save').hidden=!puoScrivere;$('nuovo').hidden=!puoScrivere;$('save').textContent='Salva';
+  $('chi').textContent=d.utente+(puoScrivere?'':' · sola lettura')+' · scenario "'+d.scenario.nome+'"'+(d.scenario.aggiornatoDa?', salvato da '+d.scenario.aggiornatoDa:'');
+  $('vuoto').hidden=voci.length>0;$('carica').hidden=!d.admin;
+  const l=await getJson(API+'/scenari');
+  $('scen').innerHTML=l.map(x=>`<option value="${esc(x.id)}"${x.id===scenarioId?' selected':''}>${esc(x.nome)}</option>`).join('');
+}
+async function toApi(){
+  const ipotesi=[];
+  for(const c in st.base)ipotesi.push({codice:c,anno:YEARS[0],variazionePct:null,importoManuale:st.base[c]});
+  for(const kk in st.ip){const [c,y]=kk.split('|'),o=st.ip[kk];ipotesi.push({codice:c,anno:+y,variazionePct:o.pct??null,importoManuale:o.man??null})}
+  const sezioni=Object.entries(st.gl).map(([kk,p])=>{const [s,y]=kk.split('|');return {sezione:s,anno:+y,variazionePct:p}});
+  await getJson(API+'/scenari/'+scenarioId+'/ipotesi',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cassaIniziale,ipotesi,sezioni})});
+  salvato=JSON.stringify(st);dirty=false;$('save').textContent='Salva';toast('Ipotesi salvate');
+}
+$('save').onclick=()=>toApi().catch(e=>toast(e.message));
+$('scen').onchange=()=>{if(dirty&&!confirm('Ci sono modifiche non salvate. Cambiare scenario?')){$('scen').value=scenarioId;return}location.search='?scenario='+encodeURIComponent($('scen').value)};
+$('nuovo').onclick=async()=>{const nome=prompt('Nome del nuovo scenario (copia delle ipotesi salvate di quello attuale):');if(!nome)return;
+  try{const r=await getJson(API+'/scenari',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,copiaDa:scenarioId})});location.search='?scenario='+r.id}catch(e){toast(e.message)}};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const r=await getJson(API+'/importa',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()});toast(r.voci+' voci caricate');await fromApi();renderSrc();render()}
+  catch(err){toast(err.message)}};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+
+(async()=>{
+  try{await fromApi()}catch(e){if(e.message!=='401'){$('vuoto').hidden=false;$('vuotoTxt').textContent='Dati non disponibili: '+e.message}}
+  renderSrc();render();
+})();
+}
+</script>
+</body>
+</html>
