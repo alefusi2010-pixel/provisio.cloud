@@ -422,8 +422,10 @@ Console.WriteLine("Prospetto finanziario");
         Enumerable.Range(1, bp.colonne.Count - 1).All(c => bp.rendiconto.First(x => x.voce == "Liquidità di fine periodo").valori[c] == Sp("Disponibilità liquide", c)));
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
     var pdf = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova");
-    Verifica("business plan: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
-    Verifica("pagina: pulsante Produci business plan", html.Contains(">Produci business plan</button>") && html.Contains("/business-plan?scenarioId="));
+    Verifica("business plan economico: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
+    var pdfF = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario);
+    Verifica("business plan finanziario: PDF generato", pdfF.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdfF, 0, 5) == "%PDF-" && pdfF.Length != pdf.Length, pdfF.Length.ToString());
+    Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?tipo="));
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
