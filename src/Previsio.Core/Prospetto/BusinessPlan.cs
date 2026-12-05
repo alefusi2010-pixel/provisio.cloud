@@ -1,0 +1,342 @@
+namespace Previsio.Core.Prospetto;
+
+/// <summary>Bilancio di partenza dalla contabilità (schema CEE): attivo e passivo positivi, ricavi positivi e costi negativi.</summary>
+public sealed record BilancioBase(int anno, IReadOnlyDictionary<string, decimal> voci, decimal risultato);
+
+/// <summary>Una riga di un prospetto del business plan: un importo per colonna (consuntivo e anni di piano).</summary>
+public sealed record RigaPiano(string voce, decimal[] valori, bool totale = false, bool evidenza = false);
+
+/// <summary>Un indicatore per anno; null dove non ha senso (es. divisione per zero).</summary>
+public sealed record Indicatore(string nome, decimal?[] valori, string formato, string spiegazione);
+
+public sealed record ConfrontoScenario(string nome, decimal ricaviUltimo, decimal ebitdaUltimo, decimal utileUltimo, decimal cassaUltimo, decimal pfnUltimo);
+
+public sealed record Piano(
+    string azienda, string scenario, int annoBilancio, IReadOnlyList<int> anni, IReadOnlyList<string> colonne,
+    IReadOnlyList<RigaPiano> contoEconomico, IReadOnlyList<RigaPiano> statoPatrimoniale, IReadOnlyList<RigaPiano> rendiconto, IReadOnlyList<RigaPiano> flussi,
+    IReadOnlyList<Indicatore> indicatori, IReadOnlyList<string> ipotesi, IReadOnlyList<string> sintesi, IReadOnlyList<string> rischi,
+    IReadOnlyList<string> avvisi, RisultatoProspetto prospetto, DatiProspetto dati)
+{
+    public List<ConfrontoScenario> scenari { get; } = [];
+    public decimal Valore(IReadOnlyList<RigaPiano> righe, string voce, int col) => righe.First(r => r.voce == voce).valori[col];
+}
+
+/// <summary>
+/// Business plan: parte dal bilancio consuntivo della contabilità (CEE) e lo fa evolvere con le ipotesi del prospetto di cassa.
+/// Colonna 0 = consuntivo dell'anno di bilancio, colonne 1..n = anni del prospetto.
+/// Conto economico: ogni costo e ricavo segue l'andamento delle voci di cassa corrispondenti (indice sull'anno base del prospetto).
+/// Stato patrimoniale: liquidità = cassa di fine periodo del prospetto; debiti bancari, patrimonio netto e immobilizzazioni
+/// si muovono con finanziamenti, rate, utile, dividendi, investimenti e alienazioni; il circolante segue i volumi.
+/// La differenza tra cassa e competenza resta visibile in una riga di riconciliazione.
+/// </summary>
+public static class BusinessPlan
+{
+    // voci del prospetto che guidano le righe del conto economico
+    static readonly string[] Acquisti = ["FO", "FOHW"];
+    static readonly string[] Servizi = ["SPEDIZ", "BP", "PU", "GESTIONE", "AMM"];
+    static readonly string[] Godimento = ["LEASING"];
+    static readonly string[] Personale = ["STIP"];
+    static readonly string[] Investimenti = ["INFRA", "INV"];
+    const decimal AliquotaStandard = 0.279m;   // IRES 24% + IRAP 3,9%
+    const int AnniAmmortamento = 5;
+
+    static decimal S(IReadOnlyDictionary<string, decimal> v, string prefisso) =>
+        v.Where(x => x.Key == prefisso || x.Key.StartsWith(prefisso + ".")).Sum(x => x.Value);
+
+    static decimal? Div(decimal a, decimal b) => b == 0 ? null : a / b;
+
+    /// <summary>Valori dell'ultimo anno di piano per la tabella di confronto tra scenari.</summary>
+    public static ConfrontoScenario Confronto(Piano p)
+    {
+        decimal U(IReadOnlyList<RigaPiano> r, Func<string, bool> f) => r.First(x => f(x.voce)).valori[^1];
+        return new ConfrontoScenario(p.scenario,
+            U(p.contoEconomico, x => x.StartsWith("Ricavi delle")),
+            U(p.contoEconomico, x => x.StartsWith("EBITDA")),
+            U(p.contoEconomico, x => x.StartsWith("Utile")),
+            U(p.flussi, x => x == "Cassa di fine periodo (prospetto)"),
+            p.indicatori.First(i => i.nome == "Posizione finanziaria netta").valori[^1] ?? 0m);
+    }
+
+    public static Piano Calcola(string azienda, BilancioBase bil, DatiProspetto dati)
+    {
+        var r = ProspettoFinanziario.Calcola(dati);
+        var anni = r.anni.Select(a => (int)a).ToList();
+        var n = anni.Count + 1;
+        var col = new List<string> { $"{bil.anno} cons." };
+        col.AddRange(anni.Select(a => a.ToString()));
+        var v = bil.voci;
+        var avvisi = new List<string>();
+
+        decimal Voci(string[] codici, int a) => codici.Where(r.valori.ContainsKey).Sum(c => r.valori[c][(short)a]);
+        decimal VoceP(string codice, int a) => r.valori.TryGetValue(codice, out var s) ? s[(short)a] : 0m;
+        decimal Sez(int a, Func<TotaleAnno, decimal> f) => f(r.totali.First(t => t.anno == a));
+        // indice di una o più voci di cassa rispetto al primo anno del prospetto (1 se la base è zero)
+        decimal Indice(Func<int, decimal> f, int a) { var b = f(anni[0]); return b == 0 ? 1m : f(a) / b; }
+
+        decimal[] Riga() => new decimal[n];
+
+        // ---------------- Conto economico ----------------
+        var ricavi = Riga(); var altriRicavi = Riga(); var acquisti = Riga(); var servizi = Riga(); var godimento = Riga();
+        var personale = Riga(); var oneriDiversi = Riga(); var ammortamenti = Riga(); var finanziari = Riga(); var rettifiche = Riga();
+        var imposte = Riga(); var investimenti = Riga();
+
+        ricavi[0] = S(v, "CE.A.1");
+        altriRicavi[0] = S(v, "CE.A") - ricavi[0];
+        acquisti[0] = S(v, "CE.B.6") + S(v, "CE.B.11");
+        servizi[0] = S(v, "CE.B.7");
+        godimento[0] = S(v, "CE.B.8");
+        personale[0] = S(v, "CE.B.9");
+        ammortamenti[0] = S(v, "CE.B.10");
+        oneriDiversi[0] = S(v, "CE.B") - acquisti[0] - servizi[0] - godimento[0] - personale[0] - ammortamenti[0];
+        finanziari[0] = S(v, "CE.C");
+        rettifiche[0] = S(v, "CE.D");
+        imposte[0] = S(v, "CE.E");
+        var ebtBase = ricavi[0] + altriRicavi[0] + acquisti[0] + servizi[0] + godimento[0] + personale[0] + oneriDiversi[0] + ammortamenti[0] + finanziari[0] + rettifiche[0];
+        var aliquota = ebtBase > 0 && imposte[0] < 0 ? Math.Clamp(-imposte[0] / ebtBase, 0.20m, 0.45m) : AliquotaStandard;
+        if (ricavi[0] == 0) avvisi.Add($"Il bilancio {bil.anno} della contabilità non ha ricavi: il conto economico di piano parte da zero. Controllare che l'anno sia completo e raccordato allo schema CEE.");
+
+        var debitiFin = Riga(); var oneriFin = Riga();
+        debitiFin[0] = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
+        var interessiBase = S(v, "CE.C.17");
+        var proventiFin = finanziari[0] - interessiBase;
+
+        // stato patrimoniale di partenza
+        var immob = Riga(); var immobFin = Riga(); var rimanenze = Riga(); var crediti = Riga(); var attFin = Riga(); var liquidita = Riga(); var ratei = Riga();
+        var capitaleRiserve = Riga(); var utile = Riga(); var fondi = Riga(); var tfr = Riga(); var debFornitori = Riga(); var debAltri = Riga(); var rateiP = Riga();
+        immob[0] = S(v, "SPA.B.I") + S(v, "SPA.B.II");
+        immobFin[0] = S(v, "SPA.B.III");
+        rimanenze[0] = S(v, "SPA.C.I");
+        crediti[0] = S(v, "SPA.C.II") + S(v, "SPA.A");
+        attFin[0] = S(v, "SPA.C.III");
+        liquidita[0] = S(v, "SPA.C.IV");
+        ratei[0] = S(v, "SPA.D");
+        utile[0] = bil.risultato;
+        capitaleRiserve[0] = S(v, "SPP.A") - utile[0];
+        fondi[0] = S(v, "SPP.B");
+        tfr[0] = S(v, "SPP.C");
+        debFornitori[0] = S(v, "SPP.D.7");
+        debAltri[0] = S(v, "SPP.D") - debitiFin[0] - debFornitori[0];
+        rateiP[0] = S(v, "SPP.E");
+
+        var rimborsi = Riga(); var nuoviFin = Riga(); var dividendi = Riga(); var alienazioni = Riga(); var titoli = Riga();
+        var ammInvestimenti = 0m; var investCumulati = 0m;
+        for (var k = 1; k < n; k++)
+        {
+            var a = anni[k - 1];
+            var iInc = Indice(x => Sez(x, t => t.incassi), a);
+            ricavi[k] = ricavi[0] * iInc;
+            altriRicavi[k] = altriRicavi[0];
+            acquisti[k] = acquisti[0] * Indice(x => Voci(Acquisti, x), a);
+            servizi[k] = servizi[0] * Indice(x => Voci(Servizi, x), a);
+            godimento[k] = godimento[0] * Indice(x => Voci(Godimento, x), a);
+            personale[k] = personale[0] * Indice(x => Voci(Personale, x), a);
+            oneriDiversi[k] = oneriDiversi[0];
+            investimenti[k] = -Voci(Investimenti, a);            // uscite di cassa negative → investimento positivo
+            investCumulati += investimenti[k];
+            ammInvestimenti = investCumulati / AnniAmmortamento;
+            ammortamenti[k] = ammortamenti[0] - ammInvestimenti;
+            rettifiche[k] = 0;
+
+            // debiti finanziari: + nuovi finanziamenti, − chiusure, − quota capitale delle rate (rata meno interessi)
+            nuoviFin[k] = VoceP("NUOVIFIN", a);
+            var chiusure = VoceP("CHIUSFIN", a);
+            var interessi = debitiFin[0] == 0 ? interessiBase : interessiBase * Math.Max(debitiFin[k - 1], 0) / debitiFin[0];
+            var rata = -VoceP("RATA", a);
+            rimborsi[k] = Math.Min(Math.Max(rata + interessi, 0), Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure, 0));   // interessi negativi
+            debitiFin[k] = Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure - rimborsi[k], 0);
+            oneriFin[k] = interessi;
+            finanziari[k] = proventiFin + interessi;
+
+            var ebt = ricavi[k] + altriRicavi[k] + acquisti[k] + servizi[k] + godimento[k] + personale[k] + oneriDiversi[k] + ammortamenti[k] + finanziari[k] + rettifiche[k];
+            imposte[k] = ebt > 0 ? -ebt * aliquota : 0;
+            utile[k] = ebt + imposte[k];
+
+            // stato patrimoniale
+            dividendi[k] = VoceP("DIVID", a);
+            alienazioni[k] = VoceP("ALIEN", a);
+            titoli[k] = VoceP("TITOLI", a);
+            immob[k] = Math.Max(immob[k - 1] + investimenti[k] + ammortamenti[k] - alienazioni[k], 0);
+            immobFin[k] = immobFin[0];
+            rimanenze[k] = rimanenze[0] * Indice(x => Voci(Acquisti, x), a);
+            crediti[k] = crediti[0] * iInc;
+            attFin[k] = Math.Max(attFin[k - 1] - titoli[k], 0);
+            // liquidità: calcolata più sotto con il rendiconto finanziario (metodo indiretto)
+            ratei[k] = ratei[0];
+            capitaleRiserve[k] = capitaleRiserve[k - 1] + utile[k - 1] + dividendi[k];
+            fondi[k] = fondi[0];
+            tfr[k] = tfr[0] * Indice(x => Voci(Personale, x), a);
+            debFornitori[k] = debFornitori[0] * Indice(x => Voci(Acquisti, x) + Voci(Servizi, x), a);
+            debAltri[k] = debAltri[0] * iInc;
+            rateiP[k] = rateiP[0];
+        }
+
+        // rendiconto finanziario indiretto: la liquidità è la voce che chiude lo stato patrimoniale
+        var rfUtile = Riga(); var rfAmm = Riga(); var rfCcn = Riga(); var rfInv = Riga(); var rfDis = Riga(); var rfFin = Riga(); var rfDiv = Riga(); var rfVar = Riga();
+        for (var k = 1; k < n; k++)
+        {
+            rfUtile[k] = utile[k];
+            rfAmm[k] = -ammortamenti[k];
+            rfCcn[k] = -(crediti[k] - crediti[k - 1]) - (rimanenze[k] - rimanenze[k - 1]) + (debFornitori[k] - debFornitori[k - 1]) + (debAltri[k] - debAltri[k - 1]) + (tfr[k] - tfr[k - 1]);
+            rfInv[k] = -investimenti[k];
+            rfDis[k] = alienazioni[k] + (attFin[k - 1] - attFin[k]);
+            rfFin[k] = debitiFin[k] - debitiFin[k - 1];
+            rfDiv[k] = dividendi[k];
+            rfVar[k] = rfUtile[k] + rfAmm[k] + rfCcn[k] + rfInv[k] + rfDis[k] + rfFin[k] + rfDiv[k];
+            liquidita[k] = liquidita[k - 1] + rfVar[k];
+        }
+
+        decimal[] Somma(params decimal[][] righe) { var t = Riga(); foreach (var x in righe) for (var i = 0; i < n; i++) t[i] += x[i]; return t; }
+        var valoreProd = Somma(ricavi, altriRicavi);
+        var costiOp = Somma(acquisti, servizi, godimento, personale, oneriDiversi);
+        var ebitda = Somma(valoreProd, costiOp);
+        var ebit = Somma(ebitda, ammortamenti);
+        var ebt2 = Somma(ebit, finanziari, rettifiche);
+        var ce = new List<RigaPiano>
+        {
+            new("Ricavi delle vendite e delle prestazioni", ricavi),
+            new("Altri ricavi e proventi", altriRicavi),
+            new("Valore della produzione", valoreProd, totale: true),
+            new("Materie prime, merci e consumo", acquisti),
+            new("Servizi", servizi),
+            new("Godimento di beni di terzi", godimento),
+            new("Personale", personale),
+            new("Oneri diversi di gestione", oneriDiversi),
+            new("EBITDA (margine operativo lordo)", ebitda, totale: true, evidenza: true),
+            new("Ammortamenti e svalutazioni", ammortamenti),
+            new("EBIT (risultato operativo)", ebit, totale: true),
+            new("Proventi e oneri finanziari", finanziari),
+            new("Rettifiche di valore", rettifiche),
+            new("Risultato prima delle imposte", ebt2, totale: true),
+            new("Imposte sul reddito", imposte),
+            new("Utile (perdita) dell'esercizio", utile, totale: true, evidenza: true),
+        };
+
+        var totAttivo = Somma(immob, immobFin, rimanenze, crediti, attFin, liquidita, ratei);
+        var pn = Somma(capitaleRiserve, utile);
+        var passiviNoQuad = Somma(pn, fondi, tfr, debitiFin, debFornitori, debAltri, rateiP);
+        var quadratura = Riga();
+        for (var i = 0; i < n; i++) quadratura[i] = totAttivo[0] - passiviNoQuad[0];   // squadratura della contabilità, riportata uguale
+        var totPassivo = Somma(passiviNoQuad, quadratura);
+        var sp = new List<RigaPiano>
+        {
+            new("Immobilizzazioni immateriali e materiali", immob),
+            new("Immobilizzazioni finanziarie", immobFin),
+            new("Rimanenze", rimanenze),
+            new("Crediti (clienti, tributari, altri)", crediti),
+            new("Attività finanziarie non immobilizzate", attFin),
+            new("Disponibilità liquide", liquidita, evidenza: true),
+            new("Ratei e risconti attivi", ratei),
+            new("Totale attivo", totAttivo, totale: true),
+            new("Capitale e riserve", capitaleRiserve),
+            new("Utile (perdita) dell'esercizio", utile),
+            new("Patrimonio netto", pn, totale: true, evidenza: true),
+            new("Fondi per rischi e oneri", fondi),
+            new("Trattamento di fine rapporto", tfr),
+            new("Debiti finanziari (banche, soci, altri finanziatori)", debitiFin, evidenza: true),
+            new("Debiti verso fornitori", debFornitori),
+            new("Altri debiti (tributari, previdenziali, altri)", debAltri),
+            new("Ratei e risconti passivi", rateiP),
+            new($"Squadratura della contabilità {bil.anno}", quadratura),
+            new("Totale passivo e netto", totPassivo, totale: true),
+        };
+
+        // rendiconto finanziario del piano e confronto con il prospetto di cassa (nessun valore per il consuntivo)
+        decimal[] DaTot(Func<TotaleAnno, decimal> f) { var t = Riga(); for (var k = 1; k < n; k++) t[k] = Sez(anni[k - 1], f); return t; }
+        var liqInizio = Riga(); for (var k = 1; k < n; k++) liqInizio[k] = liquidita[k - 1];
+        var rendiconto = new List<RigaPiano>
+        {
+            new("Liquidità di inizio periodo", liqInizio),
+            new("Utile dell'esercizio", rfUtile),
+            new("Ammortamenti (costi senza uscita di cassa)", rfAmm),
+            new("Variazione del capitale circolante e del TFR", rfCcn),
+            new("Flusso della gestione corrente", Somma(rfUtile, rfAmm, rfCcn), totale: true),
+            new("Investimenti", rfInv),
+            new("Alienazioni e vendita di titoli", rfDis),
+            new("Finanziamenti: nuovi meno rimborsi", rfFin),
+            new("Dividendi", rfDiv),
+            new("Variazione della liquidità", rfVar, totale: true),
+            new("Liquidità di fine periodo", Somma(liqInizio, rfVar), totale: true, evidenza: true),
+        };
+        var cassaProspetto = DaTot(t => t.cassaFine);
+        var diff = Riga(); for (var k = 1; k < n; k++) diff[k] = cassaProspetto[k] - liquidita[k];
+        var flussi = new List<RigaPiano>
+        {
+            new("Cassa di inizio periodo (prospetto)", DaTot(t => t.cassaInizio)),
+            new("Incassi", DaTot(t => t.incassi)),
+            new("Uscite operative", DaTot(t => t.usciteOperative)),
+            new("Cassa netta generata dalla gestione", DaTot(t => t.cassaNetta), totale: true),
+            new("Gestione straordinaria e finanziaria", DaTot(t => t.straordinari)),
+            new("Cassa di fine periodo (prospetto)", cassaProspetto, totale: true, evidenza: true),
+            new("Liquidità di fine periodo (business plan)", liquidita.Select((x, i) => i == 0 ? 0 : x).ToArray()),
+            new("Differenza prospetto − business plan", diff, totale: true),
+        };
+
+        // ---------------- Indicatori ----------------
+        var pfn = Riga(); for (var i = 0; i < n; i++) pfn[i] = debitiFin[i] - liquidita[i] - attFin[i];
+        decimal?[] Per(Func<int, decimal?> f) => Enumerable.Range(0, n).Select(f).ToArray();
+        var indicatori = new List<Indicatore>
+        {
+            new("Crescita dei ricavi", Per(i => i == 0 ? null : Div(ricavi[i] - ricavi[i - 1], ricavi[i - 1])), "%", "Variazione dei ricavi sull'anno precedente (per il primo anno di piano: sul consuntivo)."),
+            new("EBITDA margin", Per(i => Div(ebitda[i], valoreProd[i])), "%", "EBITDA sul valore della produzione."),
+            new("EBIT margin", Per(i => Div(ebit[i], valoreProd[i])), "%", "Risultato operativo sul valore della produzione."),
+            new("Utile netto sui ricavi", Per(i => Div(utile[i], valoreProd[i])), "%", "Utile dell'esercizio sul valore della produzione."),
+            new("ROE", Per(i => Div(utile[i], pn[i])), "%", "Utile sul patrimonio netto di fine anno."),
+            new("ROI", Per(i => Div(ebit[i], totAttivo[i])), "%", "Risultato operativo sul totale attivo."),
+            new("Posizione finanziaria netta", Per(i => pfn[i]), "€", "Debiti finanziari meno liquidità e attività finanziarie: positiva = indebitamento netto."),
+            new("PFN / EBITDA", Per(i => ebitda[i] <= 0 ? null : Div(pfn[i], ebitda[i])), "x", "Anni di margine operativo lordo per ripagare l'indebitamento netto."),
+            new("PFN / Patrimonio netto", Per(i => pn[i] <= 0 ? null : Div(pfn[i], pn[i])), "x", "Leva finanziaria."),
+            new("Patrimonio netto / Totale attivo", Per(i => Div(pn[i], totAttivo[i])), "%", "Grado di capitalizzazione."),
+            new("DSCR (copertura del servizio del debito)", Per(i => i == 0 || VoceP("RATA", anni[i - 1]) == 0 ? null : Div(Sez(anni[i - 1], t => t.cassaNetta) - VoceP("RATA", anni[i - 1]), -VoceP("RATA", anni[i - 1]))), "x",
+                "Cassa generata prima delle rate diviso le rate dell'anno: sopra 1,2 il debito è sostenibile con margine."),
+        };
+
+        // ---------------- Testi ----------------
+        var it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+        string E(decimal x) => (x / 1_000_000m).ToString("N2", it) + " mln €";
+        string P(decimal? x) => x is null ? "n.d." : (x.Value * 100).ToString("N1", it) + "%";
+        var u = n - 1; var primo = anni[0]; var ultimo = anni[^1];
+        var cagr = ricavi[1] > 0 && anni.Count > 1 ? (decimal)Math.Pow((double)(ricavi[u] / ricavi[1]), 1.0 / (anni.Count - 1)) - 1 : (decimal?)null;
+        var sintesi = new List<string>
+        {
+            $"I ricavi passano da {E(ricavi[0])} nel consuntivo {bil.anno} a {E(ricavi[u])} nel {ultimo}" + (cagr is null ? "." : $", con una crescita media annua pari al {P(cagr)} dal {primo} al {ultimo}."),
+            $"L'EBITDA del {ultimo} è {E(ebitda[u])} ({P(Div(ebitda[u], valoreProd[u]))} del valore della produzione), contro {E(ebitda[0])} ({P(Div(ebitda[0], valoreProd[0]))}) nel {bil.anno}.",
+            $"L'utile netto atteso nel {ultimo} è {E(utile[u])}; nel {bil.anno} è stato {E(utile[0])}.",
+            $"La liquidità coerente con il conto economico sale da {E(liquidita[0])} a fine {bil.anno} a {E(liquidita[u])} a fine {ultimo}; il prospetto di cassa indica {E(cassaProspetto[u])} a fine {ultimo}.",
+            $"I debiti finanziari scendono da {E(debitiFin[0])} a {E(debitiFin[u])}; la posizione finanziaria netta passa da {E(pfn[0])} a {E(pfn[u])}" + (pfn[u] < 0 ? " (cassa netta positiva)." : "."),
+            $"Il patrimonio netto passa da {E(pn[0])} a {E(pn[u])}, al netto dei dividendi previsti ({E(-dividendi.Sum())} in tutto il piano).",
+        };
+        if (debitiFin[u] > debitiFin[0]) sintesi[4] = sintesi[4].Replace("scendono", "salgono");
+        if (liquidita[u] < liquidita[0]) sintesi[3] = sintesi[3].Replace("sale", "scende");
+
+        var rischi = new List<string>();
+        var quotaFo = Div(-Voci(Acquisti, ultimo), -Sez(ultimo, t => t.usciteOperative));
+        if (quotaFo > 0.5m) rischi.Add($"Concentrazione dei costi: le forniture (FO e FO HW) valgono il {P(quotaFo)} delle uscite operative del {ultimo}. Una variazione dei prezzi d'acquisto dell'1% sposta la cassa di circa {E(-Voci(Acquisti, ultimo) * 0.01m)} l'anno.");
+        var quotaSdd = Div(VoceP("SDD", ultimo), Sez(ultimo, t => t.incassi));
+        if (quotaSdd > 0.5m) rischi.Add($"Dipendenza dagli incassi SDD: valgono {P(quotaSdd)} degli incassi del {ultimo}; insoluti e richiami vanno monitorati mese per mese.");
+        if (liquidita.Skip(1).Any(x => x < 0) || cassaProspetto.Skip(1).Any(x => x < 0)) rischi.Add("In almeno un anno la liquidità di fine periodo è negativa: servono linee di credito o una revisione dei tempi di investimenti e dividendi.");
+        var maxLeva = indicatori[7].valori.Skip(1).Where(x => x is not null).Select(x => x!.Value).DefaultIfEmpty(0).Max();
+        if (maxLeva > 3) rischi.Add($"Leva finanziaria elevata: il rapporto PFN/EBITDA arriva a {maxLeva.ToString("N1", it)}x, sopra la soglia di attenzione di 3x usata dalle banche.");
+        var dscrMin = indicatori[10].valori.Skip(1).Where(x => x is not null).Select(x => x!.Value).DefaultIfEmpty(9).Min();
+        if (dscrMin < 1.2m) rischi.Add($"Servizio del debito: il DSCR minimo del piano è {dscrMin.ToString("N2", it)}, sotto 1,2.");
+        var tagli = dati.ipotesi.Where(i => i.variazionePct is <= -20).Select(i => $"{dati.voci.FirstOrDefault(x => x.codice == i.codice)?.nome ?? i.codice} {i.anno} ({i.variazionePct!.Value.ToString("N0", it)}%)").ToList();
+        if (tagli.Count > 0) rischi.Add($"Riduzioni di costo marcate da realizzare: {string.Join(", ", tagli)}. Il piano ne dipende: conviene legarle ad azioni e responsabili precisi.");
+        if (Math.Abs(diff[u]) > Math.Abs(totAttivo[u]) * 0.03m)
+            rischi.Add($"Il prospetto di cassa e il conto economico stimato non coincidono: a fine {ultimo} la cassa del prospetto supera la liquidità del business plan di {E(diff[u])}" +
+                " (se negativo, è inferiore). Le cause tipiche sono l'IVA compresa negli incassi e nei pagamenti, voci di cassa non collegate a un costo (es. ERA), i tempi di incasso e la cassa iniziale del prospetto diversa dal saldo contabile. Va chiarita prima di presentare il piano all'esterno.");
+        rischi.Add("Le proiezioni dipendono dalle ipotesi del prospetto: il confronto tra scenari (sezione 7) mostra l'effetto di incassi in calo e costi in aumento.");
+
+        var ipotesi = new List<string>
+        {
+            $"Punto di partenza: bilancio {bil.anno} della contabilità di Previsio, riclassificato secondo lo schema CEE (stato patrimoniale al 31/12/{bil.anno} e conto economico dell'esercizio).",
+            $"Flussi di cassa {primo}–{ultimo}: prospetto finanziario, scenario \"{dati.scenario.nome}\", con le ipotesi di variazione salvate per ogni voce.",
+            $"Conto economico: il livello {bil.anno} è riportato al {primo}; dal {primo} ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
+            $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
+            "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce \"Rata + comm. + comp.\" meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
+            $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
+            "Stato patrimoniale: disponibilità liquide uguali alla cassa di fine periodo del prospetto; crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
+            $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : primo - 1 > bil.anno ? $"Il periodo {bil.anno + 1}–{primo - 1}" : "Il periodo intermedio")} non è modellato separatamente: il primo anno di piano parte direttamente dal consuntivo {bil.anno}. La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
+        };
+
+        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati);
+    }
+}

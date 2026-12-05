@@ -202,7 +202,11 @@ public static class BerpContabilita
         }).ToList();
     }
 
-    static async Task<object> CeeAsync(Db db, int anno, string? finoA)
+    /// <summary>
+    /// Importi per voce dello schema CEE dai saldi dell'anno: attivo e passivo positivi dalla loro parte, nel conto economico
+    /// ricavi positivi e costi negativi; il risultato dell'esercizio è già in SPP.A.IX. Lo usano il bilancio CEE e il business plan.
+    /// </summary>
+    public static async Task<(Dictionary<string, decimal> voci, decimal risultato, List<string> nonRaccordati)> VociCeeAsync(Db db, int anno, string? finoA = null)
     {
         var saldi = await SaldiAsync(db, anno, finoA);
         var voci = new Dictionary<string, decimal>();
@@ -222,6 +226,12 @@ public static class BerpContabilita
             voci[voce] = voci.GetValueOrDefault(voce) + (voce.StartsWith("SPA") ? c : -c);
         }
         voci["SPP.A.IX"] = voci.GetValueOrDefault("SPP.A.IX") + risultato;
+        return (voci, risultato, nonRaccordati);
+    }
+
+    static async Task<object> CeeAsync(Db db, int anno, string? finoA)
+    {
+        var (voci, risultato, nonRaccordati) = await VociCeeAsync(db, anno, finoA);
         var schema = await B.Righe(db, "SELECT codice, prospetto, livello, descrizione FROM berp.SchemaCee ORDER BY prospetto, ordine");
         var righe = schema.Select(d =>
         {
