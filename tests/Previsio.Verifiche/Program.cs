@@ -438,6 +438,23 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
+    // collegamento IFM: le voci di IFM abbinate prendono il totale annuo del prospetto e tengono la stagionalità
+    var mesiIfm = new List<Previsio.Core.Prospetto.RigaMensileIfm>
+    {
+        new("2027-01-01", "Costi uno", 100), new("2027-02-01", "Costi uno", 300), new("2027-01-01", "Costi due", 100),
+        new("2026-12-01", "Costi uno", 999), new("2027-01-01", "Altro", 50),
+    };
+    var ab = new List<Previsio.Core.Prospetto.Abbinamento> { new("Costi uno", "C"), new("Costi due", "C"), new("Nuova", "S") };
+    var col = Previsio.Core.Prospetto.CollegamentoIfm.Applica(mesiIfm, true, ab, r);
+    double Ifm(string mese, string voce) => col.Where(x => x.mese == mese && x.voce == voce).Sum(x => x.importo);
+    Verifica("IFM: totale annuo dal prospetto", Math.Abs(col.Where(x => x.voce.StartsWith("Costi") && x.mese.StartsWith("2027")).Sum(x => x.importo) - 800) < 1e-9,
+        string.Join(" ", col.Select(x => $"{x.mese}:{x.voce}:{x.importo}")));
+    Verifica("IFM: stagionalità mantenuta", Math.Abs(Ifm("2027-02-01", "Costi uno") - 3 * Ifm("2027-01-01", "Costi uno")) < 1e-9);
+    Verifica("IFM: altri anni e voci non abbinate invariati", Ifm("2026-12-01", "Costi uno") == 999 && Ifm("2027-01-01", "Altro") == 50);
+    Verifica("IFM: senza dati in IFM, 12 mesi uguali", Math.Abs(Ifm("2030-07-01", "Nuova") - 20.0 / 12) < 1e-9
+        && Math.Abs(Ifm("2028-03-01", "Costi uno") - 70) < 1e-9 && col.Count(x => x.mese.StartsWith("2028") && x.voce == "Costi uno") == 12);
+    Verifica("IFM: padre e figlia insieme rifiutati", Previsio.Core.Prospetto.CollegamentoIfm.Valida(new(true, null, [new("x", "A"), new("y", "A1")]), voci) is not null
+        && Previsio.Core.Prospetto.CollegamentoIfm.Valida(new(true, null, [new("x", "A1"), new("y", "A2")]), voci) is null);
     Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?tipo="));
 }
 
