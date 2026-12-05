@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Previsio.Core.Data;
+using Previsio.Core.Ifm;
 using Previsio.Core.Prospetto;
 using P = Previsio.Core.Prospetto.ProspettoFinanziario;
 
@@ -134,6 +135,50 @@ public static class ProspettoApi
             return Results.Json(new { anno });
         }).RequireAuthorization(Accesso.Scrittura);
 
+        // collegamento con IFM: voci di IFM abbinate a voci del prospetto, importi annui del prospetto ripartiti sui mesi di IFM
+        api.MapGet("/ifm", async (Db db, IDatiIfm dati, HttpContext ctx) =>
+        {
+            var imp = await CollegamentoIfm.LeggiAsync(db);
+            var scenari = await P.ScenariAsync(db);
+            var d = await P.LeggiAsync(db, imp.scenarioId);
+            var r = d is null ? null : P.Calcola(d);
+            var anni = r?.anni.Select(a => (int)a).ToList() ?? [];
+            var anag = (await dati.RigheAsync(SchemaDatiIfm.Trova("voci")!)).ToDictionary(x => x["voce"]?.ToString() ?? "", x => x);
+            var vociIfm = new List<object>();
+            foreach (var (nomeTab, uscita) in new[] { ("entrate_mensili", false), ("costi_mensili", true) })
+            {
+                var righe = Mensili(await dati.RigheAsync(SchemaDatiIfm.Trova(nomeTab)!));
+                foreach (var g in righe.GroupBy(x => x.voce).OrderBy(g => g.Key))
+                    vociIfm.Add(new
+                    {
+                        voce = g.Key, tipo = uscita ? "uscita" : "entrata",
+                        macrocategoria = anag.TryGetValue(g.Key, out var a) ? a["macrocategoria"] : null,
+                        totali = anni.ToDictionary(y => y.ToString(), y => Math.Round(g.Where(x => x.mese.StartsWith(y + "-")).Sum(x => x.importo)))
+                    });
+            }
+            return Results.Json(new
+            {
+                impostazioni = imp, scenari, scenarioUsato = d?.scenario.id, anni,
+                scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
+                vociProspetto = d?.voci.Select(v => new
+                {
+                    v.codice, v.nome, v.sezione, v.tipo, v.padre,
+                    totali = anni.ToDictionary(y => y.ToString(), y => Math.Round(r!.valori[v.codice][(short)y]))
+                }),
+                vociIfm
+            });
+        });
+
+        api.MapPut("/ifm", async (SalvaCollegamentoIfm req, Db db, HttpContext ctx) =>
+        {
+            var d = await P.LeggiAsync(db, req.scenarioId);
+            if (d is null) return Errore("Scenario non trovato.", 404);
+            if (CollegamentoIfm.Valida(req, d.voci) is { } err) return Errore(err);
+            await CollegamentoIfm.SalvaAsync(db, req, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-ifm", $"attivo {req.attivo}, scenario {req.scenarioId?.ToString() ?? "predefinito"}, {req.abbinamenti?.Count(a => !string.IsNullOrEmpty(a.codiceProspetto)) ?? 0} abbinamenti");
+            return Results.Json(new { ok = true });
+        }).RequireAuthorization(Accesso.Scrittura);
+
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
         api.MapPost("/importa", async (HttpRequest r, Db db, HttpContext ctx) =>
@@ -149,6 +194,25 @@ public static class ProspettoApi
             await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-importa", $"{n} voci");
             return Results.Json(new { voci = n });
         }).RequireAuthorization(Accesso.Admin);
+    }
+
+    static List<RigaMensileIfm> Mensili(IEnumerable<Dictionary<string, object?>> righe) =>
+        righe.Where(x => x["mese"] is string && x["voce"] is not null)
+            .Select(x => new RigaMensileIfm((string)x["mese"]!, x["voce"]!.ToString()!, x["importo"] is double d ? d : Convert.ToDouble(x["importo"] ?? 0d, CultureInfo.InvariantCulture))).ToList();
+
+    /// <summary>
+    /// Righe mensili di IFM con gli anni del prospetto ricalcolati dagli importi annui del prospetto, se il collegamento è attivo e ci sono abbinamenti;
+    /// altrimenti null (IFM usa i suoi dati).
+    /// </summary>
+    public static async Task<(List<Dictionary<string, object?>> righe, string scenario, IReadOnlyList<short> anni, int voci)?> CollegaIfmAsync(Db db, IReadOnlyList<Dictionary<string, object?>> righe, bool uscita)
+    {
+        var imp = await CollegamentoIfm.LeggiAsync(db);
+        if (!imp.attivo || imp.abbinamenti.Count == 0) return null;
+        if (await P.LeggiAsync(db, imp.scenarioId) is not { } d) return null;
+        var r = P.Calcola(d);
+        var esito = CollegamentoIfm.Applica(Mensili(righe), uscita, imp.abbinamenti, r);
+        return (esito.Select(x => new Dictionary<string, object?> { ["mese"] = x.mese, ["voce"] = x.voce, ["importo"] = x.importo }).ToList(),
+            d.scenario.nome, r.anni, imp.abbinamenti.Count);
     }
 
     public const string FonteManuale = "valori inseriti a mano nel cruscotto, in attesa del bilancio definitivo della contabilità";

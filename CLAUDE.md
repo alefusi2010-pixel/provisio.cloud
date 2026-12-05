@@ -61,6 +61,9 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   e stanno in `prospetto.BilancioManuale` (`database/51_bilancio_partenza.sql`); `prospetto.BilancioPartenza.fonte` dice se i PDF usano i valori manuali
   o la contabilità (`GET/PUT /api/prospetto/bilancio`, logica in `src/Previsio.Core/Prospetto/BilancioPartenza.cs`, elenco `Macro` = le voci che legge `BusinessPlan.Calcola`).
   Ordine: fonte «contabilita» con l'esercizio presente → contabilità; poi valori manuali; poi l'ultimo esercizio chiuso della contabilità.
+  Collegamento con IFM (sezione in fondo alla pagina, `GET/PUT /api/prospetto/ifm`): ogni voce di IFM si abbina a una voce del prospetto (`prospetto.CollegamentiIfm`,
+  attivazione e scenario in `prospetto.CollegamentoIfm`, `database/52_collegamento_ifm.sql`). Se attivo, `/admin/api/ifm/dati/entrate_mensili|costi_mensili`
+  restituisce gli anni del prospetto riscalati sul totale annuo del prospetto con la stagionalità di IFM (`CollegamentoIfm.Applica`); le tabelle `ifm.*` non cambiano.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

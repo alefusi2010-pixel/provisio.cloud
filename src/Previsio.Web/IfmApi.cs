@@ -1,3 +1,4 @@
+using Previsio.Core.Data;
 using Previsio.Core.Ifm;
 
 namespace Previsio.Web;
@@ -43,11 +44,22 @@ public static class IfmApi
 
         api.MapGet("/dati", async (IDatiIfm dati) =>
             Results.Json(new { tabelle = SchemaDatiIfm.Tabelle.Select(t => t.Nome), caricamenti = await dati.CaricamentiAsync() }, Web));
-        api.MapGet("/dati/{tabella}", async (string tabella, IDatiIfm dati) =>
+        api.MapGet("/dati/{tabella}", async (string tabella, IDatiIfm dati, Db db, ILoggerFactory log) =>
         {
             var t = SchemaDatiIfm.Trova(tabella);
             if (t is null) return Results.NotFound(new { errore = "Tabella sconosciuta." });
-            return Results.Json(new { tabella = t.Nome, righe = await dati.RigheAsync(t) }, Web);
+            var righe = await dati.RigheAsync(t);
+            if (t.Nome is "entrate_mensili" or "costi_mensili")
+            {
+                // anni del prospetto finanziario: importi annui dal prospetto, mesi come in IFM (se il collegamento è attivo)
+                try
+                {
+                    if (await ProspettoApi.CollegaIfmAsync(db, righe, t.Nome == "costi_mensili") is { } c)
+                        return Results.Json(new { tabella = t.Nome, righe = c.righe, collegamento = new { c.scenario, c.anni, c.voci } }, Web);
+                }
+                catch (Exception ex) { log.CreateLogger("IFM").LogError(ex, "Collegamento IFM-prospetto non applicato"); }
+            }
+            return Results.Json(new { tabella = t.Nome, righe }, Web);
         });
 
         api.MapGet("/finanziamenti/modello", async (IDatiIfm dati) =>

@@ -140,6 +140,22 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
   <div class="note" id="bilQuad"></div>
   <p style="margin-top:10px"><label for="bilNote" class="small mut">Note (es. fonte dei valori, data della stima)</label><br><input id="bilNote" maxlength="400" style="width:100%;font:15px Figtree,system-ui,sans-serif;min-height:36px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)"></p>
 </div></div>
+<div class="band" style="padding-top:0" id="ifm" hidden><div class="wrap">
+  <h2>Collegamento con IFM</h2>
+  <p class="mut small">Abbina le voci di IFM alle voci di questo prospetto. Con il collegamento attivo, negli anni del prospetto IFM usa i totali annui di qui e li ripartisce sui mesi come nei suoi dati. Le voci non abbinate restano come sono.</p>
+  <div class="bar-tools">
+    <div class="g">
+      <label><input type="checkbox" id="ifmAttivo"> IFM usa gli importi del prospetto</label>
+      <label class="small mut">Scenario <select id="ifmScen" aria-label="Scenario usato da IFM"></select></label>
+    </div>
+    <div class="g">
+      <button id="ifmProponi" hidden>Proponi abbinamenti per nome</button>
+      <button id="ifmSalva" class="primario" hidden>Salva collegamento</button>
+    </div>
+  </div>
+  <div class="scroll"><table id="ifmTab"></table></div>
+  <div class="note" id="ifmNote"></div>
+</div></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -405,6 +421,58 @@ $('bilSalva').onclick=async()=>{
     await carica();toast('Bilancio di partenza salvato')}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
 carica().catch(()=>{$('bil').hidden=true});
+}
+{
+// Collegamento con IFM: voce di IFM → voce del prospetto
+const API='/api/prospetto/ifm', $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=v=>v==null?'':new Intl.NumberFormat('it-IT',{maximumFractionDigits:0}).format(Math.round(v));
+let D=null,ab={},sporco=false;
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2400)}
+const vp=c=>D.vociProspetto.find(v=>v.codice===c);
+function opzioni(tipo,sel){
+  const lista=D.vociProspetto.filter(v=>tipo==='entrata'?v.sezione==='INC':v.sezione!=='INC');
+  return '<option value="">— non collegata —</option>'+lista.map(v=>`<option value="${esc(v.codice)}"${v.codice===sel?' selected':''}>${v.padre?'· ':''}${esc(v.nome)}${v.tipo==='agg'?' (totale)':''}</option>`).join('');
+}
+function render(){
+  const ro=!D.scrittura,y0=D.anni[0];
+  $('ifmAttivo').checked=D.impostazioni.attivo;$('ifmAttivo').disabled=ro;
+  $('ifmScen').innerHTML='<option value="">predefinito</option>'+D.scenari.map(s=>`<option value="${s.id}"${s.id===D.impostazioni.scenarioId?' selected':''}>${esc(s.nome)}</option>`).join('');$('ifmScen').disabled=ro;
+  $('ifmProponi').hidden=ro;$('ifmSalva').hidden=ro;$('ifmSalva').textContent='Salva collegamento'+(sporco?' *':'');
+  let h=`<thead><tr><th style="text-align:left">Voce di IFM</th><th style="text-align:left">Voce del prospetto</th>${D.anni.map(a=>`<th>IFM ${a}</th>`).join('')}</tr></thead><tbody>`,tipo=null;
+  for(const v of D.vociIfm){
+    if(v.tipo!==tipo){tipo=v.tipo;h+=`<tr><td colspan="${2+D.anni.length}"><b>${tipo==='entrata'?'Entrate':'Uscite'}</b></td></tr>`}
+    h+=`<tr><td>${esc(v.voce)}${v.macrocategoria?` <span class="small mut">(${esc(v.macrocategoria)})</span>`:''}</td><td><select data-ifm="${esc(v.voce)}"${ro?' disabled':''}>${opzioni(v.tipo,ab[v.voce])}</select></td>${D.anni.map(a=>`<td>${eur(v.totali[a])}</td>`).join('')}</tr>`;
+  }
+  $('ifmTab').innerHTML=h+'</tbody>';
+  // confronto per voce del prospetto abbinata
+  const per={};for(const v of D.vociIfm){const c=ab[v.voce];if(!c)continue;(per[c]=per[c]||[]).push(v)}
+  const righe=Object.entries(per).map(([c,l])=>{const p=vp(c);if(!p)return'';const usc=p.sezione!=='INC';
+    return `<tr><td>${esc(p.nome)} <span class="small mut">(${l.length} ${l.length===1?'voce':'voci'} IFM)</span></td>${D.anni.map(a=>{const pr=(usc?-1:1)*p.totali[a],fi=l.reduce((t,x)=>t+(x.totali[a]||0),0);return `<td>${eur(pr)}<br><span class="small mut">IFM ${eur(fi)}</span></td>`}).join('')}</tr>`}).join('');
+  $('ifmNote').innerHTML=righe?`<b>Totali annui che IFM userà</b> (sotto, quelli che ha oggi):<div class="scroll" style="border:0"><table><tbody>${righe}</tbody></table></div>`:'Nessuna voce abbinata: IFM usa i suoi dati.';
+}
+async function carica(){
+  const r=await fetch(API,{credentials:'same-origin'});if(!r.ok)return;
+  D=await r.json();if(!D.vociProspetto||!D.vociIfm.length)return;
+  ab={};for(const a of D.impostazioni.abbinamenti)ab[a.voceIfm]=a.codiceProspetto;sporco=false;$('ifm').hidden=false;render();
+}
+const segna=()=>{sporco=true;$('ifmSalva').textContent='Salva collegamento *'};
+$('ifmTab').addEventListener('change',e=>{const el=e.target.closest('[data-ifm]');if(!el)return;if(el.value)ab[el.dataset.ifm]=el.value;else delete ab[el.dataset.ifm];segna();render()});
+$('ifmAttivo').onchange=()=>{D.impostazioni.attivo=$('ifmAttivo').checked;segna()};
+$('ifmScen').onchange=()=>{D.impostazioni.scenarioId=$('ifmScen').value?+$('ifmScen').value:null;segna()};
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+$('ifmProponi').onclick=()=>{let n=0;
+  for(const v of D.vociIfm){if(ab[v.voce])continue;const a=norm(v.voce);
+    const c=D.vociProspetto.filter(p=>(v.tipo==='entrata')===(p.sezione==='INC')&&p.tipo!=='agg').find(p=>{const b=norm(p.nome);return b.length>=2&&(a===b||(' '+a+' ').includes(' '+b+' ')||(b.length>=4&&(' '+b+' ').includes(' '+a+' ')))});
+    if(c){ab[v.voce]=c.codice;n++}}
+  segna();render();toast(n?n+' abbinamenti proposti: controllali e salva':'Nessun nome corrispondente trovato')};
+$('ifmSalva').onclick=async()=>{
+  const body={attivo:D.impostazioni.attivo,scenarioId:D.impostazioni.scenarioId,abbinamenti:Object.entries(ab).map(([voceIfm,codiceProspetto])=>({voceIfm,codiceProspetto}))};
+  try{const r=await fetch(API,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    await carica();toast('Collegamento salvato'+(D.impostazioni.attivo?': IFM usa gli importi del prospetto':''))}catch(e){toast(e.message)}};
+window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
+carica().catch(()=>{});
 }
 </script>
 </body>
