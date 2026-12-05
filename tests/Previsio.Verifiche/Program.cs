@@ -406,6 +406,24 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("ipotesi fuori dagli anni rifiutata", err is not null);
     var html = File.ReadAllText(Path.Combine(dir, "prospetto_finanziario", "index.html"));
     Verifica("pagina senza dati aziendali (voci vuote)", html.Contains("const SEED={cassaIniziale:0,voci:[]};"));
+
+    // business plan con un bilancio di prova: lo stato patrimoniale deve quadrare ogni anno e il PDF deve essere valido
+    var bil = new Previsio.Core.Prospetto.BilancioBase(2025, new Dictionary<string, decimal>
+    {
+        ["SPA.B.II"] = 500m, ["SPA.C.II"] = 300m, ["SPA.C.IV"] = 200m,
+        ["SPP.A.I"] = 100m, ["SPP.A.IX"] = 50m, ["SPP.D.4"] = 600m, ["SPP.D.7"] = 250m,
+        ["CE.A.1"] = 1000m, ["CE.B.6"] = -600m, ["CE.B.7"] = -200m, ["CE.B.10"] = -50m, ["CE.C.17"] = -80m, ["CE.E.20"] = -20m,
+    }, 50m);
+    var bp = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, voci, ip, sz));
+    decimal Sp(string voce, int c) => bp.statoPatrimoniale.First(x => x.voce == voce).valori[c];
+    Verifica("business plan: attivo = passivo ogni anno", Enumerable.Range(0, bp.colonne.Count).All(c => Sp("Totale attivo", c) == Sp("Totale passivo e netto", c)),
+        string.Join(" ", Enumerable.Range(0, bp.colonne.Count).Select(c => Sp("Totale attivo", c) - Sp("Totale passivo e netto", c))));
+    Verifica("business plan: liquidità del rendiconto = stato patrimoniale",
+        Enumerable.Range(1, bp.colonne.Count - 1).All(c => bp.rendiconto.First(x => x.voce == "Liquidità di fine periodo").valori[c] == Sp("Disponibilità liquide", c)));
+    bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
+    var pdf = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova");
+    Verifica("business plan: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
+    Verifica("pagina: pulsante Produci business plan", html.Contains(">Produci business plan</button>") && html.Contains("/business-plan?scenarioId="));
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");

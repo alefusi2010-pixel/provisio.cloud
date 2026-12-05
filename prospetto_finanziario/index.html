@@ -44,6 +44,7 @@ button:hover{background:var(--pane)}button:focus-visible,input:focus-visible{out
 select{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 button:disabled{opacity:.4;cursor:default}
+button.primario{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.primario:hover{opacity:.88;background:var(--ink)}
 .bar-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:8px 0 14px}
 .bar-tools .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .scroll{overflow-x:auto;border-top:2px solid var(--ink)}
@@ -108,6 +109,7 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
       <button id="undo" disabled>Annulla</button>
       <button id="reset">Ripristina salvato</button>
       <button id="csv">Scarica CSV</button>
+      <button id="bp" class="primario" title="PDF dettagliato con evoluzione economica, flussi di cassa e stato patrimoniale">Produci business plan</button>
       <select id="scen" aria-label="Scenario salvato"></select>
       <button id="nuovo" hidden>Nuovo scenario</button>
       <button id="save" hidden>Salva</button>
@@ -310,6 +312,15 @@ async function toApi(){
   salvato=JSON.stringify(st);dirty=false;$('save').textContent='Salva';toast('Ipotesi salvate');
 }
 $('save').onclick=()=>toApi().catch(e=>toast(e.message));
+$('bp').onclick=async()=>{
+  if(dirty&&!confirm('Il business plan usa le ipotesi salvate: le modifiche non salvate non saranno incluse. Continuare?'))return;
+  const b=$('bp');b.disabled=true;b.textContent='Preparazione del PDF…';
+  try{const r=await fetch(API+'/business-plan?scenarioId='+encodeURIComponent(scenarioId),{credentials:'same-origin'});
+    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    const nome=((r.headers.get('Content-Disposition')||'').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||'Business_plan.pdf';
+    const u=URL.createObjectURL(await r.blob());const l=document.createElement('a');l.href=u;l.download=decodeURIComponent(nome);
+    document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);toast('Business plan scaricato')}
+  catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Produci business plan'}};
 $('scen').onchange=()=>{if(dirty&&!confirm('Ci sono modifiche non salvate. Cambiare scenario?')){$('scen').value=scenarioId;return}location.search='?scenario='+encodeURIComponent($('scen').value)};
 $('nuovo').onclick=async()=>{const nome=prompt('Nome del nuovo scenario (copia delle ipotesi salvate di quello attuale):');if(!nome)return;
   try{const r=await getJson(API+'/scenari',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,copiaDa:scenarioId})});location.search='?scenario='+r.id}catch(e){toast(e.message)}};

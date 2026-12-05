@@ -52,6 +52,10 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   `Voci`, `Scenari`, `Ipotesi`, `IpotesiSezioni`; scenari Base, Prudente, Espansione). Voce `ric` = anno prima × (1 + (% voce + % sezione)/100), `punt` = importo
   dell'anno o 0, `agg` = somma delle figlie; un importo fisso sostituisce la %. I valori delle voci sono dati aziendali e non stanno nel repository:
   si caricano con il file `prospetto-dati.json` dalla pagina (ADMIN) o con `Previsio.Importer prospetto-dati --file …`. Le ipotesi tolte restano come righe NULL.
+  Pulsante «Produci business plan»: `GET /api/prospetto/business-plan?scenarioId=…[&annoBilancio=…]` genera un PDF (PDFsharp-MigraDoc, `src/Previsio.Core/Prospetto/BusinessPlan.cs` per il modello,
+  `BusinessPlanPdf.cs` per l'impaginazione). Bilancio di partenza = ultimo esercizio con ricavi nella contabilità BERP (`BerpContabilita.VociCeeAsync`, schema CEE);
+  conto economico proiettato con gli indici delle voci del prospetto, liquidità degli anni di piano dal rendiconto finanziario indiretto (lo stato patrimoniale quadra),
+  confronto con la cassa del prospetto e tra tutti gli scenari salvati. Nome azienda da `Prospetto:Azienda` (predefinito «Active Network»). Usa le ipotesi salvate, non le modifiche in pagina.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

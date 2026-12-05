@@ -77,6 +77,27 @@ public static class ProspettoApi
             return Results.Json(new { id });
         }).RequireAuthorization(Accesso.Scrittura);
 
+        // business plan in PDF: conto economico e flussi dal prospetto, stato patrimoniale di partenza dalla contabilità di Previsio
+        api.MapGet("/business-plan", async (int? scenarioId, int? annoBilancio, Db db, HttpContext ctx, IConfiguration conf) =>
+        {
+            if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
+            var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
+            if (bil is null) return Errore("Nella contabilità di Previsio non c'è un esercizio con ricavi da usare come bilancio di partenza.", 404);
+            var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
+            var piano = BusinessPlan.Calcola(azienda, bil, d);
+            foreach (var s in await P.ScenariAsync(db))
+            {
+                if (await P.LeggiAsync(db, s.id) is not { } ds) continue;
+                var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
+                piano.scenari.Add(BusinessPlan.Confronto(ps));
+            }
+            var utente = Accesso.Utente(ctx);
+            var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, utente);
+            await Accesso.Registro(db, utente, "prospetto-business-plan", $"scenario {d.scenario.id}, bilancio {bil.anno}");
+            var nome = $"Business_plan_{string.Concat(azienda.Where(char.IsLetterOrDigit))}_{d.scenario.annoBase}_{d.scenario.annoFine}_{string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit))}.pdf";
+            return Results.File(pdf, "application/pdf", nome);
+        });
+
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
         api.MapPost("/importa", async (HttpRequest r, Db db, HttpContext ctx) =>
@@ -92,5 +113,17 @@ public static class ProspettoApi
             await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-importa", $"{n} voci");
             return Results.Json(new { voci = n });
         }).RequireAuthorization(Accesso.Admin);
+    }
+
+    /// <summary>Bilancio di partenza: l'anno chiesto, altrimenti l'ultimo esercizio prima del prospetto (e prima dell'anno in corso) con ricavi in contabilità.</summary>
+    static async Task<BilancioBase?> BilancioAsync(Db db, int? anno, int annoInizio)
+    {
+        var limite = Math.Min(annoInizio - 1, DateTime.Today.Year - 1);
+        foreach (var a in anno is { } x ? [x] : Enumerable.Range(limite - 5, 6).Reverse())
+        {
+            var (voci, risultato, _) = await Berp.BerpContabilita.VociCeeAsync(db, a);
+            if (voci.Where(v => v.Key == "CE.A.1" || v.Key.StartsWith("CE.A.1.")).Sum(v => v.Value) != 0) return new BilancioBase(a, voci, risultato);
+        }
+        return null;
     }
 }
