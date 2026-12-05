@@ -68,9 +68,9 @@ public static class BusinessPlanPdf
         Sez("Sintesi");
         sec.AddParagraph(economico
             ? $"Questo documento descrive l'evoluzione economica e patrimoniale prevista di {p.azienda} dal {p.anni[0]} al {p.anni[^1]}: ricavi, costi, margini, utile, patrimonio e indebitamento. " +
-              $"Parte dal bilancio {p.annoBilancio} registrato nella contabilità di Previsio e lo proietta con le ipotesi del prospetto finanziario (scenario \"{p.scenario}\"). Il documento finanziario, accanto, descrive incassi, pagamenti e cassa."
+              $"Parte dal bilancio {p.annoBilancio} ({p.fonteBilancio}) e lo proietta con le ipotesi del prospetto finanziario (scenario \"{p.scenario}\"). Il documento finanziario, accanto, descrive incassi, pagamenti e cassa."
             : $"Questo documento descrive l'evoluzione finanziaria prevista di {p.azienda} dal {p.anni[0]} al {p.anni[^1]}: incassi, pagamenti, cassa disponibile, debiti e loro rimborso. " +
-              $"Si basa sul prospetto finanziario (scenario \"{p.scenario}\") e, per i debiti, sul bilancio {p.annoBilancio} della contabilità di Previsio. Il documento economico, accanto, descrive ricavi, margini, utile e patrimonio.");
+              $"Si basa sul prospetto finanziario (scenario \"{p.scenario}\") e, per i debiti, sul bilancio {p.annoBilancio} ({p.fonteBilancio}). Il documento economico, accanto, descrive ricavi, margini, utile e patrimonio.");
         foreach (var s in economico ? p.sintesi : p.sintesiFinanziaria) Punto(sec, s);
         Sottotitolo(sec, "Numeri chiave");
         if (economico)
@@ -141,7 +141,7 @@ public static class BusinessPlanPdf
 
         Sez("Evoluzione patrimoniale");
         var sp = p.statoPatrimoniale;
-        sec.AddParagraph($"Lo stato patrimoniale parte dal bilancio al 31/12/{p.annoBilancio} della contabilità di Previsio. Il patrimonio netto passa da {Mln(V(sp, "Patrimonio netto", 0))} a {Mln(V(sp, "Patrimonio netto", u))}; " +
+        sec.AddParagraph($"Lo stato patrimoniale parte dal bilancio al 31/12/{p.annoBilancio} ({p.fonteBilancio}). Il patrimonio netto passa da {Mln(V(sp, "Patrimonio netto", 0))} a {Mln(V(sp, "Patrimonio netto", u))}; " +
             $"i debiti finanziari da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", 0))} a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))}; il totale attivo da {Mln(V(sp, "Totale attivo", 0))} a {Mln(V(sp, "Totale attivo", u))}.");
         Grafico(sec, "Patrimonio netto, debiti finanziari e liquidità (euro)", p.colonne, [
             ("Patrimonio netto", Blu, sp.First(x => x.voce == "Patrimonio netto").valori),
@@ -189,7 +189,7 @@ public static class BusinessPlanPdf
             // Debito e sostenibilità
             Sez("Indebitamento e sostenibilità");
             var sp = p.statoPatrimoniale;
-            sec.AddParagraph($"I debiti finanziari partono da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", 0))} a fine {p.annoBilancio} (contabilità di Previsio) e arrivano a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))} a fine {p.anni[^1]}, " +
+            sec.AddParagraph($"I debiti finanziari partono da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", 0))} a fine {p.annoBilancio} ({p.fonteBilancio}) e arrivano a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))} a fine {p.anni[^1]}, " +
                 "con i rimborsi ricavati dalla voce \"Rata + comm. + comp.\" e i nuovi finanziamenti e le chiusure della gestione straordinaria.");
             Grafico(sec, "Debiti finanziari e cassa di fine periodo (euro)", anniCol, [
                 ("Debiti finanziari", Rosso, sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori.Skip(1).ToArray()),
@@ -291,7 +291,7 @@ public static class BusinessPlanPdf
         foreach (var (k, v) in new[]
         {
             ("Scenario", p.scenario),
-            ("Bilancio di partenza", $"esercizio {p.annoBilancio}, contabilità di Previsio (schema CEE)"),
+            ("Bilancio di partenza", $"esercizio {p.annoBilancio}, {p.fonteBilancio} (schema CEE)"),
             ("Flussi di cassa", $"prospetto finanziario {p.anni[0]}–{p.anni[^1]}"),
             ("Generato il", generatoIl.ToString("d MMMM yyyy, HH:mm", It) + $" da {utente}"),
         })
