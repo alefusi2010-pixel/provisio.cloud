@@ -108,6 +108,17 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// Prospetto finanziario: anche la pagina solo dopo l'accesso (i dati stanno in prospetto.Voci e arrivano da /api/prospetto, che chiede il login)
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments(ProspettoApi.Url, StringComparison.OrdinalIgnoreCase) && ctx.User.Identity?.IsAuthenticated != true)
+    {
+        ctx.Response.Redirect("/accedi?ReturnUrl=" + Uri.EscapeDataString(ProspettoApi.Url + "/"));
+        return;
+    }
+    await next();
+});
+
 // ---------------- Interfacce statiche ----------------
 var cartellaApp = new[]
 {

@@ -46,7 +46,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   L'abbinamento con `berp.FatturePassive` (numero, data, P.IVA con o senza paese) fa vedere le righe anche nella scheda di «Fatture passive SDI» (`dettaglio` in `GET /fatture-passive/{id}`, `pvFpDettaglio` nel bundle).
   Nel bundle: `pvDettFp`, `pvFf*`. Il frontend usa l'HashRouter: la pagina è `/berp/#/dettaglio-fatture-passive`.
 - Prospetto finanziario 2027–2030 su `/prospetto_finanziario` (link nella home): flussi di cassa per voce (incassi, uscite operative, gestione straordinaria)
-  proiettati anno per anno. Pagina statica in `prospetto_finanziario/index.html` (calcolo nel browser, funzione `calc()`), API `/api/prospetto/*` in
+  proiettati anno per anno, solo dopo l'accesso (anche la pagina). Pagina statica in `prospetto_finanziario/index.html` (calcolo nel browser, funzione `calc()`), API `/api/prospetto/*` in
   `src/Previsio.Web/ProspettoApi.cs` (lettura per tutti, salvataggio ADMIN/CONTABILE, `POST /api/prospetto/importa` solo ADMIN), logica e accesso ai dati in
   `src/Previsio.Core/Prospetto/ProspettoFinanziario.cs` (`Calcola` deve restare uguale a `calc()`), tabelle nello schema `prospetto` (`database/50_prospetto.sql`:
   `Voci`, `Scenari`, `Ipotesi`, `IpotesiSezioni`; scenari Base, Prudente, Espansione). Voce `ric` = anno prima × (1 + (% voce + % sezione)/100), `punt` = importo
