@@ -1,7 +1,8 @@
 namespace Previsio.Core.Prospetto;
 
 /// <summary>Bilancio di partenza dalla contabilità (schema CEE): attivo e passivo positivi, ricavi positivi e costi negativi.</summary>
-public sealed record BilancioBase(int anno, IReadOnlyDictionary<string, decimal> voci, decimal risultato);
+/// <summary>Bilancio di partenza (voci CEE). fonte: da dove viene, per i testi del PDF (es. "contabilità di Previsio").</summary>
+public sealed record BilancioBase(int anno, IReadOnlyDictionary<string, decimal> voci, decimal risultato, string fonte = "contabilità di Previsio");
 
 /// <summary>Una riga di un prospetto del business plan: un importo per colonna (consuntivo e anni di piano).</summary>
 public sealed record RigaPiano(string voce, decimal[] valori, bool totale = false, bool evidenza = false);
@@ -20,6 +21,8 @@ public sealed record Piano(
     IReadOnlyList<string> sintesiFinanziaria, IReadOnlyList<string> rischiFinanziari)
 {
     public List<ConfrontoScenario> scenari { get; } = [];
+    /// <summary>Da dove viene il bilancio di partenza, per i testi del PDF.</summary>
+    public string fonteBilancio { get; init; } = "contabilità di Previsio";
     public decimal Valore(IReadOnlyList<RigaPiano> righe, string voce, int col) => righe.First(r => r.voce == voce).valori[col];
 }
 
@@ -66,7 +69,7 @@ public static class BusinessPlan
         var r = ProspettoFinanziario.Calcola(dati);
         var anni = r.anni.Select(a => (int)a).ToList();
         var n = anni.Count + 1;
-        var col = new List<string> { $"{bil.anno} cons." };
+        var col = new List<string> { bil.fonte.StartsWith("contabilità") ? $"{bil.anno} cons." : $"{bil.anno} base" };
         col.AddRange(anni.Select(a => a.ToString()));
         var v = bil.voci;
         var avvisi = new List<string>();
@@ -302,7 +305,7 @@ public static class BusinessPlan
         var cagr = ricavi[1] > 0 && anni.Count > 1 ? (decimal)Math.Pow((double)(ricavi[u] / ricavi[1]), 1.0 / (anni.Count - 1)) - 1 : (decimal?)null;
         var sintesi = new List<string>
         {
-            $"I ricavi passano da {E(ricavi[0])} nel consuntivo {bil.anno} a {E(ricavi[u])} nel {ultimo}" + (cagr is null ? "." : $", con una crescita media annua pari al {P(cagr)} dal {primo} al {ultimo}."),
+            $"I ricavi passano da {E(ricavi[0])} nel {bil.anno} a {E(ricavi[u])} nel {ultimo}" + (cagr is null ? "." : $", con una crescita media annua pari al {P(cagr)} dal {primo} al {ultimo}."),
             $"L'EBITDA del {ultimo} è {E(ebitda[u])} ({P(Div(ebitda[u], valoreProd[u]))} del valore della produzione), contro {E(ebitda[0])} ({P(Div(ebitda[0], valoreProd[0]))}) nel {bil.anno}.",
             $"L'utile netto atteso nel {ultimo} è {E(utile[u])}; nel {bil.anno} è stato {E(utile[0])}.",
             $"La liquidità coerente con il conto economico sale da {E(liquidita[0])} a fine {bil.anno} a {E(liquidita[u])} a fine {ultimo}; il prospetto di cassa indica {E(cassaProspetto[u])} a fine {ultimo}.",
@@ -344,16 +347,16 @@ public static class BusinessPlan
 
         var ipotesi = new List<string>
         {
-            $"Punto di partenza: bilancio {bil.anno} della contabilità di Previsio, riclassificato secondo lo schema CEE (stato patrimoniale al 31/12/{bil.anno} e conto economico dell'esercizio).",
+            $"Punto di partenza: bilancio {bil.anno} ({bil.fonte}), riclassificato secondo lo schema CEE (stato patrimoniale al 31/12/{bil.anno} e conto economico dell'esercizio).",
             $"Flussi di cassa {primo}–{ultimo}: prospetto finanziario, scenario \"{dati.scenario.nome}\", con le ipotesi di variazione salvate per ogni voce.",
             $"Conto economico: il livello {bil.anno} è riportato al {primo}; dal {primo} ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
             $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
             "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce \"Rata + comm. + comp.\" meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
             "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
-            $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : primo - 1 > bil.anno ? $"Il periodo {bil.anno + 1}–{primo - 1}" : "Il periodo intermedio")} non è modellato separatamente: il primo anno di piano parte direttamente dal consuntivo {bil.anno}. La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
+            (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };
 
-        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin);
+        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin) { fonteBilancio = bil.fonte };
     }
 }

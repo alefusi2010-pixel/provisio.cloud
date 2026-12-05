@@ -57,6 +57,10 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   `BusinessPlanPdf.cs` per l'impaginazione). Bilancio di partenza = ultimo esercizio con ricavi nella contabilità BERP (`BerpContabilita.VociCeeAsync`, schema CEE);
   conto economico proiettato con gli indici delle voci del prospetto, liquidità degli anni di piano dal rendiconto finanziario indiretto (lo stato patrimoniale quadra),
   confronto con la cassa del prospetto e tra tutti gli scenari salvati. Nome azienda da `Prospetto:Azienda` (predefinito «Active Network»). Usa le ipotesi salvate, non le modifiche in pagina.
+  Bilancio di partenza (sezione in fondo alla pagina): le macrocategorie CEE dell'anno prima del prospetto (2026) si inseriscono a mano, costi positivi,
+  e stanno in `prospetto.BilancioManuale` (`database/51_bilancio_partenza.sql`); `prospetto.BilancioPartenza.fonte` dice se i PDF usano i valori manuali
+  o la contabilità (`GET/PUT /api/prospetto/bilancio`, logica in `src/Previsio.Core/Prospetto/BilancioPartenza.cs`, elenco `Macro` = le voci che legge `BusinessPlan.Calcola`).
+  Ordine: fonte «contabilita» con l'esercizio presente → contabilità; poi valori manuali; poi l'ultimo esercizio chiuso della contabilità.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

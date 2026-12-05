@@ -110,7 +110,7 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
       <button id="reset">Ripristina salvato</button>
       <button id="csv">Scarica CSV</button>
       <button id="bpf" class="primario" data-bp="finanziario" title="PDF: incassi, pagamenti, cassa, debiti e loro sostenibilità">Business plan finanziario</button>
-      <button id="bpe" class="primario" data-bp="economico" title="PDF: conto economico, stato patrimoniale e indicatori dal bilancio di Previsio">Business plan economico</button>
+      <button id="bpe" class="primario" data-bp="economico" title="PDF: conto economico, stato patrimoniale e indicatori dal bilancio di partenza">Business plan economico</button>
       <select id="scen" aria-label="Scenario salvato"></select>
       <button id="nuovo" hidden>Nuovo scenario</button>
       <button id="save" hidden>Salva</button>
@@ -121,6 +121,24 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
   <div class="scroll"><table id="tab"></table></div>
   <div class="note" id="notes"></div>
   <details><summary>Formule del foglio Excel di origine (2027)</summary><div class="scroll" style="border:0"><table id="src"></table></div></details>
+</div></div>
+<div class="band" style="padding-top:0" id="bil"><div class="wrap">
+  <h2 id="bilTit">Bilancio di partenza</h2>
+  <p class="mut small" id="bilIntro">I business plan partono dalle macrocategorie economiche e patrimoniali dell'anno prima del prospetto. Finché la contabilità di Previsio non ha quell'esercizio chiuso, inseriscile qui e salvale: i due PDF useranno questi valori. I costi si scrivono positivi.</p>
+  <div class="bar-tools">
+    <div class="g" role="radiogroup" aria-label="Fonte del bilancio di partenza">
+      <span class="small mut">I business plan usano</span>
+      <label><input type="radio" name="bilFonte" value="manuale" checked> i valori inseriti qui</label>
+      <label><input type="radio" name="bilFonte" value="contabilita"> la contabilità di Previsio <span id="bilContTxt" class="small mut"></span></label>
+    </div>
+    <div class="g">
+      <button id="bilCopia" hidden>Copia i valori della contabilità</button>
+      <button id="bilSalva" class="primario" hidden>Salva bilancio di partenza</button>
+    </div>
+  </div>
+  <div class="scroll"><table id="bilTab"></table></div>
+  <div class="note" id="bilQuad"></div>
+  <p style="margin-top:10px"><label for="bilNote" class="small mut">Note (es. fonte dei valori, data della stima)</label><br><input id="bilNote" maxlength="400" style="width:100%;font:15px Figtree,system-ui,sans-serif;min-height:36px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)"></p>
 </div></div>
 <div id="toast" role="status"></div>
 
@@ -335,6 +353,58 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
   try{await fromApi()}catch(e){if(e.message!=='401'){$('vuoto').hidden=false;$('vuotoTxt').textContent='Dati non disponibili: '+e.message}}
   renderSrc();render();
 })();
+}
+{
+// Bilancio di partenza: macrocategorie dell'anno prima del prospetto, inserite a mano finché la contabilità non ha l'esercizio chiuso.
+const API='/api/prospetto/bilancio', $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('it-IT',{maximumFractionDigits:2});
+const eur=v=>v==null?'':new Intl.NumberFormat('it-IT',{maximumFractionDigits:0}).format(Math.round(v))+' €';
+const parse=t=>{t=String(t).trim().replace(/\s|€/g,'');if(!t)return null;if(/,/.test(t))t=t.replace(/\./g,'').replace(',','.');else if(/^-?\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');const n=Number(t);return Number.isFinite(n)?n:NaN};
+const NOMI={CE:'Conto economico',SPA:'Stato patrimoniale · attivo',SPP:'Stato patrimoniale · passivo e netto'};
+let B=null,val={},sporco=false;
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2400)}
+function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=val[m.codice]||0;if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else pas+=v}pas+=ut;return{ut,att,pas,diff:att-pas}}
+function render(){
+  const rif=B.contabilita||B.precedente, ro=!B.scrittura;
+  $('bilTit').textContent='Bilancio di partenza '+B.anno;
+  $('bilContTxt').textContent=B.contabilita?'(esercizio '+B.anno+' presente)':'(esercizio '+B.anno+' non ancora presente: si usano i valori inseriti qui)';
+  $('bilCopia').hidden=ro||!rif;if(rif)$('bilCopia').textContent='Copia i valori '+rif.anno+' della contabilità';
+  $('bilSalva').hidden=ro;$('bilSalva').textContent='Salva bilancio di partenza'+(sporco?' *':'');
+  document.querySelectorAll('input[name=bilFonte]').forEach(r=>{r.checked=r.value===B.stato.fonte;r.disabled=ro});$('bilNote').disabled=ro;
+  let h=`<thead><tr><th style="text-align:left">Macrocategoria</th><th>${B.anno} (inserito)</th>${rif?`<th>${rif.anno} contabilità</th>`:''}</tr></thead><tbody>`,sez=null;
+  for(const m of B.macro){
+    if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="3"><b>${NOMI[sez]}</b></td></tr>`}
+    const v=val[m.codice];
+    h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td><td><input class="n amt${v!=null?' set':''}" data-bil="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="0" aria-label="${esc(m.nome)} ${B.anno}"${ro?' disabled':''}></td>${rif?`<td class="mut">${eur(rif.valori[m.codice])}</td>`:''}</tr>`;
+  }
+  $('bilTab').innerHTML=h+'</tbody>';
+  quadra();
+}
+function quadra(){
+  const q=quad();
+  $('bilQuad').innerHTML=`Utile dell'esercizio ${B.anno}: <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
+    (Math.abs(q.diff)>=1?` · <b class="dn">Differenza ${eur(q.diff)}</b>: attivo e passivo dovrebbero coincidere.`:' · <b class="up">Attivo e passivo quadrano.</b>');
+}
+async function carica(){
+  const r=await fetch(API,{credentials:'same-origin'});if(!r.ok){$('bil').hidden=true;return}
+  B=await r.json();val={};for(const m of B.macro)val[m.codice]=B.stato.valori[m.codice];$('bilNote').value=B.stato.note||'';sporco=false;render();
+}
+$('bilTab').addEventListener('change',e=>{const el=e.target.closest('[data-bil]');if(!el)return;const n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
+  val[el.dataset.bil]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);quadra();$('bilSalva').textContent='Salva bilancio di partenza *'});
+$('bilNote').addEventListener('input',()=>{sporco=true;$('bilSalva').textContent='Salva bilancio di partenza *'});
+document.querySelectorAll('input[name=bilFonte]').forEach(r=>r.addEventListener('change',()=>{B.stato.fonte=r.value;sporco=true;render()}));
+$('bilCopia').onclick=()=>{const rif=B.contabilita||B.precedente;if(!rif)return;
+  if(Object.values(val).some(v=>v!=null)&&!confirm('Sostituire i valori inseriti con quelli '+rif.anno+' della contabilità?'))return;
+  for(const m of B.macro)val[m.codice]=Math.round((rif.valori[m.codice]||0)*100)/100;sporco=true;render();toast('Valori '+rif.anno+' copiati: aggiornali con le stime '+B.anno+' e salva')};
+$('bilSalva').onclick=async()=>{
+  const q=quad();if(Math.abs(q.diff)>=1&&!confirm('Attivo e passivo non quadrano (differenza '+eur(q.diff)+'). Salvare lo stesso?'))return;
+  const body={fonte:B.stato.fonte,note:$('bilNote').value,valori:B.macro.map(m=>({codice:m.codice,importo:val[m.codice]??null}))};
+  try{const r=await fetch(API+'/'+B.anno,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    await carica();toast('Bilancio di partenza salvato')}catch(e){toast(e.message)}};
+window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
+carica().catch(()=>{$('bil').hidden=true});
 }
 </script>
 </body>

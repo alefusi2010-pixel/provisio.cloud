@@ -425,6 +425,19 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("business plan economico: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
     var pdfF = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario);
     Verifica("business plan finanziario: PDF generato", pdfF.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdfF, 0, 5) == "%PDF-" && pdfF.Length != pdf.Length, pdfF.Length.ToString());
+    // bilancio di partenza inserito a mano: dalle voci della contabilità alle macrocategorie e ritorno, il piano non cambia
+    var macro = Previsio.Core.Prospetto.BilancioPartenza.DaContabilita(bil.voci, bil.risultato);
+    Verifica("bilancio manuale: costi positivi", macro["CE.B.6"] == 600m && macro["CE.C.17"] == 80m && macro["SPP.A.I"] == 100m, string.Join(" ", macro.Where(x => x.Value != 0)));
+    var bilM = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macro.ToDictionary(x => x.Key, x => (decimal?)x.Value), "valori inseriti a mano");
+    Verifica("bilancio manuale: stesso utile", bilM.risultato == bil.risultato, bilM.risultato.ToString());
+    var bpM = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bilM, new(sc, voci, ip, sz));
+    Verifica("bilancio manuale: stesso piano", bpM.statoPatrimoniale.Zip(bp.statoPatrimoniale).All(z => z.First.valori.SequenceEqual(z.Second.valori))
+        && bpM.contoEconomico.Zip(bp.contoEconomico).All(z => z.First.valori.SequenceEqual(z.Second.valori)) && bpM.colonne[0] == "2026 base");
+    var q = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macro.ToDictionary(x => x.Key, x => (decimal?)x.Value));
+    Verifica("bilancio manuale: quadratura", q.utile == 50m && q.attivo == 1000m && q.differenza == 0m, q.ToString());
+    Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
+        && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
+    Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
     Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?tipo="));
 }
 

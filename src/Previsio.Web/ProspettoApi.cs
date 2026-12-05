@@ -89,7 +89,7 @@ public static class ProspettoApi
             if (t is null) return Errore("Tipo non valido: usa economico o finanziario.");
             if (await P.LeggiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
             var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
-            if (bil is null) return Errore("Nella contabilità di Previsio non c'è un esercizio con ricavi da usare come bilancio di partenza.", 404);
+            if (bil is null) return Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404);
             var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
             var piano = BusinessPlan.Calcola(azienda, bil, d);
             foreach (var s in await P.ScenariAsync(db))
@@ -104,6 +104,35 @@ public static class ProspettoApi
             var nome = $"Business_plan_{t.Value.ToString().ToLowerInvariant()}_{string.Concat(azienda.Where(char.IsLetterOrDigit))}_{d.scenario.annoBase}_{d.scenario.annoFine}_{string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit))}.pdf";
             return Results.File(pdf, "application/pdf", nome);
         });
+
+        // bilancio di partenza (anno prima del prospetto) inserito a mano, finché la contabilità non ha l'esercizio chiuso
+        api.MapGet("/bilancio", async (int? anno, Db db, HttpContext ctx) =>
+        {
+            var a = anno ?? ((await P.ScenariAsync(db)).OrderByDescending(s => s.predefinito).FirstOrDefault()?.annoBase ?? 2027) - 1;
+            var stato = await BilancioPartenza.LeggiAsync(db, a);
+            object? Cont(int y, (Dictionary<string, decimal> voci, decimal risultato)? c) =>
+                c is { } v ? new { anno = y, valori = BilancioPartenza.DaContabilita(v.voci, v.risultato) } : null;
+            object? precedente = null;
+            for (var y = a - 1; y >= a - 4 && precedente is null; y--) precedente = Cont(y, await ContabilitaAsync(db, y));
+            var (utile, attivo, passivo, differenza) = BilancioPartenza.Quadratura(stato.valori);
+            return Results.Json(new
+            {
+                anno = a, macro = BilancioPartenza.Macro, stato,
+                scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
+                quadratura = new { utile, attivo, passivo, differenza },
+                contabilita = Cont(a, await ContabilitaAsync(db, a)),
+                precedente
+            });
+        });
+
+        api.MapPut("/bilancio/{anno:int}", async (int anno, SalvaBilancio req, Db db, HttpContext ctx) =>
+        {
+            if (anno < 2000 || anno > 2100) return Errore("Anno non valido.");
+            if (BilancioPartenza.Valida(req) is { } err) return Errore(err);
+            await BilancioPartenza.SalvaAsync(db, anno, req, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-bilancio", $"{anno}: fonte {req.fonte ?? "-"}, {req.valori?.Count(v => v.importo is not null) ?? 0} valori");
+            return Results.Json(new { anno });
+        }).RequireAuthorization(Accesso.Scrittura);
 
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
@@ -122,15 +151,28 @@ public static class ProspettoApi
         }).RequireAuthorization(Accesso.Admin);
     }
 
-    /// <summary>Bilancio di partenza: l'anno chiesto, altrimenti l'ultimo esercizio prima del prospetto (e prima dell'anno in corso) con ricavi in contabilità.</summary>
+    public const string FonteManuale = "valori inseriti a mano nel cruscotto, in attesa del bilancio definitivo della contabilità";
+
+    static async Task<(Dictionary<string, decimal> voci, decimal risultato)?> ContabilitaAsync(Db db, int anno)
+    {
+        var (voci, risultato, _) = await Berp.BerpContabilita.VociCeeAsync(db, anno);
+        return voci.Where(v => v.Key == "CE.A.1" || v.Key.StartsWith("CE.A.1.")).Sum(v => v.Value) != 0 ? (voci, risultato) : null;
+    }
+
+    /// <summary>
+    /// Bilancio di partenza: l'anno chiesto dalla contabilità; altrimenti l'anno prima del prospetto, dalla contabilità se la fonte scelta è
+    /// "contabilita" e l'esercizio ha ricavi, oppure dai valori inseriti a mano; se mancano, l'ultimo esercizio precedente con ricavi in contabilità.
+    /// </summary>
     static async Task<BilancioBase?> BilancioAsync(Db db, int? anno, int annoInizio)
     {
-        var limite = Math.Min(annoInizio - 1, DateTime.Today.Year - 1);
-        foreach (var a in anno is { } x ? [x] : Enumerable.Range(limite - 5, 6).Reverse())
-        {
-            var (voci, risultato, _) = await Berp.BerpContabilita.VociCeeAsync(db, a);
-            if (voci.Where(v => v.Key == "CE.A.1" || v.Key.StartsWith("CE.A.1.")).Sum(v => v.Value) != 0) return new BilancioBase(a, voci, risultato);
-        }
+        if (anno is { } x) return await ContabilitaAsync(db, x) is { } c ? new BilancioBase(x, c.voci, c.risultato) : null;
+        var annoP = annoInizio - 1;
+        var stato = await BilancioPartenza.LeggiAsync(db, annoP);
+        if (stato.fonte == "contabilita" && await ContabilitaAsync(db, annoP) is { } cp) return new BilancioBase(annoP, cp.voci, cp.risultato);
+        if (stato.valori.Values.Any(v => v is not null)) return BilancioPartenza.Voci(annoP, stato.valori, FonteManuale);
+        var limite = Math.Min(annoP - 1, DateTime.Today.Year - 1);
+        foreach (var a in Enumerable.Range(limite - 5, 6).Reverse())
+            if (await ContabilitaAsync(db, a) is { } c) return new BilancioBase(a, c.voci, c.risultato);
         return null;
     }
 }

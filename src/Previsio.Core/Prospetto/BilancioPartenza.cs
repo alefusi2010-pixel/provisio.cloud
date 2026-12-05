@@ -1,0 +1,158 @@
+using Dapper;
+using Previsio.Core.Data;
+
+namespace Previsio.Core.Prospetto;
+
+/// <summary>Una macrocategoria del bilancio di partenza. segno: +1 ricavi, attivo e passivo; −1 costi (si inseriscono positivi).</summary>
+public sealed record MacroBilancio(string codice, string prospetto, string nome, int segno, string? nota = null);
+
+public sealed record ValoreManuale(string codice, decimal? importo);
+
+public sealed record SalvaBilancio(string? fonte, string? note, List<ValoreManuale>? valori);
+
+public sealed record StatoBilancio(int anno, string fonte, string? note, IReadOnlyDictionary<string, decimal?> valori, DateTime? aggiornatoIl, string? aggiornatoDa);
+
+/// <summary>
+/// Bilancio di partenza del business plan inserito a mano (macrocategorie CEE), finché la contabilità non ha l'esercizio chiuso.
+/// Le macrocategorie sono le stesse che legge <see cref="BusinessPlan.Calcola"/>: <see cref="Voci"/> le trasforma nel formato CEE.
+/// </summary>
+public static class BilancioPartenza
+{
+    public static readonly IReadOnlyList<MacroBilancio> Macro =
+    [
+        new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1),
+        new("CE.A.5", "CE", "Altri ricavi e proventi", 1, "comprese variazioni di lavori in corso e incrementi di immobilizzazioni"),
+        new("CE.B.6", "CE", "Materie prime, sussidiarie, di consumo e merci", -1, "al netto della variazione delle rimanenze"),
+        new("CE.B.7", "CE", "Servizi", -1),
+        new("CE.B.8", "CE", "Godimento di beni di terzi", -1, "leasing e noleggi"),
+        new("CE.B.9", "CE", "Personale", -1),
+        new("CE.B.10", "CE", "Ammortamenti e svalutazioni", -1),
+        new("CE.B.14", "CE", "Oneri diversi di gestione", -1, "e accantonamenti"),
+        new("CE.C.16", "CE", "Proventi finanziari", 1),
+        new("CE.C.17", "CE", "Interessi e altri oneri finanziari", -1),
+        new("CE.D", "CE", "Rettifiche di valore di attività finanziarie", 1, "negativo se svalutazione"),
+        new("CE.E.20", "CE", "Imposte sul reddito", -1),
+        new("SPA.B.I", "SPA", "Immobilizzazioni immateriali", 1),
+        new("SPA.B.II", "SPA", "Immobilizzazioni materiali", 1),
+        new("SPA.B.III", "SPA", "Immobilizzazioni finanziarie", 1),
+        new("SPA.C.I", "SPA", "Rimanenze", 1),
+        new("SPA.C.II", "SPA", "Crediti (clienti, tributari, altri)", 1, "compresi crediti verso soci"),
+        new("SPA.C.III", "SPA", "Attività finanziarie non immobilizzate", 1),
+        new("SPA.C.IV", "SPA", "Disponibilità liquide", 1),
+        new("SPA.D", "SPA", "Ratei e risconti attivi", 1),
+        new("SPP.A.I", "SPP", "Capitale e riserve (senza l'utile dell'esercizio)", 1, "l'utile dell'esercizio si ricava dal conto economico"),
+        new("SPP.B", "SPP", "Fondi per rischi e oneri", 1),
+        new("SPP.C", "SPP", "Trattamento di fine rapporto", 1),
+        new("SPP.D.4", "SPP", "Debiti finanziari (banche, soci, altri finanziatori)", 1),
+        new("SPP.D.7", "SPP", "Debiti verso fornitori", 1),
+        new("SPP.D.12", "SPP", "Altri debiti (tributari, previdenziali, altri)", 1),
+        new("SPP.E", "SPP", "Ratei e risconti passivi", 1),
+    ];
+
+    static decimal S(IReadOnlyDictionary<string, decimal> v, string p) => v.Where(x => x.Key == p || x.Key.StartsWith(p + ".")).Sum(x => x.Value);
+
+    /// <summary>Dalle voci CEE della contabilità (costi negativi) alle macrocategorie, con i costi positivi: serve a partire dal consuntivo.</summary>
+    public static Dictionary<string, decimal> DaContabilita(IReadOnlyDictionary<string, decimal> v, decimal risultato)
+    {
+        var debFin = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
+        var natura = new Dictionary<string, decimal>
+        {
+            ["CE.A.1"] = S(v, "CE.A.1"),
+            ["CE.A.5"] = S(v, "CE.A") - S(v, "CE.A.1"),
+            ["CE.B.6"] = S(v, "CE.B.6") + S(v, "CE.B.11"),
+            ["CE.B.7"] = S(v, "CE.B.7"),
+            ["CE.B.8"] = S(v, "CE.B.8"),
+            ["CE.B.9"] = S(v, "CE.B.9"),
+            ["CE.B.10"] = S(v, "CE.B.10"),
+            ["CE.B.14"] = S(v, "CE.B") - S(v, "CE.B.6") - S(v, "CE.B.11") - S(v, "CE.B.7") - S(v, "CE.B.8") - S(v, "CE.B.9") - S(v, "CE.B.10"),
+            ["CE.C.16"] = S(v, "CE.C") - S(v, "CE.C.17"),
+            ["CE.C.17"] = S(v, "CE.C.17"),
+            ["CE.D"] = S(v, "CE.D"),
+            ["CE.E.20"] = S(v, "CE.E"),
+            ["SPA.B.I"] = S(v, "SPA.B.I"),
+            ["SPA.B.II"] = S(v, "SPA.B.II"),
+            ["SPA.B.III"] = S(v, "SPA.B.III"),
+            ["SPA.C.I"] = S(v, "SPA.C.I"),
+            ["SPA.C.II"] = S(v, "SPA.C.II") + S(v, "SPA.A"),
+            ["SPA.C.III"] = S(v, "SPA.C.III"),
+            ["SPA.C.IV"] = S(v, "SPA.C.IV"),
+            ["SPA.D"] = S(v, "SPA.D"),
+            ["SPP.A.I"] = S(v, "SPP.A") - risultato,
+            ["SPP.B"] = S(v, "SPP.B"),
+            ["SPP.C"] = S(v, "SPP.C"),
+            ["SPP.D.4"] = debFin,
+            ["SPP.D.7"] = S(v, "SPP.D.7"),
+            ["SPP.D.12"] = S(v, "SPP.D") - debFin - S(v, "SPP.D.7"),
+            ["SPP.E"] = S(v, "SPP.E"),
+        };
+        return Macro.ToDictionary(m => m.codice, m => Math.Round(natura[m.codice] * m.segno, 2));
+    }
+
+    /// <summary>Dalle macrocategorie inserite (costi positivi) al bilancio di partenza nel formato CEE del business plan.</summary>
+    public static BilancioBase Voci(int anno, IReadOnlyDictionary<string, decimal?> valori, string fonte)
+    {
+        var voci = new Dictionary<string, decimal>();
+        foreach (var m in Macro) voci[m.codice] = (valori.GetValueOrDefault(m.codice) ?? 0m) * m.segno;
+        var risultato = Macro.Where(m => m.prospetto == "CE").Sum(m => voci[m.codice]);
+        voci["SPP.A.IX"] = risultato;
+        return new BilancioBase(anno, voci, risultato, fonte);
+    }
+
+    /// <summary>Utile, totale attivo, totale passivo e netto e differenza, per il controllo nella pagina e nelle verifiche.</summary>
+    public static (decimal utile, decimal attivo, decimal passivo, decimal differenza) Quadratura(IReadOnlyDictionary<string, decimal?> valori)
+    {
+        decimal V(MacroBilancio m) => valori.GetValueOrDefault(m.codice) ?? 0m;
+        var utile = Macro.Where(m => m.prospetto == "CE").Sum(m => V(m) * m.segno);
+        var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V);
+        var passivo = Macro.Where(m => m.prospetto == "SPP").Sum(V) + utile;
+        return (utile, attivo, passivo, attivo - passivo);
+    }
+
+    public static string? Valida(SalvaBilancio req)
+    {
+        if (req.fonte is not (null or "manuale" or "contabilita")) return "Fonte non valida: manuale o contabilita.";
+        if (req.note?.Length > 400) return "Note troppo lunghe (massimo 400 caratteri).";
+        var codici = Macro.Select(m => m.codice).ToHashSet();
+        foreach (var v in req.valori ?? [])
+        {
+            if (!codici.Contains(v.codice)) return $"Macrocategoria sconosciuta: {v.codice}.";
+            if (v.importo is { } i && Math.Abs(i) >= 1_000_000_000_000m) return $"Importo fuori scala per {v.codice}.";
+        }
+        return null;
+    }
+
+    public static async Task<StatoBilancio> LeggiAsync(Db db, int anno)
+    {
+        using var c = await db.ApriAsync();
+        var righe = (await c.QueryAsync<(string codice, decimal? importo, DateTime aggiornatoIl, string? aggiornatoDa)>(
+            "SELECT codice, importo, aggiornatoIl, aggiornatoDa FROM prospetto.BilancioManuale WHERE anno = @anno", new { anno })).ToList();
+        var p = await c.QueryFirstOrDefaultAsync<(string fonte, string? note, DateTime aggiornatoIl, string? aggiornatoDa)?>(
+            "SELECT fonte, note, aggiornatoIl, aggiornatoDa FROM prospetto.BilancioPartenza WHERE anno = @anno", new { anno });
+        var valori = Macro.ToDictionary(m => m.codice, m => righe.FirstOrDefault(r => r.codice == m.codice).importo);
+        var ultimo = righe.Count == 0 ? (DateTime?)null : righe.Max(r => r.aggiornatoIl);
+        return new StatoBilancio(anno, p?.fonte ?? "manuale", p?.note, valori,
+            p?.aggiornatoIl > ultimo || ultimo is null ? p?.aggiornatoIl : ultimo,
+            p?.aggiornatoIl > ultimo || ultimo is null ? p?.aggiornatoDa : righe.MaxBy(r => r.aggiornatoIl).aggiornatoDa);
+    }
+
+    /// <summary>Salva in una transazione. Niente si cancella: una macrocategoria lasciata vuota resta come riga con importo NULL.</summary>
+    public static async Task SalvaAsync(Db db, int anno, SalvaBilancio req, string utente)
+    {
+        using var c = await db.ApriAsync();
+        using var tx = c.BeginTransaction();
+        if (req.valori is not null)
+            await c.ExecuteAsync(@"
+                MERGE prospetto.BilancioManuale AS t
+                USING (SELECT @anno AS anno, @codice AS codice) AS s ON t.anno = s.anno AND t.codice = s.codice
+                WHEN MATCHED THEN UPDATE SET importo = @importo, aggiornatoIl = SYSUTCDATETIME(), aggiornatoDa = @utente
+                WHEN NOT MATCHED THEN INSERT (anno, codice, importo, aggiornatoDa) VALUES (@anno, @codice, @importo, @utente);",
+                Macro.Select(m => new { anno, m.codice, importo = req.valori.FirstOrDefault(v => v.codice == m.codice)?.importo, utente }), tx);
+        await c.ExecuteAsync(@"
+            MERGE prospetto.BilancioPartenza AS t
+            USING (SELECT @anno AS anno) AS s ON t.anno = s.anno
+            WHEN MATCHED THEN UPDATE SET fonte = COALESCE(@fonte, t.fonte), note = @note, aggiornatoIl = SYSUTCDATETIME(), aggiornatoDa = @utente
+            WHEN NOT MATCHED THEN INSERT (anno, fonte, note, aggiornatoDa) VALUES (@anno, COALESCE(@fonte, 'manuale'), @note, @utente);",
+            new { anno, req.fonte, note = string.IsNullOrWhiteSpace(req.note) ? null : req.note.Trim(), utente }, tx);
+        tx.Commit();
+    }
+}
