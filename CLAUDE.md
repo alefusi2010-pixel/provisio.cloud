@@ -29,7 +29,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Claude (SDK `Anthropic`, modello `claude-opus-5-5`, chiave `Ruffini:ChiaveApi` o `Assistente:ChiaveApi` nella configurazione del server) trascrive le scansioni,
   prepara 30 domande per materiale e corregge i test da 20 in background; con 60% o meno il test va ripetuto. "Elimina" imposta `eliminato = 1`.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
-- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`.
+- `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`, `prospetto-dati`.
   `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: il comando fa solo la simulazione.
   La stessa simulazione è nella pagina `/incassi` (ADMIN, CONTABILE; `src/Previsio.Web/IncassiApi.cs`): il browser manda il CSV compresso gzip, il report si scarica da `/api/incassi/report/{id}`.
   Dalla stessa pagina, dopo la simulazione, «Registra in prima nota» (con conferma) scrive gli incassi in background: una registrazione IN/INC per banca e giorno
@@ -45,6 +45,13 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   tabelle `berp.FattureFornitori` (+ `Righe`, `Riepiloghi`, `Pagamenti`). Chiave: fornitore + tipo + numero + data, una fattura già caricata si salta.
   L'abbinamento con `berp.FatturePassive` (numero, data, P.IVA con o senza paese) fa vedere le righe anche nella scheda di «Fatture passive SDI» (`dettaglio` in `GET /fatture-passive/{id}`, `pvFpDettaglio` nel bundle).
   Nel bundle: `pvDettFp`, `pvFf*`. Il frontend usa l'HashRouter: la pagina è `/berp/#/dettaglio-fatture-passive`.
+- Prospetto finanziario 2027–2030 su `/prospetto_finanziario` (link nella home): flussi di cassa per voce (incassi, uscite operative, gestione straordinaria)
+  proiettati anno per anno, solo dopo l'accesso (anche la pagina). Pagina statica in `prospetto_finanziario/index.html` (calcolo nel browser, funzione `calc()`), API `/api/prospetto/*` in
+  `src/Previsio.Web/ProspettoApi.cs` (lettura per tutti, salvataggio ADMIN/CONTABILE, `POST /api/prospetto/importa` solo ADMIN), logica e accesso ai dati in
+  `src/Previsio.Core/Prospetto/ProspettoFinanziario.cs` (`Calcola` deve restare uguale a `calc()`), tabelle nello schema `prospetto` (`database/50_prospetto.sql`:
+  `Voci`, `Scenari`, `Ipotesi`, `IpotesiSezioni`; scenari Base, Prudente, Espansione). Voce `ric` = anno prima × (1 + (% voce + % sezione)/100), `punt` = importo
+  dell'anno o 0, `agg` = somma delle figlie; un importo fisso sostituisce la %. I valori delle voci sono dati aziendali e non stanno nel repository:
+  si caricano con il file `prospetto-dati.json` dalla pagina (ADMIN) o con `Previsio.Importer prospetto-dati --file …`. Le ipotesi tolte restano come righe NULL.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

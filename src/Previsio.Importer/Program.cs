@@ -13,6 +13,7 @@ using Previsio.Importer;
 //   ifm-dati    dati di base del cruscotto IFM dai CSV         --cartella percorso [--tabelle fidi,voci] [--solo-vuote]
 //   incassi     incassi delle fatture attive da CSV: per ora solo simulazione  --file percorso --simulazione [--banca id|codice|IBAN per le righe senza banca] [--banca-carte … per le carte] [--conto-cassa codice per PayPal e contanti] [--report percorso]
 //   news        aggiorna le news fiscali dai feed (ogni notte)  [--origine notte]
+//   prospetto-dati  voci del prospetto finanziario da prospetto-dati.json  --file percorso [--simulazione]
 var baseDir = AppContext.BaseDirectory;
 var config = new ConfigurationBuilder()
     .SetBasePath(baseDir)
@@ -26,7 +27,7 @@ var opz = Opzioni.Parse(args);
 if (opz.Comando is null or "aiuto" or "help" or "--help")
 {
     Console.WriteLine("""
-        Comandi: backup | db-init | utente | berp-dati | ifm-copia | ifm-dati | incassi | news
+        Comandi: backup | db-init | utente | berp-dati | ifm-copia | ifm-dati | incassi | news | prospetto-dati
         Ordine consigliato per la prima installazione:
           Previsio.Importer backup --altri Tariffe
           Previsio.Importer db-init --utente-web "IIS APPPOOL\Previsio"
@@ -57,6 +58,7 @@ try
                 opz.Get("report") ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(opz.Get("file")!))!, $"incassi_simulazione_{DateTime.Now:yyyyMMdd_HHmm}.csv"), opz.Get("banca"), opz.Get("banca-carte"), opz.Get("conto-cassa"))
             : throw new ArgumentException("Per ora c'è solo la simulazione: aggiungi --simulazione. La registrazione in prima nota arriverà dopo l'OK sul report."),
         "news" => (await Previsio.Core.News.AggiornaNews.EseguiAsync(db, opz.Get("origine") ?? "notte", Console.WriteLine)).Nuove,
+        "prospetto-dati" => await ProspettoDati(opz.Get("file") ?? throw new ArgumentException("Indica --file"), opz.Has("simulazione")),
         _ => throw new ArgumentException($"Comando sconosciuto: {opz.Comando}")
     };
     Console.WriteLine($"Fatto ({opz.Comando}): {n}");
@@ -66,4 +68,15 @@ catch (Exception ex)
 {
     Console.Error.WriteLine($"ERRORE ({opz.Comando}): {ex.Message}");
     return 2;
+}
+
+// voci del prospetto finanziario: con --simulazione controlla solo il file
+async Task<int> ProspettoDati(string file, bool simulazione)
+{
+    var f = Previsio.Core.Prospetto.ProspettoFinanziario.LeggiFile(await File.ReadAllTextAsync(file));
+    var err = Previsio.Core.Prospetto.ProspettoFinanziario.ControllaFile(f);
+    foreach (var e in err) Console.WriteLine("  " + e);
+    if (err.Count > 0) throw new InvalidDataException($"{err.Count} errori nel file");
+    Console.WriteLine($"{f.voci!.Count} voci, {f.importiFissi?.Count ?? 0} importi fissi, cassa iniziale {f.cassaIniziale?.ToString() ?? "-"}");
+    return simulazione ? 0 : await Previsio.Core.Prospetto.ProspettoFinanziario.CaricaFileAsync(db, f, Environment.UserName);
 }

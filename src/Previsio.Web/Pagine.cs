@@ -57,6 +57,7 @@ public static class Pagine
             <div class="schede">
               <a class="scheda" href="/ifm/"><b>IFM</b><span>Cruscotto finanziario previsionale: tesoreria, finanziamenti, piano 2027–2030.</span></a>
               <a class="scheda" href="/berp/"><b>BERP</b><span>Contabilità: prima nota, fatture, IVA, scadenzario, banche, finanziamenti.</span></a>
+              <a class="scheda" href="/prospetto_finanziario/"><b>Prospetto finanziario</b><span>Flussi di cassa 2027–2030 per voce, con le ipotesi di variazione anno per anno.</span></a>
               {(u.IsInRole("ADMIN") || u.IsInRole("CONTABILE") ? """<a class="scheda" href="/incassi"><b>Incassi da CSV</b><span>Carica il file delle fatture pagate e guarda la simulazione dell'import.</span></a>""" : "")}
             </div>
             <p class="piede"><a href="/esci">Esci</a></p>

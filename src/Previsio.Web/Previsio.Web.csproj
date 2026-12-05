@@ -13,6 +13,7 @@
     <None Include="..\..\ifm\**\*" Exclude="..\..\ifm\data\**;..\..\ifm\*.md" Link="app\ifm\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\berp\**\*" Exclude="..\..\berp\*.md" Link="app\berp\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\ruffini\**\*" Exclude="..\..\ruffini\*.md" Link="app\ruffini\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\prospetto_finanziario\**\*" Exclude="..\..\prospetto_finanziario\*.md" Link="app\prospetto_finanziario\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Previsio.Core\Previsio.Core.csproj" />
