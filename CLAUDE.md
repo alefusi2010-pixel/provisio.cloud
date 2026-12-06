@@ -99,6 +99,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   attivazione e scenario in `prospetto.CollegamentoIfm`, `database/52_collegamento_ifm.sql`). Se attivo, `/admin/api/ifm/dati/entrate_mensili|costi_mensili`
   restituisce gli anni del prospetto riscalati sul totale annuo del prospetto con la stagionalità di IFM (`CollegamentoIfm.Applica`); le tabelle `ifm.*` non cambiano.
 - `strumenti/import-sysdat/`: script Python che leggono il giornale Sysdat (export `.xlsx` o stampa PDF, `giornale_pdf.py`) e preparano il file per «Importa esercizio» (`previsio_esercizio.py`) e gli script SQL dell'installazione BERP. Girano fuori dal sito; nessun dato nella cartella (`.gitignore`), istruzioni in `strumenti/import-sysdat/LEGGIMI.md`. La CI controlla la sintassi.
+- Accesso: le chiavi dei cookie stanno in `C:\Previsio\config\chiavi-accesso` (creata e autorizzata per il pool da `deploy/aggiorna.ps1`), così un aggiornamento non fa scadere le sessioni. Nel prospetto un 401 durante un salvataggio non ricarica la pagina: `pvScaduto()` mostra un avviso con il link per rifare l'accesso in un'altra scheda (`accesso-fatto.html`), poi si salva di nuovo.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

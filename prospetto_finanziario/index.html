@@ -392,9 +392,21 @@ $('csv').onclick=()=>{const R=calc();const rows=[['Voce',...YEARS]];
 $('presets').innerHTML=Object.entries(PRESETS).map(([id,p])=>`<button data-preset="${id}">${p.n}</button>`).join('');
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,2200)}
 
+// Sessione scaduta durante un salvataggio: la pagina non si ricarica (le modifiche restano), si rifà l'accesso in un'altra scheda e si salva di nuovo
+function pvScaduto(){
+  let b=document.getElementById('scaduto');
+  if(!b){b=document.createElement('div');b.id='scaduto';b.setAttribute('role','alert');
+    b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:50;background:#fff4e5;border-bottom:2px solid #e8a33d;padding:12px 16px;font-size:15px;text-align:center';
+    b.innerHTML='La sessione è scaduta e l\'operazione non è stata fatta. Le modifiche sono ancora in questa pagina: <b>non ricaricarla</b>. '
+      +'<a href="/accedi?ReturnUrl=%2Fprospetto_finanziario%2Faccesso-fatto.html" target="_blank" rel="noopener">Rifai l\'accesso in una nuova scheda</a>, poi torna qui e premi di nuovo Salva. '
+      +'<button type="button" style="margin-left:8px" onclick="this.parentNode.remove()">Chiudi</button>';
+    document.body.appendChild(b)}
+  return new Error('Sessione scaduta: rifai l\'accesso nella nuova scheda, poi premi di nuovo Salva')}
+window.pvScaduto=pvScaduto;
 // Dati dal server: voci, scenario e ipotesi salvate
 async function getJson(url,opt){const r=await fetch(url,Object.assign({credentials:'same-origin'},opt||{}));
-  if(r.status===401){location.href='/accedi?ReturnUrl='+encodeURIComponent(location.pathname+location.search);throw new Error('401')}
+  if(r.status===401){if(opt&&opt.method&&opt.method!=='GET')throw pvScaduto(); // salvataggio: la pagina resta com'è
+    location.href='/accedi?ReturnUrl='+encodeURIComponent(location.pathname+location.search);throw new Error('401')}
   let d=null;try{d=await r.json()}catch(e){}
   if(!r.ok)throw new Error((d&&d.errori&&d.errori.join('; '))||('Errore '+r.status));return d}
 async function fromApi(){
@@ -435,7 +447,7 @@ document.querySelectorAll('input[name=bpDest]').forEach(r=>r.onchange=bpAggiorna
 async function bpPdf(dest,banca){
   const q=new URLSearchParams({tipo:bpTipo,scenarioId:scenarioId,destinatario:dest});if(banca)q.set('banca',banca);
   const r=await fetch(API+'/business-plan?'+q,{credentials:'same-origin'});
-  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
   const nome=decodeURIComponent(((r.headers.get('Content-Disposition')||'').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||('Business_plan_'+bpTipo+'.pdf'));
   return {blob:await r.blob(),nome};
 }
@@ -645,7 +657,7 @@ $('bilSalva').onclick=async()=>{
   const q=quad();if(Math.abs(q.diff)>=1&&!confirm('Attivo e passivo non quadrano (differenza '+eur(q.diff)+'). Salvare lo stesso?'))return;
   const body={fonte:B.stato.fonte,note:$('bilNote').value,valori:B.macro.map(m=>({codice:m.codice,importo:val[m.codice]??null}))};
   try{const r=await fetch(API+'/'+B.anno,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
     await carica();toast('Bilancio di partenza salvato: ricarico il prospetto');setTimeout(()=>location.reload(),700)}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
 carica().catch(()=>{$('bil').hidden=true});
@@ -684,7 +696,7 @@ $('basTab').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.biva)col[cod].aliquotaIva=n;else col[cod].importo2026=n;segna()});
 async function salvaBasi(){
   const r=await fetch(API,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({collegamenti:Object.values(col)})});
-  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
   sporco=false;toast('Base 2026 salvata: ricarico il prospetto');setTimeout(()=>location.reload(),700)}
 $('basSalva').onclick=()=>salvaBasi().catch(e=>toast(e.message));
 window.pvBasi={sporco:()=>sporco,salva:salvaBasi};
@@ -738,7 +750,7 @@ $('ifmProponi').onclick=()=>{let n=0;
 $('ifmSalva').onclick=async()=>{
   const body={attivo:D.impostazioni.attivo,scenarioId:D.impostazioni.scenarioId,abbinamenti:Object.entries(ab).map(([voceIfm,codiceProspetto])=>({voceIfm,codiceProspetto}))};
   try{const r=await fetch(API,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
     await carica();toast('Collegamento salvato'+(D.impostazioni.attivo?': IFM usa gli importi del prospetto':''))}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
 carica().catch(()=>{});

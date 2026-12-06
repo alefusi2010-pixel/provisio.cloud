@@ -24,6 +24,11 @@ Get-ChildItem "$Cartella\backup\automatici" -Filter 'Previsio-*.bak' | Sort-Obje
 & $imp db-init
 if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento delle tabelle non riuscito' }
 
+# Chiavi dei cookie di accesso: il sito le scrive qui, così un aggiornamento non fa scadere l'accesso di chi è collegato.
+$chiavi = "$Cartella\config\chiavi-accesso"
+if (-not (Test-Path $chiavi)) { New-Item -ItemType Directory -Path $chiavi | Out-Null }
+icacls $chiavi /grant "IIS AppPool\$($Pool):(OI)(CI)M" /Q | Out-Null
+
 # News fiscali: operazione pianificata ogni notte alle 2:30 (la ricrea a ogni pubblicazione, così punta sempre all'importatore attuale).
 # Gira come SYSTEM, lo stesso account del runner che già usa il database per backup e db-init.
 try {
