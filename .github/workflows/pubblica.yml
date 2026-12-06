@@ -32,4 +32,9 @@ jobs:
         # chiave di Claude per il diario Ruffini (segreto del repository, facoltativo): aggiorna.ps1 la scrive nella configurazione del server
         env:
           RUFFINI_CHIAVE_API: ${{ secrets.ANTHROPIC_API_KEY }}
+          POSTA_HOST: ${{ secrets.POSTA_HOST }}
+          POSTA_PORTA: ${{ secrets.POSTA_PORTA }}
+          POSTA_UTENTE: ${{ secrets.POSTA_UTENTE }}
+          POSTA_PASSWORD: ${{ secrets.POSTA_PASSWORD }}
+          POSTA_MITTENTE: ${{ secrets.POSTA_MITTENTE }}
         run: .\deploy\aggiorna.ps1

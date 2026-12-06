@@ -10,6 +10,13 @@ public sealed record RigaPiano(string voce, decimal[] valori, bool totale = fals
 /// <summary>Un indicatore per anno; null dove non ha senso (es. divisione per zero).</summary>
 public sealed record Indicatore(string nome, decimal?[] valori, string formato, string spiegazione);
 
+/// <summary>
+/// Stime del merito creditizio per una colonna (consuntivo o anno di piano), calcolate sui dati del piano: non sono rating ufficiali.
+/// altmanZ: Z''-score di Altman (imprese non manifatturiere); griglia: media dei punteggi 1–5 di PFN/EBITDA, PFN/PN, EBITDA/oneri finanziari e DSCR.
+/// </summary>
+public sealed record RatingAnno(string colonna, decimal? altmanZ, string zonaAltman, string classeAltman, decimal? icr, decimal? griglia, string classeGriglia,
+    string pd, bool allertaCrisi);
+
 public sealed record ConfrontoScenario(string nome, decimal ricaviUltimo, decimal ebitdaUltimo, decimal utileUltimo, decimal cassaUltimo, decimal pfnUltimo,
     decimal incassiUltimo, decimal usciteUltimo, decimal cassaNettaUltimo, decimal cassaMinima);
 
@@ -23,6 +30,14 @@ public sealed record Piano(
     public List<ConfrontoScenario> scenari { get; } = [];
     /// <summary>Da dove viene il bilancio di partenza, per i testi del PDF.</summary>
     public string fonteBilancio { get; init; } = "contabilità di Previsio";
+    /// <summary>Stime del merito creditizio per colonna (stessa lunghezza di colonne).</summary>
+    public IReadOnlyList<RatingAnno> rating { get; init; } = [];
+    /// <summary>Bilancio di partenza usato (voci CEE), per il dettaglio dei documenti interni.</summary>
+    public BilancioBase? bilancio { get; init; }
+    /// <summary>Da dove viene la base di ogni voce (bilancio + IVA, inserita, origine), per l'appendice dei documenti interni.</summary>
+    public IReadOnlyList<BaseVoce> basiDettaglio { get; init; } = [];
+    /// <summary>Colonne di consuntivo prima degli anni di piano (1 = solo il bilancio di partenza; 2 = anche l'esercizio prima, es. 2025 e 2026).</summary>
+    public int storici { get; init; } = 1;
     public decimal Valore(IReadOnlyList<RigaPiano> righe, string voce, int col) => righe.First(r => r.voce == voce).valori[col];
 }
 
@@ -304,6 +319,19 @@ public static class BusinessPlan
                 "Cassa generata prima delle rate diviso le rate dell'anno: sopra 1,2 il debito è sostenibile con margine."),
         };
 
+        // ---------------- Merito creditizio (stime) ----------------
+        var rating = new List<RatingAnno>();
+        for (var i = 0; i < n; i++)
+        {
+            var quotaBreve = i + 1 < n ? rimborsi[i + 1] : rimborsi[i];
+            var passBreve = debFornitori[i] + debAltri[i] + rateiP[i] + quotaBreve;
+            var attBreve = rimanenze[i] + crediti[i] + attFin[i] + liquidita[i] + ratei[i];
+            var debitiTot = fondi[i] + tfr[i] + debitiFin[i] + debFornitori[i] + debAltri[i] + rateiP[i];
+            var oneri = i == 0 ? -interessiBase : -oneriFin[i];
+            var dscr = indicatori[10].valori[i];
+            rating.Add(Merito(col[i], totAttivo[i], attBreve - passBreve, capitaleRiserve[i], ebit[i], pn[i], debitiTot, ebitda[i], pfn[i], oneri, dscr));
+        }
+
         // ---------------- Testi ----------------
         var it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
         string E(decimal x) => (x / 1_000_000m).ToString("N2", it) + " mln €";
@@ -364,6 +392,93 @@ public static class BusinessPlan
             (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };
 
-        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin) { fonteBilancio = bil.fonte };
+        return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin)
+            { fonteBilancio = bil.fonte, rating = rating, bilancio = bil };
+    }
+
+    // classe equivalente dello score EM di Altman (Z'' + 3,25), per fasce senza +/-
+    static readonly (decimal da, string classe)[] FasceAltman = [(8.15m, "AAA"), (7.0m, "AA"), (6.4m, "A"), (5.65m, "BBB"), (4.75m, "BB"), (3.75m, "B"), (decimal.MinValue, "CCC o inferiore")];
+    // ordine di grandezza della probabilità di default a un anno per classe (medie storiche delle agenzie, arrotondate)
+    static readonly Dictionary<string, string> PdClasse = new()
+    {
+        ["AAA"] = "< 0,01%", ["AA"] = "≈ 0,02%", ["A"] = "≈ 0,05%", ["A o superiore"] = "≤ 0,05%", ["BBB"] = "≈ 0,15%", ["BB"] = "≈ 0,6%", ["B"] = "≈ 3%", ["CCC o inferiore"] = "> 20%", ["n.d."] = "n.d."
+    };
+
+    /// <summary>Punteggio 1 (migliore) – 5 per soglia: soglie crescenti (valore sotto la soglia i → punteggio i+1).</summary>
+    static int Punti(decimal x, params decimal[] soglie) { for (var i = 0; i < soglie.Length; i++) if (x < soglie[i]) return i + 1; return soglie.Length + 1; }
+
+    /// <summary>Stime del merito creditizio di una colonna. ccn = attivo a breve − passivo a breve; riserve = capitale e riserve senza l'utile dell'anno.</summary>
+    public static RatingAnno Merito(string colonna, decimal totAttivo, decimal ccn, decimal riserve, decimal ebit, decimal pn, decimal debitiTot,
+        decimal ebitda, decimal pfn, decimal oneriFinanziari, decimal? dscr)
+    {
+        decimal? z = totAttivo <= 0 || debitiTot <= 0 ? null
+            : 6.56m * ccn / totAttivo + 3.26m * riserve / totAttivo + 6.72m * ebit / totAttivo + 1.05m * pn / debitiTot;
+        var zona = z is null ? "n.d." : z > 2.6m ? "sicurezza" : z >= 1.1m ? "zona grigia" : "rischio";
+        var classeA = z is null ? "n.d." : FasceAltman.First(f => z.Value + 3.25m >= f.da).classe;
+        decimal? icr = oneriFinanziari <= 0 ? null : ebitda / oneriFinanziari;
+        var punti = new List<int>
+        {
+            ebitda <= 0 ? (pfn <= 0 ? 3 : 5) : pfn <= 0 ? 1 : Punti(pfn / ebitda, 1m, 2m, 3m, 4m),
+            pn <= 0 ? 5 : pfn <= 0 ? 1 : Punti(pfn / pn, 0.5m, 1m, 1.5m, 2.5m),
+            icr is null ? (ebitda > 0 ? 1 : 5) : 6 - Punti(icr.Value, 2m, 4m, 8m, 12m),
+        };
+        if (dscr is { } d) punti.Add(6 - Punti(d, 1m, 1.2m, 1.5m, 2m));
+        var g = (decimal)punti.Average();
+        var classeG = g <= 1.5m ? "A o superiore" : g <= 2.5m ? "BBB" : g <= 3.5m ? "BB" : g <= 4.5m ? "B" : "CCC o inferiore";
+        return new RatingAnno(colonna, z, zona, classeA, icr, g, classeG, PdClasse[classeG], pn <= 0 || dscr is < 1m);
+    }
+
+    /// <summary>
+    /// Aggiunge davanti al piano la colonna di consuntivo di un esercizio precedente (es. 2025 dalla contabilità prima del 2026 inserito a mano):
+    /// conto economico, stato patrimoniale, indicatori e rating; rendiconto e flussi restano vuoti in quella colonna.
+    /// </summary>
+    public static Piano ConPrecedente(Piano piano, Piano precedente)
+    {
+        List<RigaPiano> U(IReadOnlyList<RigaPiano> a, IReadOnlyList<RigaPiano> b) =>
+            a.Select((r, i) => r with { valori = [b[i].valori[0], .. r.valori] }).ToList();
+        var ind = piano.indicatori.Select((x, i) => x with { valori = [precedente.indicatori[i].valori[0], .. x.valori] }).ToList();
+        // crescita dei ricavi del primo consuntivo di piano sull'esercizio aggiunto
+        var ric = piano.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0];
+        var ricP = precedente.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0];
+        var ic = ind.FindIndex(x => x.nome == "Crescita dei ricavi");
+        if (ic >= 0) { var v = ind[ic].valori.ToArray(); v[1] = ricP == 0 ? null : (ric - ricP) / ricP; ind[ic] = ind[ic] with { valori = v }; }
+        var p = piano with
+        {
+            colonne = [precedente.colonne[0], .. piano.colonne],
+            contoEconomico = U(piano.contoEconomico, precedente.contoEconomico),
+            statoPatrimoniale = U(piano.statoPatrimoniale, precedente.statoPatrimoniale),
+            rendiconto = piano.rendiconto.Select(r => r with { valori = [0m, .. r.valori] }).ToList(),
+            flussi = piano.flussi.Select(r => r with { valori = [0m, .. r.valori] }).ToList(),
+            indicatori = ind,
+            rating = [precedente.rating[0], .. piano.rating],
+            storici = piano.storici + 1,
+        };
+        p.scenari.AddRange(piano.scenari);
+        return p;
+    }
+
+    /// <summary>Punti di forza del piano, solo quelli veri sui numeri (per il documento destinato alla banca).</summary>
+    public static List<string> PuntiDiForza(Piano p)
+    {
+        var it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
+        string E(decimal x) => (x / 1_000_000m).ToString("N2", it) + " mln €";
+        decimal[] R(IReadOnlyList<RigaPiano> r, Func<string, bool> f) => r.First(x => f(x.voce)).valori;
+        var u = p.colonne.Count - 1; var b0 = p.storici - 1;   // b0 = bilancio di partenza (es. 2026)
+        var ric = R(p.contoEconomico, x => x.StartsWith("Ricavi delle")); var ebitda = R(p.contoEconomico, x => x.StartsWith("EBITDA"));
+        var vp = R(p.contoEconomico, x => x == "Valore della produzione"); var utile = R(p.contoEconomico, x => x.StartsWith("Utile"));
+        var pn = R(p.statoPatrimoniale, x => x == "Patrimonio netto"); var deb = R(p.statoPatrimoniale, x => x.StartsWith("Debiti finanziari"));
+        var pfn = p.indicatori.First(i => i.nome == "Posizione finanziaria netta").valori;
+        var dscr = p.indicatori.First(i => i.nome.StartsWith("DSCR")).valori.Skip(1).Where(x => x is not null).Select(x => x!.Value).ToList();
+        var f = new List<string>();
+        if (ric[u] > ric[b0]) f.Add($"Crescita dei ricavi: da {E(ric[b0])} nel {p.annoBilancio} a {E(ric[u])} nel {p.anni[^1]} (+{((ric[u] - ric[b0]) / Math.Max(Math.Abs(ric[b0]), 1m) * 100).ToString("N1", it)}%).");
+        if (ebitda[u] > 0 && ebitda.Skip(1).All(x => x > 0)) f.Add($"Margine operativo lordo positivo in tutti gli anni di piano: EBITDA di {E(ebitda[u])} nel {p.anni[^1]}, pari al {(vp[u] == 0 ? 0 : ebitda[u] / vp[u] * 100).ToString("N1", it)}% del valore della produzione.");
+        if (utile.Skip(1).All(x => x > 0)) f.Add($"Utile in ogni anno di piano, fino a {E(utile[u])} nel {p.anni[^1]}.");
+        if (pn[u] > pn[b0]) f.Add($"Rafforzamento patrimoniale: il patrimonio netto passa da {E(pn[b0])} a {E(pn[u])}.");
+        if (deb[u] < deb[b0]) f.Add($"Riduzione dell'indebitamento: i debiti finanziari scendono da {E(deb[b0])} a {E(deb[u])}.");
+        if (pfn[u] is { } pu && pu < (pfn[b0] ?? 0)) f.Add(pu < 0 ? $"Posizione finanziaria netta positiva (cassa superiore ai debiti) a fine {p.anni[^1]}: {E(-pu)}." : $"Posizione finanziaria netta in miglioramento, da {E(pfn[b0] ?? 0)} a {E(pu)}.");
+        if (dscr.Count > 0 && dscr.Min() >= 1.2m) f.Add($"Servizio del debito sostenibile: DSCR minimo del piano {dscr.Min().ToString("N2", it)}, sopra la soglia di 1,2.");
+        if (p.prospetto.totali.All(t => t.cassaFine > 0)) f.Add($"Cassa positiva a fine di ogni anno, con un minimo di {E(p.prospetto.totali.Min(t => t.cassaFine))}.");
+        if (p.rating.Count > 1 && p.rating[^1].griglia < p.rating[b0].griglia) f.Add($"Merito creditizio stimato in miglioramento: dalla classe {p.rating[b0].classeGriglia} del {p.annoBilancio} alla classe {p.rating[^1].classeGriglia} del {p.anni[^1]} (stima, vedi la sezione sul rating).");
+        return f;
     }
 }

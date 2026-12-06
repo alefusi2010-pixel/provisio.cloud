@@ -57,6 +57,24 @@ if ($env:RUFFINI_CHIAVE_API) {
     }
 }
 
+# Account di posta per l'invio dei business plan: se i segreti GitHub POSTA_HOST, POSTA_UTENTE, POSTA_PASSWORD e POSTA_MITTENTE
+# (facoltativo POSTA_PORTA, predefinita 587) sono impostati, li scrivo in appsettings.Production.json (sezione Posta), dopo una copia di sicurezza.
+# Le credenziali non passano mai dal repository né dai log.
+if ($env:POSTA_HOST -and $env:POSTA_MITTENTE -and $env:POSTA_PASSWORD) {
+    $fileConfig = "$Cartella\config\appsettings.Production.json"
+    $conf = Get-Content $fileConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $porta = if ($env:POSTA_PORTA) { [int]$env:POSTA_PORTA } else { 587 }
+    $utente = if ($env:POSTA_UTENTE) { $env:POSTA_UTENTE } else { $env:POSTA_MITTENTE }
+    $nuova = [pscustomobject]@{ Host = $env:POSTA_HOST; Porta = $porta; Ssl = $true; Utente = $utente; Password = $env:POSTA_PASSWORD; Mittente = $env:POSTA_MITTENTE }
+    $attuale = if ($conf.PSObject.Properties['Posta']) { $conf.Posta | ConvertTo-Json -Compress } else { '' }
+    if ($attuale -ne ($nuova | ConvertTo-Json -Compress)) {
+        Copy-Item $fileConfig "$fileConfig.$(Get-Date -Format 'yyyyMMdd-HHmmss').copia" -Force
+        if ($conf.PSObject.Properties['Posta']) { $conf.Posta = $nuova } else { $conf | Add-Member -NotePropertyName Posta -NotePropertyValue $nuova }
+        [System.IO.File]::WriteAllText($fileConfig, ($conf | ConvertTo-Json -Depth 32), (New-Object System.Text.UTF8Encoding $false))
+        Write-Host 'Account di posta aggiornato nella configurazione.'
+    }
+}
+
 Import-Module WebAdministration
 # Stop e Start del pool non sono istantanei: aspetta che il pool sia davvero fermo prima di copiare e riprova l'avvio
 # finché IIS non lo accetta ("The service cannot accept control messages at this time" = pool ancora in arresto).

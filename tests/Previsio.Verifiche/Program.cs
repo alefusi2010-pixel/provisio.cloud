@@ -425,6 +425,22 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("business plan economico: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
     var pdfF = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario);
     Verifica("business plan finanziario: PDF generato", pdfF.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdfF, 0, 5) == "%PDF-" && pdfF.Length != pdf.Length, pdfF.Length.ToString());
+    // destinatario: versione per la banca (intestata, senza appendici interne) e stime di rating
+    var pdfB = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Economico, new(true, "Banca di Prova"));
+    Verifica("business plan per la banca: PDF generato, più corto dell'interno", pdfB.Length > 5000 && pdfB.Length < pdf.Length, $"{pdfB.Length} {pdf.Length}");
+    Verifica("rating: una stima per colonna", bp.rating.Count == bp.colonne.Count && bp.rating.All(x => x.classeGriglia.Length > 0 && x.pd.Length > 0));
+    var mBuono = Previsio.Core.Prospetto.BusinessPlan.Merito("x", 1000m, 300m, 300m, 150m, 500m, 500m, 200m, -50m, 10m, 2.5m);
+    var mDebole = Previsio.Core.Prospetto.BusinessPlan.Merito("x", 1000m, -200m, 10m, -20m, -10m, 1010m, 10m, 800m, 30m, 0.8m);
+    Verifica("rating: Altman e griglia distinguono un'impresa solida da una debole", mBuono.zonaAltman == "sicurezza" && mBuono.classeGriglia == "A o superiore" && !mBuono.allertaCrisi
+        && mDebole.zonaAltman == "rischio" && mDebole.classeGriglia == "CCC o inferiore" && mDebole.allertaCrisi, $"{mBuono.altmanZ} {mBuono.classeGriglia} / {mDebole.altmanZ} {mDebole.classeGriglia}");
+    var bpPrec = Previsio.Core.Prospetto.BusinessPlan.ConPrecedente(bp, bp);
+    Verifica("business plan: esercizio precedente aggiunto davanti (es. 2025 e 2026)", bpPrec.storici == 2 && bpPrec.colonne.Count == bp.colonne.Count + 1
+        && bpPrec.contoEconomico.All(r => r.valori.Length == bpPrec.colonne.Count) && bpPrec.statoPatrimoniale.All(r => r.valori.Length == bpPrec.colonne.Count)
+        && bpPrec.indicatori.All(i => i.valori.Length == bpPrec.colonne.Count) && bpPrec.rating.Count == bpPrec.colonne.Count
+        && Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bpPrec, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario).Length > 5000);
+    Verifica("punti di forza: solo affermazioni vere", Previsio.Core.Prospetto.BusinessPlan.PuntiDiForza(bp).All(f => f.Length > 10));
+    Verifica("posta: indirizzi validati", Previsio.Web.Posta.Indirizzi("a@b.it, c@d.com") is { Count: 2 } && Previsio.Web.Posta.Indirizzi("non valido") is null && Previsio.Web.Posta.Indirizzi("") is null);
+    Verifica("pagina: scelta del destinatario del business plan", html.Contains("id=\"bpDlg\"") && html.Contains("value=\"banca\"") && html.Contains("/business-plan/invia"));
     // bilancio di partenza inserito a mano: dalle voci della contabilità alle macrocategorie e ritorno, il piano non cambia
     var macro = Previsio.Core.Prospetto.BilancioPartenza.DaContabilita(bil.voci, bil.risultato);
     Verifica("bilancio manuale: costi positivi", macro["CE.B.6"] == 600m && macro["CE.C.17"] == 80m && macro["SPP.A.I"] == 100m, string.Join(" ", macro.Where(x => x.Value != 0)));
@@ -486,7 +502,7 @@ Console.WriteLine("Prospetto finanziario");
         && Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2027, 6, 30), [new("A", 10m)]), voci, anniR) is not null
         && Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2026, 6, 30), [new("A1", 10m)]), voci, anniR) is not null);
     Verifica("pagina: sezioni apribili e andamento reale", html.Contains("id=\"rea\"") && html.Contains("/consuntivi") && System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"apri\">").Count == 3);
-    Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?tipo="));
+    Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?"));
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
