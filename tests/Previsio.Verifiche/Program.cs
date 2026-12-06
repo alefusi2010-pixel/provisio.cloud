@@ -473,6 +473,9 @@ Console.WriteLine("Prospetto finanziario");
     var bp26 = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil26, new(sc, voci, ip27, [], basiC.ToDictionary(b => b.codice, b => b.importo)));
     var ric26 = bp26.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori;
     Verifica("business plan: il 2027 cresce dal bilancio 2026", Math.Abs(ric26[1] - 1000m * (732m * 1.1m + 488m) / 1220m) < 0.01m, $"{ric26[0]} {ric26[1]}");
+    Verifica("salvataggio: % di sezione e di voce del primo anno (2027) accettate", Previsio.Core.Prospetto.ProspettoFinanziario.Valida(sc, voci.Select(v => v.codice).ToList(),
+            new(null, [new("A1", 2027, 5m, null)], [new("INC", 2027, 3m), new("USC", 2027, 2m)])) is null
+        && Previsio.Core.Prospetto.ProspettoFinanziario.Valida(sc, voci.Select(v => v.codice).ToList(), new(null, [], [new("INC", 2026, 3m)])) is not null);
     // andamento reale: atteso lineare alla data, % del target, validazione degli importi
     Verifica("reale: quota dell'anno e atteso alla data", Previsio.Core.Prospetto.Consuntivi.QuotaAnno(new DateTime(2027, 12, 31)) == 1m
         && Math.Abs(Previsio.Core.Prospetto.Consuntivi.Atteso(-730m, new DateTime(2027, 7, 2)) - 366m) < 0.01m
