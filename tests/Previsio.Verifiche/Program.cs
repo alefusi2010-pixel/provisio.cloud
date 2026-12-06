@@ -178,14 +178,14 @@ Console.WriteLine("Diario Ruffini");
 Console.WriteLine("Esercizio storico da file");
 {
     var anno = DateTime.Today.Year - 2;
-    var json = $$"""
-        {"formato":"previsio-esercizio-1","anno":{{anno}},"origine":"SYSDAT","statoEsercizio":"C","fonte":"prova",
+    var json = """
+        {"formato":"previsio-esercizio-1","anno":ANNO,"origine":"SYSDAT","statoEsercizio":"C","fonte":"prova",
          "controlli":{"movimenti":1,"righe":2,"dare":100.5,"avere":100.5},
-         "movimenti":[{"id":9000001,"numeroRegistrazione":1,"dataRegistrazione":"{{anno}}-03-31","causaleCodice":"39","descrizione":"prova","totale":100.5,"origine":"SYSDAT",
+         "movimenti":[{"id":9000001,"numeroRegistrazione":1,"dataRegistrazione":"ANNO-03-31","causaleCodice":"39","descrizione":"prova","totale":100.5,"origine":"SYSDAT",
            "righe":[{"conto":"S24.05.501","dare":100.5,"avere":0},{"conto":"S58.05.501","dare":0,"avere":100.5}]}],
-         "registroIva":[{"registro":"SYV00","tipoRegistro":"V","protocollo":1,"dataRegistrazione":"{{anno}}-03-31","imponibile":10,"imposta":2.2,"impostaIndetraibile":0}],
-         "finanziamenti":{"stock":[{"codice":"S34.05.001","stock":1000}],"variazioni":[{"codice":"S34.05.001","data":"{{anno}}-05-02","tipo":"RATA","quotaCapitale":10,"quotaInteressi":1,"spese":0}]}}
-        """;
+         "registroIva":[{"registro":"SYV00","tipoRegistro":"V","protocollo":1,"dataRegistrazione":"ANNO-03-31","imponibile":10,"imposta":2.2,"impostaIndetraibile":0}],
+         "finanziamenti":{"stock":[{"codice":"S34.05.001","stock":1000}],"variazioni":[{"codice":"S34.05.001","data":"ANNO-05-02","tipo":"RATA","quotaCapitale":10,"quotaInteressi":1,"spese":0}]}}
+        """.Replace("ANNO", anno.ToString());
     var c = await EsercizioStorico.LeggiAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
     var err = EsercizioStorico.Controlla(c);
     Verifica("file valido accettato", err.Count == 0, string.Join(" ", err));
