@@ -71,8 +71,9 @@ public static class BusinessPlanPdf
         void Sez(string titolo, bool nuovaPagina = true) => Titolo(sec, $"{++n}. {titolo}", nuovaPagina);
         var u = p.colonne.Count - 1;
         decimal V(IReadOnlyList<RigaPiano> righe, string voce, int c) => righe.First(x => x.voce == voce).valori[c];
-        List<RigaPiano> Anni(IEnumerable<RigaPiano> r) => r.Select(x => x with { valori = x.valori.Skip(1).ToArray() }).ToList();
-        var anniCol = p.colonne.Skip(1).ToList();
+        var k1 = p.storici;   // indice della prima colonna di piano
+        List<RigaPiano> Anni(IEnumerable<RigaPiano> r) => r.Select(x => x with { valori = x.valori.Skip(k1).ToArray() }).ToList();
+        var anniCol = p.colonne.Skip(k1).ToList();
         var cf = p.flussi;
         var rf = p.rendiconto;
 
@@ -93,11 +94,12 @@ public static class BusinessPlanPdf
         Sottotitolo(sec, "Numeri chiave");
         if (economico)
         {
-            var kpi = Tabella(sec, ["", p.colonne[0], p.colonne[1], p.colonne[u]], [6.5, 3.5, 3.5, 3.5]);
+            int[] kc = [.. Enumerable.Range(0, k1), k1, u];
+            var kpi = Tabella(sec, ["", .. kc.Select(c => p.colonne[c])], [6.5, .. kc.Select(_ => 10.5 / kc.Length)]);
             void K(string nome, IReadOnlyList<RigaPiano> righe, string voce)
             {
                 var r = righe.First(x => x.voce == voce);
-                Riga(kpi, [nome, Mln(r.valori[0]), Mln(r.valori[1]), Mln(r.valori[u])], false, false);
+                Riga(kpi, [nome, .. kc.Select(c => Mln(r.valori[c]))], false, false);
             }
             K("Ricavi", p.contoEconomico, "Ricavi delle vendite e delle prestazioni");
             K("EBITDA", p.contoEconomico, "EBITDA (margine operativo lordo)");
@@ -110,7 +112,7 @@ public static class BusinessPlanPdf
         {
             var kpi = Tabella(sec, ["", .. anniCol], [5.4, .. anniCol.Select(_ => 11.6 / anniCol.Count)]);
             void K(string nome, IReadOnlyList<RigaPiano> righe, string voce, bool tot = false) =>
-                Riga(kpi, [nome, .. Enumerable.Range(1, u).Select(c => Mln(V(righe, voce, c)))], tot, false);
+                Riga(kpi, [nome, .. Enumerable.Range(k1, u - k1 + 1).Select(c => Mln(V(righe, voce, c)))], tot, false);
             K("Incassi", cf, "Incassi");
             K("Uscite operative", cf, "Uscite operative");
             K("Cassa netta della gestione", cf, "Cassa netta generata dalla gestione", true);
@@ -140,10 +142,10 @@ public static class BusinessPlanPdf
         {
         Sez("Evoluzione economica");
         var ce = p.contoEconomico;
-        var ricU = V(ce, "Ricavi delle vendite e delle prestazioni", u); var ric1 = V(ce, "Ricavi delle vendite e delle prestazioni", 1);
-        sec.AddParagraph($"Il valore della produzione passa da {Mln(V(ce, "Valore della produzione", 0))} nel {p.annoBilancio} a {Mln(V(ce, "Valore della produzione", u))} nel {p.anni[^1]}. " +
+        var ricU = V(ce, "Ricavi delle vendite e delle prestazioni", u); var ric1 = V(ce, "Ricavi delle vendite e delle prestazioni", k1);
+        sec.AddParagraph($"Il valore della produzione passa da {Mln(V(ce, "Valore della produzione", k1 - 1))} nel {p.annoBilancio} a {Mln(V(ce, "Valore della produzione", u))} nel {p.anni[^1]}. " +
             $"Dal {p.anni[0]} al {p.anni[^1]} i ricavi variano del {Ind(ric1 == 0 ? null : (ricU - ric1) / ric1, "%")}, i costi operativi del " +
-            $"{Ind(Costi(ce, 1) == 0 ? null : (Costi(ce, u) - Costi(ce, 1)) / Costi(ce, 1), "%")}: l'EBITDA passa da {Mln(V(ce, "EBITDA (margine operativo lordo)", 1))} a {Mln(V(ce, "EBITDA (margine operativo lordo)", u))}.");
+            $"{Ind(Costi(ce, k1) == 0 ? null : (Costi(ce, u) - Costi(ce, k1)) / Costi(ce, k1), "%")}: l'EBITDA passa da {Mln(V(ce, "EBITDA (margine operativo lordo)", k1))} a {Mln(V(ce, "EBITDA (margine operativo lordo)", u))}.");
         Grafico(sec, "Ricavi, EBITDA e utile netto (euro)", p.colonne, [
             ("Ricavi", Blu, ce.First(x => x.voce.StartsWith("Ricavi delle")).valori),
             ("EBITDA", Verde, ce.First(x => x.voce.StartsWith("EBITDA")).valori),
@@ -157,18 +159,18 @@ public static class BusinessPlanPdf
             // Rendiconto finanziario indiretto: dalla competenza alla liquidità
             Sez("Dall'utile alla liquidità");
             sec.AddParagraph($"Il rendiconto finanziario del piano parte dall'utile, aggiunge gli ammortamenti (costi senza uscita di cassa) e la variazione del capitale circolante, poi sottrae investimenti, rimborsi e dividendi. " +
-                $"Così la liquidità passa da {Mln(V(rf, "Liquidità di inizio periodo", 1))} all'inizio del {p.anni[0]} a {Mln(V(rf, "Liquidità di fine periodo", u))} alla fine del {p.anni[^1]}.");
+                $"Così la liquidità passa da {Mln(V(rf, "Liquidità di inizio periodo", k1))} all'inizio del {p.anni[0]} a {Mln(V(rf, "Liquidità di fine periodo", u))} alla fine del {p.anni[^1]}.");
             Grafico(sec, "Flusso della gestione corrente e liquidità di fine periodo (euro)", anniCol, [
-                ("Flusso della gestione corrente", Blu, rf.First(x => x.voce == "Flusso della gestione corrente").valori.Skip(1).ToArray()),
-                ("Liquidità di fine periodo", Verde, rf.First(x => x.voce == "Liquidità di fine periodo").valori.Skip(1).ToArray())]);
+                ("Flusso della gestione corrente", Blu, rf.First(x => x.voce == "Flusso della gestione corrente").valori.Skip(k1).ToArray()),
+                ("Liquidità di fine periodo", Verde, rf.First(x => x.voce == "Liquidità di fine periodo").valori.Skip(k1).ToArray())]);
             Sottotitolo(sec, "Rendiconto finanziario del piano, metodo indiretto (euro)");
             Prospetto(sec, anniCol, Anni(rf));
             if (!banca) Nota(sec, $"La cassa del prospetto, che conta incassi e pagamenti IVA compresa, è nel business plan finanziario: a fine {p.anni[^1]} indica {Mln(V(cf, "Cassa di fine periodo (prospetto)", u))}.");
 
         Sez("Evoluzione patrimoniale");
         var sp = p.statoPatrimoniale;
-        sec.AddParagraph($"Lo stato patrimoniale parte dal bilancio al 31/12/{p.annoBilancio} ({p.fonteBilancio}). Il patrimonio netto passa da {Mln(V(sp, "Patrimonio netto", 0))} a {Mln(V(sp, "Patrimonio netto", u))}; " +
-            $"i debiti finanziari da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", 0))} a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))}; il totale attivo da {Mln(V(sp, "Totale attivo", 0))} a {Mln(V(sp, "Totale attivo", u))}.");
+        sec.AddParagraph($"Lo stato patrimoniale parte dal bilancio al 31/12/{p.annoBilancio} ({p.fonteBilancio}). Il patrimonio netto passa da {Mln(V(sp, "Patrimonio netto", k1 - 1))} a {Mln(V(sp, "Patrimonio netto", u))}; " +
+            $"i debiti finanziari da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", k1 - 1))} a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))}; il totale attivo da {Mln(V(sp, "Totale attivo", k1 - 1))} a {Mln(V(sp, "Totale attivo", u))}.");
         Grafico(sec, "Patrimonio netto, debiti finanziari e liquidità (euro)", p.colonne, [
             ("Patrimonio netto", Blu, sp.First(x => x.voce == "Patrimonio netto").valori),
             ("Debiti finanziari", Rosso, sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori),
@@ -190,12 +192,12 @@ public static class BusinessPlanPdf
         {
             // Flussi di cassa del prospetto
             Sez("Flussi di cassa");
-            sec.AddParagraph($"Nel {p.anni[0]} gli incassi sono {Mln(V(cf, "Incassi", 1))} e le uscite operative {Mln(-V(cf, "Uscite operative", 1))}; nel {p.anni[^1]} diventano {Mln(V(cf, "Incassi", u))} e {Mln(-V(cf, "Uscite operative", u))}. " +
-                $"Con la gestione straordinaria e finanziaria la cassa passa da {Mln(V(cf, "Cassa di inizio periodo (prospetto)", 1))} a inizio {p.anni[0]} a {Mln(V(cf, "Cassa di fine periodo (prospetto)", u))} a fine {p.anni[^1]}.");
+            sec.AddParagraph($"Nel {p.anni[0]} gli incassi sono {Mln(V(cf, "Incassi", k1))} e le uscite operative {Mln(-V(cf, "Uscite operative", k1))}; nel {p.anni[^1]} diventano {Mln(V(cf, "Incassi", u))} e {Mln(-V(cf, "Uscite operative", u))}. " +
+                $"Con la gestione straordinaria e finanziaria la cassa passa da {Mln(V(cf, "Cassa di inizio periodo (prospetto)", k1))} a inizio {p.anni[0]} a {Mln(V(cf, "Cassa di fine periodo (prospetto)", u))} a fine {p.anni[^1]}.");
             Grafico(sec, "Incassi, uscite operative e cassa di fine periodo (euro)", anniCol, [
-                ("Incassi", Blu, cf.First(x => x.voce == "Incassi").valori.Skip(1).ToArray()),
-                ("Uscite operative", Rosso, cf.First(x => x.voce == "Uscite operative").valori.Skip(1).Select(x => -x).ToArray()),
-                ("Cassa di fine periodo", Verde, cf.First(x => x.voce == "Cassa di fine periodo (prospetto)").valori.Skip(1).ToArray())]);
+                ("Incassi", Blu, cf.First(x => x.voce == "Incassi").valori.Skip(k1).ToArray()),
+                ("Uscite operative", Rosso, cf.First(x => x.voce == "Uscite operative").valori.Skip(k1).Select(x => -x).ToArray()),
+                ("Cassa di fine periodo", Verde, cf.First(x => x.voce == "Cassa di fine periodo (prospetto)").valori.Skip(k1).ToArray())]);
             Sottotitolo(sec, "Prospetto di cassa (euro)");
             Prospetto(sec, anniCol, Anni(cf.Take(6)));
 
@@ -219,11 +221,11 @@ public static class BusinessPlanPdf
             // Debito e sostenibilità
             Sez("Indebitamento e sostenibilità");
             var sp = p.statoPatrimoniale;
-            sec.AddParagraph($"I debiti finanziari partono da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", 0))} a fine {p.annoBilancio} ({p.fonteBilancio}) e arrivano a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))} a fine {p.anni[^1]}, " +
+            sec.AddParagraph($"I debiti finanziari partono da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", k1 - 1))} a fine {p.annoBilancio} ({p.fonteBilancio}) e arrivano a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))} a fine {p.anni[^1]}, " +
                 "con i rimborsi ricavati dalla voce \"Rata + comm. + comp.\" e i nuovi finanziamenti e le chiusure della gestione straordinaria.");
             Grafico(sec, "Debiti finanziari e cassa di fine periodo (euro)", anniCol, [
-                ("Debiti finanziari", Rosso, sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori.Skip(1).ToArray()),
-                ("Cassa di fine periodo", Verde, cf.First(x => x.voce == "Cassa di fine periodo (prospetto)").valori.Skip(1).ToArray())]);
+                ("Debiti finanziari", Rosso, sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori.Skip(k1).ToArray()),
+                ("Cassa di fine periodo", Verde, cf.First(x => x.voce == "Cassa di fine periodo (prospetto)").valori.Skip(k1).ToArray())]);
             var td = Tabella(sec, ["", .. p.colonne], [5.2, .. p.colonne.Select(_ => 11.8 / p.colonne.Count)]);
             Riga(td, ["Debiti finanziari (euro)", .. sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori.Select(Eur)], true, false);
             foreach (var nome in new[] { "Posizione finanziaria netta", "PFN / EBITDA", "DSCR (copertura del servizio del debito)" })
@@ -293,7 +295,7 @@ public static class BusinessPlanPdf
     {
         sez("Evoluzione del merito creditizio (stime)", true);
         var r0 = p.rating[0]; var ru = p.rating[^1];
-        sec.AddParagraph($"Tre letture del merito creditizio, calcolate da Previsio sui numeri del piano per il {p.colonne[0]} e per ogni anno di piano. " +
+        sec.AddParagraph($"Tre letture del merito creditizio, calcolate da Previsio sui numeri del piano per {string.Join(" e ", p.colonne.Take(p.storici))} e per ogni anno di piano. " +
             $"Secondo la griglia bancaria la classe indicativa passa da {r0.classeGriglia} a {ru.classeGriglia}; secondo il modello di Altman da {r0.classeAltman} a {ru.classeAltman}.");
         var w = 11.6 / p.colonne.Count;
         var t = Tabella(sec, ["", .. p.colonne], [5.4, .. p.colonne.Select(_ => w)]);
@@ -436,6 +438,7 @@ public static class BusinessPlanPdf
         {
             ("Scenario", p.scenario),
             ("Bilancio di partenza", $"esercizio {p.annoBilancio}, {p.fonteBilancio} (schema CEE)"),
+            ("Esercizi a confronto", string.Join(", ", p.colonne.Take(p.storici))),
             ("Flussi di cassa", $"prospetto finanziario {p.anni[0]}–{p.anni[^1]}"),
             ("Generato il", generatoIl.ToString("d MMMM yyyy, HH:mm", It) + $" da {utente}"),
         } : new[]

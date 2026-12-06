@@ -36,6 +36,8 @@ public sealed record Piano(
     public BilancioBase? bilancio { get; init; }
     /// <summary>Da dove viene la base di ogni voce (bilancio + IVA, inserita, origine), per l'appendice dei documenti interni.</summary>
     public IReadOnlyList<BaseVoce> basiDettaglio { get; init; } = [];
+    /// <summary>Colonne di consuntivo prima degli anni di piano (1 = solo il bilancio di partenza; 2 = anche l'esercizio prima, es. 2025 e 2026).</summary>
+    public int storici { get; init; } = 1;
     public decimal Valore(IReadOnlyList<RigaPiano> righe, string voce, int col) => righe.First(r => r.voce == voce).valori[col];
 }
 
@@ -426,28 +428,57 @@ public static class BusinessPlan
         return new RatingAnno(colonna, z, zona, classeA, icr, g, classeG, PdClasse[classeG], pn <= 0 || dscr is < 1m);
     }
 
+    /// <summary>
+    /// Aggiunge davanti al piano la colonna di consuntivo di un esercizio precedente (es. 2025 dalla contabilità prima del 2026 inserito a mano):
+    /// conto economico, stato patrimoniale, indicatori e rating; rendiconto e flussi restano vuoti in quella colonna.
+    /// </summary>
+    public static Piano ConPrecedente(Piano piano, Piano precedente)
+    {
+        List<RigaPiano> U(IReadOnlyList<RigaPiano> a, IReadOnlyList<RigaPiano> b) =>
+            a.Select((r, i) => r with { valori = [b[i].valori[0], .. r.valori] }).ToList();
+        var ind = piano.indicatori.Select((x, i) => x with { valori = [precedente.indicatori[i].valori[0], .. x.valori] }).ToList();
+        // crescita dei ricavi del primo consuntivo di piano sull'esercizio aggiunto
+        var ric = piano.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0];
+        var ricP = precedente.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0];
+        var ic = ind.FindIndex(x => x.nome == "Crescita dei ricavi");
+        if (ic >= 0) { var v = ind[ic].valori.ToArray(); v[1] = ricP == 0 ? null : (ric - ricP) / ricP; ind[ic] = ind[ic] with { valori = v }; }
+        var p = piano with
+        {
+            colonne = [precedente.colonne[0], .. piano.colonne],
+            contoEconomico = U(piano.contoEconomico, precedente.contoEconomico),
+            statoPatrimoniale = U(piano.statoPatrimoniale, precedente.statoPatrimoniale),
+            rendiconto = piano.rendiconto.Select(r => r with { valori = [0m, .. r.valori] }).ToList(),
+            flussi = piano.flussi.Select(r => r with { valori = [0m, .. r.valori] }).ToList(),
+            indicatori = ind,
+            rating = [precedente.rating[0], .. piano.rating],
+            storici = piano.storici + 1,
+        };
+        p.scenari.AddRange(piano.scenari);
+        return p;
+    }
+
     /// <summary>Punti di forza del piano, solo quelli veri sui numeri (per il documento destinato alla banca).</summary>
     public static List<string> PuntiDiForza(Piano p)
     {
         var it = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
         string E(decimal x) => (x / 1_000_000m).ToString("N2", it) + " mln €";
         decimal[] R(IReadOnlyList<RigaPiano> r, Func<string, bool> f) => r.First(x => f(x.voce)).valori;
-        var u = p.colonne.Count - 1;
+        var u = p.colonne.Count - 1; var b0 = p.storici - 1;   // b0 = bilancio di partenza (es. 2026)
         var ric = R(p.contoEconomico, x => x.StartsWith("Ricavi delle")); var ebitda = R(p.contoEconomico, x => x.StartsWith("EBITDA"));
         var vp = R(p.contoEconomico, x => x == "Valore della produzione"); var utile = R(p.contoEconomico, x => x.StartsWith("Utile"));
         var pn = R(p.statoPatrimoniale, x => x == "Patrimonio netto"); var deb = R(p.statoPatrimoniale, x => x.StartsWith("Debiti finanziari"));
         var pfn = p.indicatori.First(i => i.nome == "Posizione finanziaria netta").valori;
         var dscr = p.indicatori.First(i => i.nome.StartsWith("DSCR")).valori.Skip(1).Where(x => x is not null).Select(x => x!.Value).ToList();
         var f = new List<string>();
-        if (ric[u] > ric[0]) f.Add($"Crescita dei ricavi: da {E(ric[0])} nel {p.annoBilancio} a {E(ric[u])} nel {p.anni[^1]} (+{((ric[u] - ric[0]) / Math.Max(Math.Abs(ric[0]), 1m) * 100).ToString("N1", it)}%).");
+        if (ric[u] > ric[b0]) f.Add($"Crescita dei ricavi: da {E(ric[b0])} nel {p.annoBilancio} a {E(ric[u])} nel {p.anni[^1]} (+{((ric[u] - ric[b0]) / Math.Max(Math.Abs(ric[b0]), 1m) * 100).ToString("N1", it)}%).");
         if (ebitda[u] > 0 && ebitda.Skip(1).All(x => x > 0)) f.Add($"Margine operativo lordo positivo in tutti gli anni di piano: EBITDA di {E(ebitda[u])} nel {p.anni[^1]}, pari al {(vp[u] == 0 ? 0 : ebitda[u] / vp[u] * 100).ToString("N1", it)}% del valore della produzione.");
         if (utile.Skip(1).All(x => x > 0)) f.Add($"Utile in ogni anno di piano, fino a {E(utile[u])} nel {p.anni[^1]}.");
-        if (pn[u] > pn[0]) f.Add($"Rafforzamento patrimoniale: il patrimonio netto passa da {E(pn[0])} a {E(pn[u])}.");
-        if (deb[u] < deb[0]) f.Add($"Riduzione dell'indebitamento: i debiti finanziari scendono da {E(deb[0])} a {E(deb[u])}.");
-        if (pfn[u] is { } pu && pu < (pfn[0] ?? 0)) f.Add(pu < 0 ? $"Posizione finanziaria netta positiva (cassa superiore ai debiti) a fine {p.anni[^1]}: {E(-pu)}." : $"Posizione finanziaria netta in miglioramento, da {E(pfn[0] ?? 0)} a {E(pu)}.");
+        if (pn[u] > pn[b0]) f.Add($"Rafforzamento patrimoniale: il patrimonio netto passa da {E(pn[b0])} a {E(pn[u])}.");
+        if (deb[u] < deb[b0]) f.Add($"Riduzione dell'indebitamento: i debiti finanziari scendono da {E(deb[b0])} a {E(deb[u])}.");
+        if (pfn[u] is { } pu && pu < (pfn[b0] ?? 0)) f.Add(pu < 0 ? $"Posizione finanziaria netta positiva (cassa superiore ai debiti) a fine {p.anni[^1]}: {E(-pu)}." : $"Posizione finanziaria netta in miglioramento, da {E(pfn[b0] ?? 0)} a {E(pu)}.");
         if (dscr.Count > 0 && dscr.Min() >= 1.2m) f.Add($"Servizio del debito sostenibile: DSCR minimo del piano {dscr.Min().ToString("N2", it)}, sopra la soglia di 1,2.");
         if (p.prospetto.totali.All(t => t.cassaFine > 0)) f.Add($"Cassa positiva a fine di ogni anno, con un minimo di {E(p.prospetto.totali.Min(t => t.cassaFine))}.");
-        if (p.rating.Count > 1 && p.rating[^1].griglia < p.rating[0].griglia) f.Add($"Merito creditizio stimato in miglioramento: dalla classe {p.rating[0].classeGriglia} del {p.annoBilancio} alla classe {p.rating[^1].classeGriglia} del {p.anni[^1]} (stima, vedi la sezione sul rating).");
+        if (p.rating.Count > 1 && p.rating[^1].griglia < p.rating[b0].griglia) f.Add($"Merito creditizio stimato in miglioramento: dalla classe {p.rating[b0].classeGriglia} del {p.annoBilancio} alla classe {p.rating[^1].classeGriglia} del {p.anni[^1]} (stima, vedi la sezione sul rating).");
         return f;
     }
 }

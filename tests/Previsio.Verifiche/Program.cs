@@ -433,6 +433,11 @@ Console.WriteLine("Prospetto finanziario");
     var mDebole = Previsio.Core.Prospetto.BusinessPlan.Merito("x", 1000m, -200m, 10m, -20m, -10m, 1010m, 10m, 800m, 30m, 0.8m);
     Verifica("rating: Altman e griglia distinguono un'impresa solida da una debole", mBuono.zonaAltman == "sicurezza" && mBuono.classeGriglia == "A o superiore" && !mBuono.allertaCrisi
         && mDebole.zonaAltman == "rischio" && mDebole.classeGriglia == "CCC o inferiore" && mDebole.allertaCrisi, $"{mBuono.altmanZ} {mBuono.classeGriglia} / {mDebole.altmanZ} {mDebole.classeGriglia}");
+    var bpPrec = Previsio.Core.Prospetto.BusinessPlan.ConPrecedente(bp, bp);
+    Verifica("business plan: esercizio precedente aggiunto davanti (es. 2025 e 2026)", bpPrec.storici == 2 && bpPrec.colonne.Count == bp.colonne.Count + 1
+        && bpPrec.contoEconomico.All(r => r.valori.Length == bpPrec.colonne.Count) && bpPrec.statoPatrimoniale.All(r => r.valori.Length == bpPrec.colonne.Count)
+        && bpPrec.indicatori.All(i => i.valori.Length == bpPrec.colonne.Count) && bpPrec.rating.Count == bpPrec.colonne.Count
+        && Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bpPrec, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario).Length > 5000);
     Verifica("punti di forza: solo affermazioni vere", Previsio.Core.Prospetto.BusinessPlan.PuntiDiForza(bp).All(f => f.Length > 10));
     Verifica("posta: indirizzi validati", Previsio.Web.Posta.Indirizzi("a@b.it, c@d.com") is { Count: 2 } && Previsio.Web.Posta.Indirizzi("non valido") is null && Previsio.Web.Posta.Indirizzi("") is null);
     Verifica("pagina: scelta del destinatario del business plan", html.Contains("id=\"bpDlg\"") && html.Contains("value=\"banca\"") && html.Contains("/business-plan/invia"));

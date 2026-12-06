@@ -66,6 +66,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   e stanno in `prospetto.BilancioManuale` (`database/51_bilancio_partenza.sql`); `prospetto.BilancioPartenza.fonte` dice se i PDF usano i valori manuali
   o la contabilità (`GET/PUT /api/prospetto/bilancio`, logica in `src/Previsio.Core/Prospetto/BilancioPartenza.cs`, elenco `Macro` = le voci che legge `BusinessPlan.Calcola`).
   Ordine: fonte «contabilita» con l'esercizio presente → contabilità; poi valori manuali; poi l'ultimo esercizio chiuso della contabilità.
+  Se la contabilità ha anche l'esercizio prima (es. 2025 accanto al 2026 inserito a mano), i PDF lo mostrano come colonna in più (`BusinessPlan.ConPrecedente`, `Piano.storici` = colonne di consuntivo; nel PDF `k1` = prima colonna di piano).
   Base 2026 delle voci di cassa (sezione «Base 2026», `GET/PUT /api/prospetto/basi`, `src/Previsio.Core/Prospetto/BasiCassa.cs`, tabella `prospetto.VociBase`, `database/53_basi_cassa.sql`):
   ogni voce ricorrente si collega a una macrocategoria CE del bilancio di partenza con la sua IVA (senza righe salvate valgono i collegamenti di `BasiCassa.Proposto`);
   base = macrocategoria × (1 + IVA) × quota (peso di `valoreBase` tra le voci della stessa macrocategoria), incassi +, uscite −; senza macrocategoria `importo2026` o `valoreBase`.

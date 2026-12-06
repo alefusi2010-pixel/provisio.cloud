@@ -296,6 +296,9 @@ public static class ProspettoApi
             var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
             piano.scenari.Add(BusinessPlan.Confronto(ps));
         }
+        // anche l'esercizio prima del bilancio di partenza, dalla contabilità (es. 2025 accanto al 2026 inserito a mano)
+        if (annoBilancio is null && await ContabilitaAsync(db, bil.anno - 1) is { } prec && prec.voci.Count > 0)
+            piano = BusinessPlan.ConPrecedente(piano, BusinessPlan.Calcola(azienda, new BilancioBase(bil.anno - 1, prec.voci, prec.risultato), d));
         var dest = perBanca ? new DestinatarioBp(true, banca!.Trim()) : DestinatarioBp.Interno;
         var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, Accesso.Utente(ctx), t.Value, dest);
         var nt = t.Value.ToString().ToLowerInvariant();

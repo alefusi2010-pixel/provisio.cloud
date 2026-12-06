@@ -63,6 +63,10 @@ nella configurazione del server, `C:\Previsio\config\appsettings.Production.json
 ```
 Porta 587 con STARTTLS (la porta 465 con SSL implicito non è supportata). Dopo la modifica riavvia il pool `Previsio` in IIS.
 Senza questa sezione la pagina permette solo di visualizzare o salvare il PDF.
+In alternativa, senza entrare nel server: in GitHub (provisio.cloud → Settings → Secrets and variables → Actions) crea i segreti
+`POSTA_HOST`, `POSTA_MITTENTE`, `POSTA_PASSWORD` (e se servono `POSTA_UTENTE`, se diverso dal mittente, e `POSTA_PORTA`), poi rilancia il workflow «Pubblicazione»:
+`aggiorna.ps1` scrive la sezione `Posta` (con una copia di sicurezza) e riavvia il sito. Microsoft 365: `smtp.office365.com`; Google Workspace: `smtp.gmail.com`
+con una password per le app; Aruba: `smtps.aruba.it` (porta 587 se disponibile, la 465 non è supportata).
 
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
