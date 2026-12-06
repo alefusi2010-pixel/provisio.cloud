@@ -141,7 +141,8 @@ public static class ProspettoFinanziario
         foreach (var g in req.sezioni ?? [])
         {
             if (g.sezione is not (Incassi or Uscite)) return $"Sezione non valida: {g.sezione}";
-            if (g.anno <= s.annoBase || g.anno > s.annoFine) return $"Anno fuori dal prospetto: {g.anno}";
+            // dal primo anno (2027) compreso: la % di sezione del primo anno si applica alla base dell'anno prima
+            if (g.anno < s.annoBase || g.anno > s.annoFine) return $"Anno fuori dal prospetto: {g.anno}";
             if (g.variazionePct is < -100 or > 1000) return $"Variazione fuori misura per {g.sezione} {g.anno}";
         }
         return null;

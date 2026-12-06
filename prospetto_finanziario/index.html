@@ -315,6 +315,7 @@ function num(s){if(s==null)return null;s=String(s).trim().replace(/\s|€|%/g,''
 document.addEventListener('change',e=>{
   const el=e.target;if(!el.matches('input.n'))return;
   if(el.dataset.rea){reaCambia(el);return}
+  if(!el.closest('#tab'))return; // gli altri riquadri (base 2026, IFM...) hanno i loro gestori
   const n=num(el.value);if(Number.isNaN(n)){toast('Valore non valido');render();return}
   push();
   if(el.id==='cassa0'){cassaIniziale=n??SEED.cassaIniziale;st.cassa0=cassaIniziale}
@@ -375,7 +376,8 @@ async function toApi(){
   await getJson(API+'/scenari/'+scenarioId+'/ipotesi',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cassaIniziale,ipotesi,sezioni})});
   salvato=JSON.stringify(st);dirty=false;$('save').textContent='Salva';toast('Ipotesi salvate');
 }
-$('save').onclick=()=>toApi().catch(e=>toast(e.message));
+// Salva registra le ipotesi e, se ci sono, anche le modifiche della sezione «Base 2026» (che poi ricarica la pagina)
+$('save').onclick=async()=>{try{if(dirty||!window.pvBasi?.sporco())await toApi();if(window.pvBasi?.sporco())await window.pvBasi.salva()}catch(e){toast(e.message)}};
 async function businessPlan(b){
   if(dirty&&!confirm('Il business plan usa le ipotesi salvate: le modifiche non salvate non saranno incluse. Continuare?'))return;
   const tipo=b.dataset.bp,testo=b.textContent;b.disabled=true;b.textContent='Preparazione del PDF…';
@@ -553,15 +555,17 @@ function render(){
   $('basTab').innerHTML=h+'</tbody>';
 }
 async function carica(){const r=await fetch(API,{credentials:'same-origin'});if(!r.ok)return;D=await r.json();col={};for(const c of D.collegamenti)col[c.codice]=Object.assign({},c);sporco=false;$('bas').hidden=!D.voci.length;render()}
-const segna=()=>{sporco=true;$('basSalva').textContent='Salva collegamenti *'};
+const segna=()=>{sporco=true;$('basSalva').textContent='Salva collegamenti *';$('save').textContent='Salva *'};
 $('basTab').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.bm){const c=col[t.dataset.bm];c.macro=t.value||null;if(c.macro&&c.aliquotaIva==null)c.aliquotaIva=22;segna();render();return}
   const cod=t.dataset.biva||t.dataset.bimp;if(!cod)return;const n=parse(t.value);if(Number.isNaN(n)||(n!=null&&n<0)){toast('Valore non valido');render();return}
   if(t.dataset.biva)col[cod].aliquotaIva=n;else col[cod].importo2026=n;segna()});
-$('basSalva').onclick=async()=>{
-  try{const r=await fetch(API,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({collegamenti:Object.values(col)})});
-    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
-    sporco=false;toast('Collegamenti salvati: ricarico il prospetto');setTimeout(()=>location.reload(),700)}catch(e){toast(e.message)}};
+async function salvaBasi(){
+  const r=await fetch(API,{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({collegamenti:Object.values(col)})});
+  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  sporco=false;toast('Base 2026 salvata: ricarico il prospetto');setTimeout(()=>location.reload(),700)}
+$('basSalva').onclick=()=>salvaBasi().catch(e=>toast(e.message));
+window.pvBasi={sporco:()=>sporco,salva:salvaBasi};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
 carica().catch(()=>{});
 }
