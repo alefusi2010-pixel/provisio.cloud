@@ -81,7 +81,8 @@ public static class BusinessPlan
             p.prospetto.totali.Min(t => t.cassaFine));
     }
 
-    public static Piano Calcola(string azienda, BilancioBase bil, DatiProspetto dati)
+    /// <param name="mutui">Andamento dei mutui per anno dal piano dei finanziamenti di IFM: se c'è, interessi e quota capitale dei mutui vengono da lì.</param>
+    public static Piano Calcola(string azienda, BilancioBase bil, DatiProspetto dati, IReadOnlyDictionary<int, MutuiAnno>? mutui = null)
     {
         var r = ProspettoFinanziario.Calcola(dati);
         var anni = r.anni.Select(a => (int)a).ToList();
@@ -178,7 +179,9 @@ public static class BusinessPlan
             var interessiMutui = debitiFin[0] == 0 ? interessiMutuiBase : interessiMutuiBase * Math.Max(debitiFin[k - 1], 0) / debitiFin[0];
             var interessiBreve = Voci(InteressiBreve, a);   // uscite di cassa negative = oneri
             var rata = -VoceP("RATA", a);
-            rimborsi[k] = Math.Min(Math.Max(rata + interessiMutui, 0), Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure, 0));   // interessi negativi
+            var quotaCapitale = rata + interessiMutui;
+            if (mutui is not null && mutui.TryGetValue(a, out var mu) && mu.rate > 0) { interessiMutui = -mu.interessi; quotaCapitale = mu.capitale; }
+            rimborsi[k] = Math.Min(Math.Max(quotaCapitale, 0), Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure, 0));   // interessi negativi
             debitiFin[k] = Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure - rimborsi[k], 0);
             oneriFin[k] = interessiMutui + interessiBreve;
             finanziari[k] = proventiFin + interessiMutui + interessiBreve;
@@ -394,7 +397,9 @@ public static class BusinessPlan
             $"Flussi di cassa {primo}–{ultimo}: prospetto finanziario, scenario \"{dati.scenario.nome}\", con le ipotesi di variazione salvate per ogni voce.",
             $"Conto economico: " + (annoIndice == bil.anno ? $"dal {bil.anno} " : $"il livello {bil.anno} è riportato al {primo}; dal {primo} ") + "ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM e, se presenti, competenze e commissioni bancarie; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
             $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
-            interessiBreveBase != 0
+            mutui is { Count: > 0 } && anni.Any(mutui.ContainsKey)
+                ? $"Oneri finanziari: interessi e quota capitale dei mutui dal piano dei finanziamenti di IFM (piano della banca dove c'è, altrimenti stimati dal debito residuo e dal tasso), anno per anno" + (interessiBreveBase != 0 ? "; interessi su c/c e su anticipi SBF dalle voci del prospetto; competenze e commissioni bancarie tra i servizi." : ".") + " I nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto."
+                : interessiBreveBase != 0
                 ? $"Oneri finanziari: interessi su c/c e su anticipi SBF dalle voci del prospetto; interessi dei mutui = interessi {bil.anno} meno quelli su c/c e SBF, proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate dei mutui (interessi inclusi) meno gli interessi dei mutui. Competenze e commissioni bancarie sono tra i servizi. I nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto."
                 : "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate (\"Rata + comm. + comp.\") meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
@@ -402,6 +407,8 @@ public static class BusinessPlan
             (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };
 
+        if (dati.fidoCC is > 0 && interessiBreveBase != 0)
+            ipotesi.Insert(5, $"Interessi su c/c: nell'anno base lo scoperto di {E(dati.fidoCC.Value)} è usato per intero; negli anni di piano gli interessi calano nella stessa misura in cui la cassa di inizio anno, cresciuta rispetto alla cassa iniziale, copre lo scoperto.");
         return new Piano(azienda, dati.scenario.nome, bil.anno, anni, col, ce, sp, rendiconto, flussi, indicatori, ipotesi, sintesi, rischi, avvisi, r, dati, sintesiFin, rischiFin)
             { fonteBilancio = bil.fonte, rating = rating, bilancio = bil };
     }

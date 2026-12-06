@@ -17,9 +17,10 @@ public sealed record Ipotesi(string codice, short anno, decimal? variazionePct, 
 
 public sealed record IpotesiSezione(string sezione, short anno, decimal? variazionePct);
 
-/// <summary>basi: importo dell'anno prima del prospetto (es. 2026) per voce, IVA inclusa, da cui crescono le voci ricorrenti; null = valoreBase.</summary>
+/// <summary>basi: importo dell'anno prima del prospetto (es. 2026) per voce, IVA inclusa, da cui crescono le voci ricorrenti; null = valoreBase.
+/// fidoCC: scoperto di c/c usato per intero nell'anno base; con un valore > 0 gli interessi su c/c (INT_CC) calano man mano che la cassa lo copre.</summary>
 public sealed record DatiProspetto(Scenario scenario, IReadOnlyList<Voce> voci, IReadOnlyList<Ipotesi> ipotesi, IReadOnlyList<IpotesiSezione> sezioni,
-    IReadOnlyDictionary<string, decimal>? basi = null);
+    IReadOnlyDictionary<string, decimal>? basi = null, decimal? fidoCC = null);
 
 public sealed record TotaleAnno(short anno, decimal cassaInizio, decimal incassi, decimal usciteOperative,
     decimal cassaNetta, decimal straordinari, decimal cassaFine);
@@ -29,10 +30,14 @@ public sealed record RisultatoProspetto(int scenarioId, IReadOnlyList<short> ann
     IReadOnlyDictionary<string, IReadOnlyDictionary<short, decimal>> valori, IReadOnlyList<TotaleAnno> totali,
     IReadOnlyDictionary<string, decimal>? basi = null);
 
-public sealed record SalvaIpotesi(decimal? cassaIniziale, List<Ipotesi>? ipotesi, List<IpotesiSezione>? sezioni);
+/// <summary>fidoCC: null = non cambia, 0 = nessuno scoperto.</summary>
+public sealed record SalvaIpotesi(decimal? cassaIniziale, List<Ipotesi>? ipotesi, List<IpotesiSezione>? sezioni, decimal? fidoCC = null);
 
-/// <summary>File prospetto-dati.json: voci con il valore dell'anno base, importi fissi degli anni dopo, cassa iniziale.</summary>
-public sealed record FileDati(decimal? cassaIniziale, List<VoceFile>? voci, List<ImportoFisso>? importiFissi);
+/// <summary>File prospetto-dati.json: voci con il valore dell'anno base, importi fissi degli anni dopo, cassa iniziale,
+/// scoperto di c/c e variazioni % proposte (entrano solo dove la voce e l'anno non hanno già un'ipotesi).</summary>
+public sealed record FileDati(decimal? cassaIniziale, List<VoceFile>? voci, List<ImportoFisso>? importiFissi,
+    decimal? fidoCC = null, List<VariazioneFile>? variazioni = null);
+public sealed record VariazioneFile(string codice, short anno, decimal variazionePct);
 public sealed record VoceFile(string codice, string nome, string sezione, string tipo, string? padre, decimal valoreBase, string? formulaOrigine, bool? daVerificare);
 public sealed record ImportoFisso(string codice, short anno, decimal importo);
 
@@ -40,6 +45,8 @@ public static class ProspettoFinanziario
 {
     public const string Incassi = "INC", Uscite = "USC", Straordinari = "STR";
     public const string Aggregato = "agg", Ricorrente = "ric", Puntuale = "punt";
+    /// <summary>Interessi su c/c: con lo scoperto (fidoCC) calano in proporzione alla parte di scoperto che la cassa copre.</summary>
+    public const string InteressiCC = "INT_CC";
     static readonly string[] Sezioni = [Incassi, Uscite, Straordinari];
     static readonly string[] Tipi = [Aggregato, Ricorrente, Puntuale];
 
@@ -49,6 +56,8 @@ public static class ProspettoFinanziario
     /// × (1 + (% voce + % sezione) / 100). Anni dopo: importoManuale se c'è; voce puntuale senza importo = 0;
     /// voce ricorrente = anno prima × (1 + (% voce + % sezione) / 100). Le voci aggregate sommano le figlie.
     /// Cassa fine = cassa inizio + incassi + uscite operative + straordinari; la cassa inizio è la cassa fine dell'anno prima.
+    /// Scoperto (fidoCC > 0): la voce INT_CC senza importo fisso vale il valore calcolato × utilizzo, con
+    /// utilizzo = 1 − (cassa inizio anno − cassa iniziale) / fidoCC, tra 0 e 1 (nell'anno base lo scoperto è usato per intero).
     /// </summary>
     public static RisultatoProspetto Calcola(DatiProspetto d)
     {
@@ -81,23 +90,30 @@ public static class ProspettoFinanziario
             }
             valori[v.codice] = serie;
         }
-        foreach (var a in d.voci.Where(v => v.tipo == Aggregato))
-            valori[a.codice] = anni.ToDictionary(y => y, y => foglie.Where(f => f.padre == a.codice).Sum(f => valori[f.codice][y]));
-
         var totali = new List<TotaleAnno>();
         var cassa = s.cassaIniziale;
+        var fido = d.fidoCC ?? 0m;
+        var cc = fido > 0 && valori.TryGetValue(InteressiCC, out var scc) ? (Dictionary<short, decimal>)scc : null;
         foreach (var y in anni)
         {
+            if (cc is not null && !(ip.TryGetValue((InteressiCC, y), out var hc) && hc.importoManuale is not null))
+                cc[y] *= Utilizzo(fido, s.cassaIniziale, cassa);
             decimal Somma(string sz) => foglie.Where(f => f.sezione == sz).Sum(f => valori[f.codice][y]);
             var inc = Somma(Incassi); var usc = Somma(Uscite); var str = Somma(Straordinari);
             var fine = cassa + inc + usc + str;
             totali.Add(new TotaleAnno(y, cassa, inc, usc, inc + usc, str, fine));
             cassa = fine;
         }
+        foreach (var a in d.voci.Where(v => v.tipo == Aggregato))
+            valori[a.codice] = anni.ToDictionary(y => y, y => foglie.Where(f => f.padre == a.codice).Sum(f => valori[f.codice][y]));
         var basi = foglie.ToDictionary(v => v.codice, v => Base(d, v));
         foreach (var a in d.voci.Where(v => v.tipo == Aggregato)) basi[a.codice] = foglie.Where(f => f.padre == a.codice).Sum(f => basi[f.codice]);
         return new RisultatoProspetto(s.id, anni, valori, totali, basi);
     }
+
+    /// <summary>Quota dello scoperto ancora usata a inizio anno: 1 con la cassa iniziale, 0 quando la cassa è cresciuta di tutto il fido.</summary>
+    public static decimal Utilizzo(decimal fido, decimal cassaIniziale, decimal cassaInizioAnno) =>
+        fido <= 0 ? 1m : Math.Clamp(1m - (cassaInizioAnno - cassaIniziale) / fido, 0m, 1m);
 
     /// <summary>Importo dell'anno prima del prospetto da cui parte la voce: dalle basi (bilancio + IVA) o, se mancano, valoreBase.</summary>
     public static decimal Base(DatiProspetto d, Voce v) => d.basi is { } b && b.TryGetValue(v.codice, out var x) ? x : v.valoreBase;
@@ -125,12 +141,18 @@ public static class ProspettoFinanziario
             new { s.id, s.annoBase, s.annoFine })).ToList();
         var sezioni = (await c.QueryAsync<IpotesiSezione>(@"SELECT sezione, anno, variazionePct FROM prospetto.IpotesiSezioni
             WHERE scenarioId = @id AND variazionePct IS NOT NULL", new { s.id })).ToList();
-        return new DatiProspetto(s, voci, ipotesi, sezioni);
+        return new DatiProspetto(s, voci, ipotesi, sezioni, null, await FidoAsync(c, s.id));
     }
+
+    /// <summary>Scoperto di c/c dello scenario (colonna di database/55_fido.sql; null se la colonna non c'è ancora).</summary>
+    static Task<decimal?> FidoAsync(System.Data.IDbConnection c, int id, System.Data.IDbTransaction? tx = null) =>
+        c.ExecuteScalarAsync<decimal?>(@"IF COL_LENGTH('prospetto.Scenari', 'fidoCC') IS NOT NULL
+            EXEC sp_executesql N'SELECT fidoCC FROM prospetto.Scenari WHERE id = @id', N'@id INT', @id = @id", new { id }, tx);
 
     /// <summary>Controlla le ipotesi prima di salvarle. Restituisce l'errore o null.</summary>
     public static string? Valida(Scenario s, IReadOnlyCollection<string> codici, SalvaIpotesi req)
     {
+        if (req.fidoCC is < 0 or > 1_000_000_000) return "Lo scoperto di c/c non è valido.";
         foreach (var i in req.ipotesi ?? [])
         {
             if (!codici.Contains(i.codice)) return $"Voce sconosciuta: {i.codice}";
@@ -175,6 +197,8 @@ public static class ProspettoFinanziario
             (req.sezioni ?? []).Where(g => g.variazionePct is not null).Select(g => new { scenarioId, g.sezione, g.anno, g.variazionePct }), tx);
         await c.ExecuteAsync(@"UPDATE prospetto.Scenari SET cassaIniziale = COALESCE(@cassa, cassaIniziale), aggiornatoIl = SYSUTCDATETIME(), aggiornatoDa = @utente
             WHERE id = @scenarioId", new { scenarioId, cassa = req.cassaIniziale, utente }, tx);
+        if (req.fidoCC is decimal fido)
+            await c.ExecuteAsync("UPDATE prospetto.Scenari SET fidoCC = @fido WHERE id = @scenarioId", new { scenarioId, fido }, tx);
         tx.Commit();
     }
 
@@ -195,6 +219,8 @@ public static class ProspettoFinanziario
                 INSERT INTO prospetto.IpotesiSezioni (scenarioId, sezione, anno, variazionePct)
                 SELECT @id, sezione, anno, variazionePct FROM prospetto.IpotesiSezioni WHERE scenarioId = @da AND variazionePct IS NOT NULL;",
                 new { id, da }, tx);
+        if (copiaDa is int f2 && await FidoAsync(c, f2, tx) is decimal fido)
+            await c.ExecuteAsync("UPDATE prospetto.Scenari SET fidoCC = @fido WHERE id = @id", new { id, fido }, tx);
         tx.Commit();
         return id;
     }
@@ -217,6 +243,9 @@ public static class ProspettoFinanziario
         }
         foreach (var i in f.importiFissi ?? [])
             if (!visti.Contains(i.codice)) err.Add($"Importo fisso per una voce che non c'è: {i.codice}");
+        foreach (var i in f.variazioni ?? [])
+            if (!visti.Contains(i.codice)) err.Add($"Variazione per una voce che non c'è: {i.codice}");
+        if (f.fidoCC is < 0) err.Add("Lo scoperto di c/c non può essere negativo.");
         return err;
     }
 
@@ -227,6 +256,7 @@ public static class ProspettoFinanziario
     /// <summary>
     /// Carica le voci dal file: aggiunge quelle che mancano e aggiorna nome, valore base e formula di quelle che ci sono.
     /// Gli importi fissi entrano in ogni scenario solo dove quella voce e quell'anno non hanno già un'ipotesi.
+    /// Le variazioni % proposte entrano allo stesso modo. Lo scoperto di c/c si scrive solo negli scenari che non l'hanno.
     /// La cassa iniziale si scrive solo negli scenari dove è ancora 0. Restituisce il numero di voci caricate.
     /// </summary>
     public static async Task<int> CaricaFileAsync(Db db, FileDati f, string utente)
@@ -254,6 +284,13 @@ public static class ProspettoFinanziario
             SELECT s.id, v.id, @anno, @importo FROM prospetto.Scenari s JOIN prospetto.Voci v ON v.codice = @codice
             WHERE NOT EXISTS (SELECT 1 FROM prospetto.Ipotesi i WHERE i.scenarioId = s.id AND i.voceId = v.id AND i.anno = @anno);",
             (f.importiFissi ?? []).Select(i => new { i.codice, i.anno, i.importo }), tx);
+        await c.ExecuteAsync(@"
+            INSERT INTO prospetto.Ipotesi (scenarioId, voceId, anno, variazionePct)
+            SELECT s.id, v.id, @anno, @variazionePct FROM prospetto.Scenari s JOIN prospetto.Voci v ON v.codice = @codice
+            WHERE NOT EXISTS (SELECT 1 FROM prospetto.Ipotesi i WHERE i.scenarioId = s.id AND i.voceId = v.id AND i.anno = @anno);",
+            (f.variazioni ?? []).Select(i => new { i.codice, i.anno, i.variazionePct }), tx);
+        if (f.fidoCC is decimal fidoFile)
+            await c.ExecuteAsync("UPDATE prospetto.Scenari SET fidoCC = @fidoFile WHERE fidoCC IS NULL", new { fidoFile }, tx);
         if (f.cassaIniziale is decimal cassa)
             await c.ExecuteAsync("UPDATE prospetto.Scenari SET cassaIniziale = @cassa, aggiornatoIl = SYSUTCDATETIME(), aggiornatoDa = @utente WHERE cassaIniziale = 0",
                 new { cassa, utente }, tx);
