@@ -191,6 +191,7 @@ BerpApi.Mappa(app);       // /api/* del gestionale
 NewsApi.Mappa(app);       // /api/news/* box delle news fiscali e archivio
 RuffiniApi.Mappa(app);    // /RUFFINI/api/* diario di interrogazioni e verifiche (pubblico)
 IncassiApi.Mappa(app);    // /incassi e /api/incassi/*: simulazione dell'import degli incassi da CSV
+EsercizioStoricoApi.Mappa(app); // /importa-esercizio e /api/importa-esercizio: esercizi storici di Sysdat (solo ADMIN)
 ProspettoApi.Mappa(app);  // /api/prospetto/*: prospetto finanziario 2027–2030 (pagina su /prospetto_finanziario)
 
 app.Run();

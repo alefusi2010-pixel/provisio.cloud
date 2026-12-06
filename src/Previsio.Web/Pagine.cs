@@ -59,6 +59,7 @@ public static class Pagine
               <a class="scheda" href="/berp/"><b>BERP</b><span>Contabilità: prima nota, fatture, IVA, scadenzario, banche, finanziamenti.</span></a>
               <a class="scheda" href="/prospetto_finanziario/"><b>Prospetto finanziario</b><span>Flussi di cassa 2027–2030 per voce, con le ipotesi di variazione anno per anno.</span></a>
               {(u.IsInRole("ADMIN") || u.IsInRole("CONTABILE") ? """<a class="scheda" href="/incassi"><b>Incassi da CSV</b><span>Carica il file delle fatture pagate e guarda la simulazione dell'import.</span></a>""" : "")}
+              {(u.IsInRole("ADMIN") ? """<a class="scheda" href="/importa-esercizio"><b>Importa esercizio</b><span>Carica un esercizio passato del giornale Sysdat (simulazione, poi conferma).</span></a>""" : "")}
             </div>
             <p class="piede"><a href="/esci">Esci</a></p>
             </main></body></html>

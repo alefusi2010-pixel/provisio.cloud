@@ -40,6 +40,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   (righe Clienti in avere e banca/cassa in dare per lo stesso importo; rimborsi a clienti, fornitori, giroconti ecc. restano), le altre righe dei riepiloghi bancari del vecchio BERP restano. Lo storno è limitato, per conto banca/cassa e mese,
   a quanto rimette il CSV della simulazione (`IncassiFatture.Pianifica`, quote salvate nel `.json` della simulazione): incassi di fatture di altri anni e righe escluse restano;
   con la casella «Storno totale» (`totale`, quote null) si storna tutta la parte incassi clienti. Mai cancellarli.
+- Esercizi storici (`/importa-esercizio`, solo ADMIN, `src/Previsio.Web/EsercizioStoricoApi.cs`, logica in `src/Previsio.Core/Berp/EsercizioStorico.cs`):
+  upload di un file JSON (anche `.json.gz`) con un esercizio passato del giornale Sysdat, preparato dal progetto BERP (`tools/import-sysdat/previsio_esercizio.py`, formato `previsio-esercizio-1`).
+  Prima la simulazione (caricamento completo in transazione, poi annullato), poi «Registra» con conferma dell'anno. Aggiunge solo conti, voci CEE, causali e registri che mancano;
+  scrive registrazioni e righe, registro IVA storico, prima nota di tesoreria (`PrimaNotaStorico`), liquidazioni, fatture ricevute e stock/variazioni dei finanziamenti già esistenti.
+  Rifiuta il file se l'esercizio ha già registrazioni, registro IVA, prima nota o liquidazioni, o se gli id del file sono già usati: non cancella e non modifica niente. L'esercizio nasce chiuso (`stato = 'C'`).
 - Dettaglio fatture passive (`/dettaglio-fatture-passive`, menu Fatturazione sotto «Fatture passive SDI»): upload di fatture fornitori XML FatturaPA, .p7m (anche base64) e .zip, anche più file e lotti.
   Lettura in `src/Previsio.Core/Berp/FatturaPA.cs` (p7m estratto con `System.Formats.Asn1`), API in `src/Previsio.Web/Berp/BerpDettaglioFatture.cs`,
   tabelle `berp.FattureFornitori` (+ `Righe`, `Riepiloghi`, `Pagamenti`). Chiave: fornitore + tipo + numero + data, una fattura già caricata si salta.
