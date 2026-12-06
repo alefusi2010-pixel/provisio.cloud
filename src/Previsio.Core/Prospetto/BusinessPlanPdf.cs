@@ -222,7 +222,7 @@ public static class BusinessPlanPdf
             Sez("Indebitamento e sostenibilità");
             var sp = p.statoPatrimoniale;
             sec.AddParagraph($"I debiti finanziari partono da {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", k1 - 1))} a fine {p.annoBilancio} ({p.fonteBilancio}) e arrivano a {Mln(V(sp, "Debiti finanziari (banche, soci, altri finanziatori)", u))} a fine {p.anni[^1]}, " +
-                "con i rimborsi ricavati dalla voce \"Rata + comm. + comp.\" e i nuovi finanziamenti e le chiusure della gestione straordinaria.");
+                "con i rimborsi ricavati dalla voce delle rate dei mutui (quota capitale = rata meno interessi) e i nuovi finanziamenti e le chiusure della gestione straordinaria.");
             Grafico(sec, "Debiti finanziari e cassa di fine periodo (euro)", anniCol, [
                 ("Debiti finanziari", Rosso, sp.First(x => x.voce.StartsWith("Debiti finanziari")).valori.Skip(k1).ToArray()),
                 ("Cassa di fine periodo", Verde, cf.First(x => x.voce == "Cassa di fine periodo (prospetto)").valori.Skip(k1).ToArray())]);

@@ -228,7 +228,7 @@ const eur=v=>fmt.format(Math.round(v))+' €';
 const mln=v=>(v/1e6).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' mln';
 const k=(c,y)=>c+'|'+y;
 
-let voci=SEED.voci, cassaIniziale=SEED.cassaIniziale, scenarioId=null;
+let voci=SEED.voci, cassaIniziale=SEED.cassaIniziale, fidoCC=0, scenarioId=null;
 // stato: ip[k(codice,anno)]={pct,man}; gl[k(sezione,anno)]=pct; base[codice]=importo 2027 modificato
 let st=blank(), hist=[], selYear=2030, open=false;
 function blank(){return {ip:{},gl:{},base:{}}}
@@ -252,13 +252,17 @@ function calc(){
       val[k(v.c,y)]=x;
     });
   }
-  for(const a of voci.filter(v=>v.t==='agg')) YEARS.forEach(y=>val[k(a.c,y)]=leaves.filter(v=>v.p===a.c).reduce((s,v)=>s+val[k(v.c,y)],0));
   const tot={};let cassa=cassaIniziale;
+  // scoperto di c/c usato per intero nell'anno base: gli interessi su c/c (INT_CC) calano man mano che la cassa lo copre
+  const cc=fidoCC>0&&leaves.some(v=>v.c==='INT_CC');
   YEARS.forEach(y=>{
+    let uso=null;
+    if(cc){uso=Math.min(Math.max(1-(cassa-cassaIniziale)/fidoCC,0),1);const ip=st.ip[k('INT_CC',y)]||{};if(ip.man==null||ip.man==='')val[k('INT_CC',y)]*=uso}
     const sum=s=>leaves.filter(v=>v.s===s).reduce((t,v)=>t+val[k(v.c,y)],0);
     const inc=sum('INC'),usc=sum('USC'),str=sum('STR');
-    const t={inizio:cassa,inc,usc,netto:inc+usc,str};t.fine=cassa+t.netto+str;cassa=t.fine;tot[y]=t;
+    const t={inizio:cassa,inc,usc,netto:inc+usc,str,uso};t.fine=cassa+t.netto+str;cassa=t.fine;tot[y]=t;
   });
+  for(const a of voci.filter(v=>v.t==='agg')) YEARS.forEach(y=>val[k(a.c,y)]=leaves.filter(v=>v.p===a.c).reduce((s,v)=>s+val[k(v.c,y)],0));
   return {val,tot};
 }
 
@@ -333,6 +337,7 @@ function renderTable(R){
   b+=line('Cassa netta generata/consumata',t=>`<span class="${t.netto>=0?'up':'dn'}">${eur(t.netto)}</span>`);
   b+=`<tr><td>Cassa di inizio periodo</td><td></td>${YEARS.map((y,i)=>`<td>${i?eur(R.tot[y].inizio):`<input class="n amt" id="cassa0" inputmode="decimal" value="${cassaIniziale}" aria-label="Cassa iniziale 2027">`}</td>`).join('')}</tr>`;
   b+=line('Cassa di fine periodo',t=>eur(t.fine));
+  if(voci.some(v=>v.c==='INT_CC'))b+=`<tr><td>Scoperto di c/c usato nel 2026 <span class="small mut">(gli interessi su c/c calano man mano che la cassa lo copre)</span></td><td><input class="n amt" id="fido0" inputmode="decimal" value="${fidoCC||''}" placeholder="0" aria-label="Scoperto di c/c"></td>${YEARS.map(y=>`<td class="small mut">${R.tot[y].uso==null?'':'usato '+Math.round(R.tot[y].uso*100)+'%'}</td>`).join('')}</tr>`;
   $('tab').innerHTML=head+'<tbody>'+b+'</tbody>';
 }
 function renderSrc(){
@@ -349,6 +354,7 @@ document.addEventListener('change',e=>{
   const n=num(el.value);if(Number.isNaN(n)){toast('Valore non valido');render();return}
   push();
   if(el.id==='cassa0'){cassaIniziale=n??SEED.cassaIniziale;st.cassa0=cassaIniziale}
+  else if(el.id==='fido0'){if(n!=null&&n<0){toast('Valore non valido');render();return}fidoCC=n??0;st.fido=fidoCC}
   else if(el.dataset.base){if(n==null)delete st.base[el.dataset.base];else st.base[el.dataset.base]=n}
   else if(el.dataset.gl){if(n==null)delete st.gl[el.dataset.gl];else st.gl[el.dataset.gl]=n}
   else{const [c,y]=(el.dataset.pct||el.dataset.man).split('|'),kk=k(c,y),ip=st.ip[kk]||{};
@@ -366,8 +372,8 @@ document.addEventListener('click',e=>{
   if(b.dataset.preset){push();const p=PRESETS[b.dataset.preset];st.gl={};YEARS.slice(1).forEach(y=>{for(const s in p.g)st.gl[k(s,y)]=p.g[s]});commit();toast('Scenario '+p.n+' applicato');return}
 });
 function commit(){persist();setTimeout(()=>{const id=document.activeElement?.id;render();if(id){const el=$(id);if(el)el.focus()}},0)}
-$('undo').onclick=()=>{if(!hist.length)return;st=JSON.parse(hist.pop());cassaIniziale=st.cassa0??SEED.cassaIniziale;$('undo').disabled=!hist.length;persist();render()};
-$('reset').onclick=()=>{if(!salvato)return;push();st=JSON.parse(salvato);cassaIniziale=st.cassa0;dirty=false;$('save').textContent='Salva';render();toast('Ripristinate le ipotesi salvate')};
+$('undo').onclick=()=>{if(!hist.length)return;st=JSON.parse(hist.pop());cassaIniziale=st.cassa0??SEED.cassaIniziale;fidoCC=st.fido??0;$('undo').disabled=!hist.length;persist();render()};
+$('reset').onclick=()=>{if(!salvato)return;push();st=JSON.parse(salvato);cassaIniziale=st.cassa0;fidoCC=st.fido??0;dirty=false;$('save').textContent='Salva';render();toast('Ripristinate le ipotesi salvate')};
 $('csv').onclick=()=>{const R=calc();const rows=[['Voce',...YEARS]];
   voci.forEach(v=>rows.push([v.n,...YEARS.map(y=>Math.round(R.val[k(v.c,y)]))]));
   [['Totale incassi','inc'],['Totale uscite operative','usc'],['Cassa netta','netto'],['Straordinari','str'],['Cassa inizio','inizio'],['Cassa fine','fine']].forEach(([n,f])=>rows.push([n,...YEARS.map(y=>Math.round(R.tot[y][f]))]));
@@ -385,10 +391,10 @@ async function getJson(url,opt){const r=await fetch(url,Object.assign({credentia
 async function fromApi(){
   const sid=new URLSearchParams(location.search).get('scenario');
   const d=await getJson(API+(sid?'?scenarioId='+encodeURIComponent(sid):''));
-  scenarioId=d.scenario.id;cassaIniziale=d.scenario.cassaIniziale;puoScrivere=d.scrittura;
+  scenarioId=d.scenario.id;cassaIniziale=d.scenario.cassaIniziale;fidoCC=d.fidoCC||0;puoScrivere=d.scrittura;
   const bb={};for(const x of d.basi||[])bb[x.codice]=x;
   voci=d.voci.map(v=>({c:v.codice,n:v.nome,s:v.sezione,t:v.tipo,p:v.padre||undefined,b:v.valoreBase,base:bb[v.codice]?.importo,bo:bb[v.codice]?.origine,bm:bb[v.codice]?.macro,biva:bb[v.codice]?.aliquotaIva,f:(v.formulaOrigine||'').replace(/^=/,''),warn:v.daVerificare}));
-  st=blank();st.cassa0=cassaIniziale;
+  st=blank();st.cassa0=cassaIniziale;st.fido=fidoCC;
   for(const i of d.ipotesi){
     const o={};if(i.variazionePct!=null)o.pct=i.variazionePct;if(i.importoManuale!=null)o.man=i.importoManuale;st.ip[k(i.codice,i.anno)]=o}
   for(const g of d.sezioni)if(g.variazionePct!=null)st.gl[k(g.sezione,g.anno)]=g.variazionePct;
@@ -403,7 +409,7 @@ async function toApi(){
   const ipotesi=[];
   for(const kk in st.ip){const [c,y]=kk.split('|'),o=st.ip[kk];ipotesi.push({codice:c,anno:+y,variazionePct:o.pct??null,importoManuale:o.man??null})}
   const sezioni=Object.entries(st.gl).map(([kk,p])=>{const [s,y]=kk.split('|');return {sezione:s,anno:+y,variazionePct:p}});
-  await getJson(API+'/scenari/'+scenarioId+'/ipotesi',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cassaIniziale,ipotesi,sezioni})});
+  await getJson(API+'/scenari/'+scenarioId+'/ipotesi',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cassaIniziale,ipotesi,sezioni,fidoCC})});
   salvato=JSON.stringify(st);dirty=false;$('save').textContent='Salva';toast('Ipotesi salvate');
 }
 // Salva registra le ipotesi e, se ci sono, anche le modifiche della sezione «Base 2026» (che poi ricarica la pagina)

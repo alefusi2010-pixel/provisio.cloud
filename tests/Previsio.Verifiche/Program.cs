@@ -438,6 +438,28 @@ Console.WriteLine("Prospetto finanziario");
         && bpPrec.contoEconomico.All(r => r.valori.Length == bpPrec.colonne.Count) && bpPrec.statoPatrimoniale.All(r => r.valori.Length == bpPrec.colonne.Count)
         && bpPrec.indicatori.All(i => i.valori.Length == bpPrec.colonne.Count) && bpPrec.rating.Count == bpPrec.colonne.Count
         && Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bpPrec, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario).Length > 5000);
+    // interessi su c/c e SBF come voci proprie: entrano negli oneri finanziari, le rate dei mutui restano con gli interessi inclusi
+    var vociB = voci.Append(new(10, "INT_CC", "Interessi su c/c", "USC", "ric", null, 45, -30m, null, false)).ToList();
+    var bpB = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, vociB, ip, []));
+    var finB = bpB.contoEconomico.First(x => x.voce == "Proventi e oneri finanziari").valori; var finA = bp.contoEconomico.First(x => x.voce == "Proventi e oneri finanziari").valori;
+    Verifica("interessi c/c e SBF: negli oneri finanziari, base tolta dagli interessi dei mutui", Math.Abs(finB[1] - finA[1]) < 0.01m && bpB.ipotesi.Any(x => x.Contains("c/c e SBF")), $"{finA[1]} {finB[1]}");
+    // scoperto di c/c: nel primo anno usato per intero, poi gli interessi su c/c calano con la cassa che lo copre
+    var rF = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, vociB, ip, [], null, 400m));
+    var rN = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, vociB, ip, []));
+    var usoF = Previsio.Core.Prospetto.ProspettoFinanziario.Utilizzo(400m, 1000m, rF.totali[1].cassaInizio);
+    Verifica("scoperto: interessi c/c pieni il primo anno, poi in calo con la cassa", rF.valori["INT_CC"][2027] == -30m
+        && rF.valori["INT_CC"][2028] == Math.Round(-30m * usoF, 10) && usoF is > 0 and < 1 && rF.valori["INT_CC"][2030] > rF.valori["INT_CC"][2027]
+        && rN.valori["INT_CC"][2028] == -30m, $"{rF.valori["INT_CC"][2028]} {usoF}");
+    Verifica("scoperto: cassa coerente", rF.totali.All(t => t.cassaFine == t.cassaInizio + t.incassi + t.usciteOperative + t.straordinari));
+    Verifica("pagina: scoperto di c/c", html.Contains("id=\"fido0\"") && html.Contains("fidoCC"));
+    // mutui da IFM: interessi + quota capitale = rate, il debito scende della quota capitale
+    var rateIfm = Enumerable.Range(0, 13).Select(m => new Previsio.Core.Prospetto.RataIfm("M1", new DateTime(2027, 1, 1).AddMonths(m), 600m, null, null)).ToList();
+    rateIfm.Add(new("M1", new DateTime(2026, 12, 1), 1100m, null, null));
+    var mu = Previsio.Core.Prospetto.MutuiIfm.Calcola([new("M1", 0.12m, 12000m, new DateTime(2026, 12, 31))], rateIfm);
+    Verifica("mutui IFM: interessi + capitale = rate, residuo in calo", mu.Count == 2 && !mu.ContainsKey(2026) && mu[2027].interessi + mu[2027].capitale == mu[2027].rate && mu[2027].rate == 7200m
+        && mu[2027].residuoFine == 12000m - mu[2027].capitale && mu[2028].residuoFine < mu[2027].residuoFine && mu[2027].interessi > 0, string.Join(" ", mu.Select(x => $"{x.Key}:{x.Value}")));
+    var bpMu = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, vociB, ip, []), mu);
+    Verifica("mutui IFM: il business plan usa interessi e quota capitale del piano", bpMu.ipotesi.Any(x => x.Contains("IFM")), string.Join(" | ", bpMu.ipotesi));
     Verifica("punti di forza: solo affermazioni vere", Previsio.Core.Prospetto.BusinessPlan.PuntiDiForza(bp).All(f => f.Length > 10));
     Verifica("posta: indirizzi validati", Previsio.Web.Posta.Indirizzi("a@b.it, c@d.com") is { Count: 2 } && Previsio.Web.Posta.Indirizzi("non valido") is null && Previsio.Web.Posta.Indirizzi("") is null);
     Verifica("pagina: scelta del destinatario del business plan", html.Contains("id=\"bpDlg\"") && html.Contains("value=\"banca\"") && html.Contains("/business-plan/invia"));

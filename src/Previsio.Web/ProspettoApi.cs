@@ -33,7 +33,7 @@ public static class ProspettoApi
             var (basi, annoBil, fonteBil) = await BasiAsync(db, d);
             return Results.Json(new
             {
-                d.scenario, d.voci, d.ipotesi, d.sezioni, basi, bilancioBase = new { anno = annoBil, fonte = fonteBil },
+                d.scenario, d.voci, d.ipotesi, d.sezioni, basi, d.fidoCC, bilancioBase = new { anno = annoBil, fonte = fonteBil },
                 scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
                 admin = ctx.User.IsInRole("ADMIN"),
                 utente = Accesso.Utente(ctx)
@@ -289,16 +289,17 @@ public static class ProspettoApi
         if (bil is null) return (null, Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404));
         var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
         var (basi, _, _) = await BasiAsync(db, d with { basi = null });
-        var piano = BusinessPlan.Calcola(azienda, bil, d) with { basiDettaglio = basi };
+        var mutui = await MutuiIfm.LeggiAsync(db);
+        var piano = BusinessPlan.Calcola(azienda, bil, d, mutui) with { basiDettaglio = basi };
         foreach (var s in await P.ScenariAsync(db))
         {
             if (await DatiAsync(db, s.id) is not { } ds) continue;
-            var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
+            var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds, mutui);
             piano.scenari.Add(BusinessPlan.Confronto(ps));
         }
         // anche l'esercizio prima del bilancio di partenza, dalla contabilità (es. 2025 accanto al 2026 inserito a mano)
         if (annoBilancio is null && await ContabilitaAsync(db, bil.anno - 1) is { } prec && prec.voci.Count > 0)
-            piano = BusinessPlan.ConPrecedente(piano, BusinessPlan.Calcola(azienda, new BilancioBase(bil.anno - 1, prec.voci, prec.risultato), d));
+            piano = BusinessPlan.ConPrecedente(piano, BusinessPlan.Calcola(azienda, new BilancioBase(bil.anno - 1, prec.voci, prec.risultato), d, mutui));
         var dest = perBanca ? new DestinatarioBp(true, banca!.Trim()) : DestinatarioBp.Interno;
         var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, Accesso.Utente(ctx), t.Value, dest);
         var nt = t.Value.ToString().ToLowerInvariant();
