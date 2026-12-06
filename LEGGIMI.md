@@ -44,6 +44,12 @@ Lo script chiede il codice di registrazione che GitHub mostra in provisio.cloud 
 New self-hosted runner (la stringa dopo `--token`). Installa un secondo servizio in `C:\actions-runner-previsio`
 con etichetta `previsio-vps`; il runner di tariffe-it non viene toccato.
 
+## Esercizi passati del giornale Sysdat (`https://previsio.cloud/importa-esercizio`)
+Solo per gli amministratori. Si carica il file dell'esercizio (`previsio-esercizio-<anno>.json.gz`, preparato dal progetto BERP dal libro giornale di Sysdat):
+la simulazione fa tutti i controlli e il caricamento completo e poi lo annulla; se il riepilogo va bene, «Registra l'esercizio» lo scrive davvero.
+Si aggiungono solo i conti, le causali e i registri che mancano; un esercizio già presente non viene ricaricato e non si cancella niente.
+Il file contiene dati aziendali: non va nel repository.
+
 ## Diario Ruffini (`https://previsio.cloud/RUFFINI`)
 Calendario di interrogazioni e verifiche, pagine da studiare e test di 20 domande corretti da Claude. Si apre senza utente e password,
 back office compreso. Le tabelle (schema `ruffini`) le crea `db-init` alla pubblicazione. Per domande e correzioni serve la chiave di Claude
