@@ -81,13 +81,15 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // Le scritture via API richiedono la stessa origine (o l'header X-BERP che solo l'interfaccia di BERP manda):
-// insieme al cookie SameSite=Strict blocca le richieste da altri siti.
+// insieme al cookie SameSite=Strict blocca le richieste da altri siti. Eccezione: l'invio dei movimenti bancari dallo script
+// Import-Movimenti.ps1, che non usa il cookie ma la chiave Prospetto:ChiaveMovimenti (controllata dalla rotta).
 app.Use(async (ctx, next) =>
 {
     var p = ctx.Request.Path;
     if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
         && (p.StartsWithSegments("/api") || p.StartsWithSegments("/admin/api"))
-        && !Accesso.StessaOrigine(ctx.Request) && ctx.Request.Headers["X-BERP"] != "1")
+        && !Accesso.StessaOrigine(ctx.Request) && ctx.Request.Headers["X-BERP"] != "1"
+        && !(p == "/api/prospetto/movimenti/invio" && ctx.Request.Headers.ContainsKey("X-Chiave")))
     {
         ctx.Response.StatusCode = 403;
         return;

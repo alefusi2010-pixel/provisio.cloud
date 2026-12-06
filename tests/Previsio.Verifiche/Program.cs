@@ -560,6 +560,38 @@ Console.WriteLine("Prospetto finanziario");
         && Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2027, 6, 30), [new("C", -10m)]), voci, anniR) is not null
         && Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2027, 6, 30), [new("A", 10m)]), voci, anniR) is not null
         && Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2026, 6, 30), [new("A1", 10m)]), voci, anniR) is not null);
+    // andamento reale dai movimenti bancari (script Import-Movimenti.ps1): tipo → voce, segni e tipi esclusi
+    {
+        var vm = voci.Append(new(6, "GI", "Giroconti per sbaglio", "USC", "ric", null, 60, 0m, null, false)).Append(new(7, "SPEDIZ", "Spedizioni", "USC", "ric", null, 70, 0m, null, false)).ToList();
+        var tot = new List<Previsio.Core.Prospetto.TotaleTipo>
+        {
+            new("c", 50m, 1050m, 12), new("A1", 300m, 0m, 3), new("S", 10m, 40m, 1), new("GI", 5000m, 5000m, 4),
+            new("SPEDIZIONI", 0m, 70m, 2), new("ZZ", 0m, 99m, 1), new("", 0m, 123m, 7), new("X", 0m, 10m, 1)
+        };
+        var em = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vm, [new("X", "C", false)], tot);
+        decimal? Im(string c) => em.importi.FirstOrDefault(i => i.codice == c)?.importo;
+        Verifica("movimenti: uscite positive al netto, tipo uguale alla voce, alias e collegamento salvato", Im("C") == 1010m && Im("A1") == 300m && Im("SPEDIZ") == 70m, string.Join(" ", em.importi));
+        Verifica("movimenti: straordinari con il segno", Im("S") == -30m);
+        Verifica("movimenti: giroconti esclusi, tipi sconosciuti e non classificati segnalati", Im("GI") is null && em.esclusi.SequenceEqual(["GI"])
+            && em.nonAbbinati.SequenceEqual(["ZZ"]) && em.nonClassificati == 7 && em.nonClassificatiUscite == 123m);
+        var em2 = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vm, [new("A1", null, true)], [new("A1", 10m, 0m, 1), new("A", 5m, 0m, 1)]);
+        Verifica("movimenti: tipo escluso a mano e voce aggregata non abbinata", em2.importi.Count == 0 && em2.nonAbbinati.SequenceEqual(["A"]));
+        var anniM = Previsio.Core.Prospetto.MovimentiBanca.AnniRilevazione(sc);
+        var oggi = new DateTime(2026, 12, 6);
+        Verifica("movimenti: anni 2026–2030, data e importi controllati", anniM.SequenceEqual(new short[] { 2026, 2027, 2028, 2029, 2030 })
+            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), tot), anniM, oggi) is null
+            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2025, 12, 5), tot), anniM, oggi) is not null
+            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 20), tot), anniM, oggi) is not null
+            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), [new("C", -1m, 0m, 1)]), anniM, oggi) is not null
+            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), []), anniM, oggi) is not null);
+        Verifica("movimenti: rilevazione 2026 accettata dall'andamento reale", Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2026, 6, 30), [new("A1", 10m)]), voci, anniM) is null);
+        var k32 = new string('k', 32);
+        Verifica("movimenti: chiave dello script", Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, k32) && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, k32 + "x")
+            && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida("corta", "corta") && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(null, "") && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, null));
+        Verifica("movimenti: collegamenti validati", Previsio.Core.Prospetto.MovimentiBanca.ValidaCollegamenti(new([new("FO", "C", false), new("GI", null, true)]), voci) is null
+            && Previsio.Core.Prospetto.MovimentiBanca.ValidaCollegamenti(new([new("FO", "A", false)]), voci) is not null);
+        Verifica("pagina: abbinamenti dei movimenti bancari e anno base nell'andamento reale", html.Contains("id=\"movTab\"") && html.Contains("/movimenti") && html.Contains("min=\"2026-01-01\""));
+    }
     Verifica("pagina: sezioni apribili e andamento reale", html.Contains("id=\"rea\"") && html.Contains("/consuntivi") && System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"apri\">").Count == 3);
     Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?"));
 }

@@ -157,13 +157,20 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
   <div class="bar-tools">
     <div class="g">
       <label class="small mut">Rilevazione <select id="reaSel" aria-label="Rilevazioni salvate"></select></label>
-      <label class="small mut">Data <input type="date" id="reaData" min="2027-01-01" max="2030-12-31" style="font:15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label>
+      <label class="small mut">Data <input type="date" id="reaData" min="2026-01-01" max="2030-12-31" style="font:15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label>
     </div>
     <div class="g"><button id="reaSalva" class="primario" hidden>Salva rilevazione</button></div>
   </div>
   <div class="rea-k" id="reaK"></div>
   <div class="scroll"><table id="reaTab"></table></div>
   <div class="note" id="reaNote"></div>
+  <div id="mov" hidden style="margin-top:18px">
+    <h3 style="margin:0 0 4px">Aggiornamento automatico dai movimenti bancari</h3>
+    <p class="mut small" id="movStato"></p>
+    <p class="mut small">Ogni mattina lo script dell'import movimenti manda i totali dal 1° gennaio per tipo di movimento: qui scegli a quale voce va ogni tipo. Un tipo senza voce non viene contato. Quando salvi, l'ultima rilevazione automatica si ricalcola subito.</p>
+    <div class="bar-tools"><div class="g"></div><div class="g"><button id="movSalva" class="primario" hidden>Salva abbinamenti</button></div></div>
+    <div class="scroll"><table id="movTab"></table></div>
+  </div>
 </details></div></div>
 <div class="band" style="padding-top:0" id="bas" hidden><div class="wrap"><details class="apri">
   <summary><h2 id="basTit">Base 2026 delle voci di cassa</h2><span class="small mut">Da dove parte il primo anno di ogni voce ricorrente</span></summary>
@@ -483,6 +490,7 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
 
 // Andamento reale: importi effettivi dal 1° gennaio a una data (prospetto.Consuntivi) contro il target dell'anno dello scenario in pagina
 let reaRighe=[], reaData='', reaVal={}, reaSporco=false, reaPronto=false;
+const REA_ANNI=[YEARS[0]-1,...YEARS];
 const gg=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
 function reaQuota(d){const t=new Date(d+'T00:00:00Z'),y=t.getUTCFullYear(),inizio=Date.UTC(y,0,1);
   return (Math.round((t-inizio)/864e5)+1)/((y%4===0&&y%100!==0)||y%400===0?366:365)}
@@ -495,9 +503,11 @@ function renderRea(R){
   $('reaData').value=reaData;
   $('reaSalva').hidden=!puoScrivere;$('reaSalva').textContent='Salva rilevazione'+(reaSporco?' *':'');
   const y=+reaData.slice(0,4);
-  if(!YEARS.includes(y)){$('reaK').innerHTML='';$('reaTab').innerHTML='';$('reaNote').textContent='Scegli una data tra il '+YEARS[0]+' e il '+YEARS[YEARS.length-1]+'.';return}
+  if(!REA_ANNI.includes(y)){$('reaK').innerHTML='';$('reaTab').innerHTML='';$('reaNote').textContent='Scegli una data tra il '+REA_ANNI[0]+' e il '+YEARS[YEARS.length-1]+'.';return}
+  // anno prima del prospetto (es. 2026): il target è la base delle voci (sezione «Base 2026»)
+  const suBase=y<YEARS[0];
   const q=reaQuota(reaData), pc=x=>x==null||!isFinite(x)?'—':(x).toLocaleString('it-IT',{maximumFractionDigits:1})+'%';
-  const tgt=v=>v.s==='STR'?R.val[k(v.c,y)]:Math.abs(R.val[k(v.c,y)]);
+  const tgt=v=>{const x=suBase?(baseDi(v)||0):R.val[k(v.c,y)];return v.s==='STR'?x:Math.abs(x)};
   const foglie=voci.filter(v=>v.t!=='agg');
   const rv=c=>reaVal[c]??null;
   const somma=l=>l.reduce((t,v)=>t+(rv(v.c)??0),0);
@@ -523,7 +533,7 @@ function renderRea(R){
   const nt=tot.INC.t-tot.USC.t, nr=tot.INC.r-tot.USC.r;
   b+=riga('Cassa netta operativa (incassi − uscite)',nt,nr,1,null,'tot');
   b+=riga('Variazione di cassa (con gli straordinari)',nt+tot.STR.t,nr+tot.STR.r,1,null,'tot');
-  $('reaTab').innerHTML=`<thead><tr><th>Voce</th><th>Target ${y}</th><th>Atteso al ${gg(reaData).slice(0,5)}</th><th>Reale al ${gg(reaData).slice(0,5)}</th><th>% del target</th><th>Scostamento sull'atteso</th></tr></thead><tbody>${b}</tbody>`;
+  $('reaTab').innerHTML=`<thead><tr><th>Voce</th><th>${suBase?'Base':'Target'} ${y}</th><th>Atteso al ${gg(reaData).slice(0,5)}</th><th>Reale al ${gg(reaData).slice(0,5)}</th><th>% del target</th><th>Scostamento sull'atteso</th></tr></thead><tbody>${b}</tbody>`;
   const kp=(n,t,r,verso)=>{const p=t?r/Math.abs(t)*100:null,ok=verso*(r-t*q)>=0;return `<div><span>${n}</span><b class="${ok?'up':'dn'}">${pc(p)}</b><span>del target ${y} · atteso ${pc(q*100)}</span></div>`};
   $('reaK').innerHTML=`<div><span>Anno trascorso al ${gg(reaData)}</span><b>${pc(q*100)}</b><span>${Math.round(q*((y%4===0&&y%100!==0)||y%400===0?366:365))} giorni</span></div>`
     +kp('Incassi',tot.INC.t,tot.INC.r,1)+kp('Uscite operative',tot.USC.t,tot.USC.r,-1)
@@ -550,10 +560,37 @@ async function reaInit(){
   if(!voci.length)return;
   try{await reaLeggi()}catch(e){return}
   const dates=reaDate(),oggi=new Date().toISOString().slice(0,10);
-  reaCaricaData(dates[0]||(YEARS.includes(+oggi.slice(0,4))?oggi:YEARS[0]+'-03-31'));
-  reaPronto=true;$('rea').hidden=false;renderRea(calc());
+  reaCaricaData(dates[0]||(REA_ANNI.includes(+oggi.slice(0,4))?oggi:YEARS[0]+'-03-31'));
+  reaPronto=true;$('rea').hidden=false;renderRea(calc());movCarica();
 }
 window.addEventListener('beforeunload',e=>{if(reaSporco){e.preventDefault();e.returnValue=''}});
+
+// Abbinamenti tipo di movimento bancario → voce (GET/PUT /api/prospetto/movimenti); gli importi arrivano dallo script Import-Movimenti.ps1
+let movD=null, movCol={}, movSporco=false;
+const SEZN={INC:'Incassi',USC:'Uscite operative',STR:'Gestione straordinaria'};
+function movRender(){
+  const D=movD;if(!D)return;
+  const u=D.ultimo, ro=!D.scrittura;
+  let t=u?`Ultimo invio: rilevazione del ${gg(u.data)}, ricevuta il ${new Date(u.ricevutoIl).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}, ${u.movimenti.toLocaleString('it-IT')} movimenti.`
+    :(D.attivo?'Nessun invio ricevuto finora.':'Non ancora attivo: manca la chiave dello script nella configurazione del server.');
+  if(u&&D.nonAbbinati.length)t+=` Tipi senza voce, non contati: ${D.nonAbbinati.join(', ')}.`;
+  if(u&&D.nonClassificati)t+=` Movimenti ancora senza tipo nell'import: ${D.nonClassificati.toLocaleString('it-IT')} (uscite ${eur(D.nonClassificatiUscite)}).`;
+  $('movStato').textContent=t;
+  $('movSalva').hidden=ro||!D.tipi.length;$('movSalva').textContent='Salva abbinamenti'+(movSporco?' *':'');
+  if(!D.tipi.length){$('movTab').innerHTML='';return}
+  const opz=c=>{const x=movCol[c];let h=`<option value="-"${x.escluso||!x.codice?' selected':''}>— non contare —</option>`;
+    for(const s of ['INC','USC','STR'])h+=`<optgroup label="${SEZN[s]}">`+D.voci.filter(v=>v.sezione===s).map(v=>`<option value="${esc(v.codice)}"${!x.escluso&&x.codice===v.codice?' selected':''}>${esc(v.nome)}</option>`).join('')+'</optgroup>';return h};
+  $('movTab').innerHTML=`<thead><tr><th style="text-align:left">Tipo</th><th style="text-align:left">Voce del prospetto</th><th>Movimenti</th><th>Entrate</th><th>Uscite</th></tr></thead><tbody>`
+    +D.tipi.map(x=>`<tr><td>${esc(x.tipo)}</td><td><select data-mov="${esc(x.tipo)}"${ro?' disabled':''} aria-label="Voce per ${esc(x.tipo)}">${opz(x.tipo)}</select></td><td>${x.movimenti.toLocaleString('it-IT')}</td><td>${eur(x.entrate)}</td><td>${eur(x.uscite)}</td></tr>`).join('')+'</tbody>';
+}
+async function movCarica(){
+  try{movD=await getJson(API+'/movimenti')}catch(e){return}
+  movCol={};for(const x of movD.tipi)movCol[x.tipo]={tipo:x.tipo,codice:x.codice,escluso:x.escluso};movSporco=false;$('mov').hidden=false;movRender()}
+$('movTab').addEventListener('change',e=>{const c=e.target.dataset.mov;if(!c)return;const v=e.target.value;movCol[c]={tipo:c,codice:v==='-'?null:v,escluso:v==='-'};movSporco=true;movRender()});
+$('movSalva').onclick=async()=>{
+  try{await getJson(API+'/movimenti',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({collegamenti:Object.values(movCol)})});
+    await movCarica();await reaLeggi();reaCaricaData(reaData);renderRea(calc());toast('Abbinamenti salvati, ultima rilevazione ricalcolata')}catch(e){toast(e.message)}};
+window.addEventListener('beforeunload',e=>{if(movSporco){e.preventDefault();e.returnValue=''}});
 
 (async()=>{
   try{await fromApi()}catch(e){if(e.message!=='401'){$('vuoto').hidden=false;$('vuotoTxt').textContent='Dati non disponibili: '+e.message}}
