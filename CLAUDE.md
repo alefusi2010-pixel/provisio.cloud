@@ -66,6 +66,10 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   base = macrocategoria × (1 + IVA) × quota (peso di `valoreBase` tra le voci della stessa macrocategoria), incassi +, uscite −; senza macrocategoria `importo2026` o `valoreBase`.
   Il primo anno (2027) = base × (1 + % voce + % sezione) o importo fisso; le puntuali restano `valoreBase`. `ProspettoApi.DatiAsync` aggiunge le basi a `DatiProspetto.basi`,
   la pagina le riceve in `basi` da `GET /api/prospetto` (`baseDi()` in `calc()`). Con bilancio 2026 e basi, il business plan misura la crescita dal 2026.
+  Le sezioni in fondo («Andamento reale», «Base 2026», «Collegamento con IFM») sono `<details class="apri">` chiuse all'apertura della pagina.
+  Andamento reale (sezione sopra «Base 2026», `GET/PUT /api/prospetto/consuntivi`, `src/Previsio.Core/Prospetto/Consuntivi.cs`, tabella `prospetto.Consuntivi`, `database/54_consuntivi.sql`):
+  per una data dell'anno si scrivono gli importi effettivi per voce dal 1° gennaio (IVA inclusa, positivi per incassi e uscite, con il segno per gli straordinari);
+  la pagina (`renderRea()` nel blocco principale, usa `calc()`) li confronta con il target dell'anno dello scenario in pagina: % raggiunta e atteso lineare alla data. Un importo tolto resta come riga NULL.
   Collegamento con IFM (sezione in fondo alla pagina, `GET/PUT /api/prospetto/ifm`): ogni voce di IFM si abbina a una voce del prospetto (`prospetto.CollegamentiIfm`,
   attivazione e scenario in `prospetto.CollegamentoIfm`, `database/52_collegamento_ifm.sql`). Se attivo, `/admin/api/ifm/dati/entrate_mensili|costi_mensili`
   restituisce gli anni del prospetto riscalati sul totale annuo del prospetto con la stagionalità di IFM (`CollegamentoIfm.Applica`); le tabelle `ifm.*` non cambiano.

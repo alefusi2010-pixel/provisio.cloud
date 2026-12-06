@@ -205,6 +205,24 @@ public static class ProspettoApi
             return Results.Json(new { ok = true });
         }).RequireAuthorization(Accesso.Scrittura);
 
+        // andamento reale: importi effettivi per voce, cumulati dal 1° gennaio a una data, da confrontare con il target dell'anno
+        api.MapGet("/consuntivi", async (Db db, HttpContext ctx) => Results.Json(new
+        {
+            righe = (await Consuntivi.LeggiAsync(db)).Where(x => x.importo is not null)
+                .Select(x => new { data = x.data.ToString("yyyy-MM-dd"), x.codice, x.importo }),
+            scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE")
+        }));
+
+        api.MapPut("/consuntivi", async (SalvaConsuntivi req, Db db, HttpContext ctx) =>
+        {
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            var anni = Enumerable.Range(d.scenario.annoBase, d.scenario.annoFine - d.scenario.annoBase + 1).Select(a => (short)a).ToList();
+            if (Consuntivi.Valida(req, d.voci, anni) is { } err) return Errore(err);
+            await Consuntivi.SalvaAsync(db, req, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-consuntivi", $"{req.data:yyyy-MM-dd}: {req.importi?.Count(i => i.importo is not null) ?? 0} importi");
+            return Results.Json(new { ok = true });
+        }).RequireAuthorization(Accesso.Scrittura);
+
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
         api.MapPost("/importa", async (HttpRequest r, Db db, HttpContext ctx) =>
