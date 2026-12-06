@@ -64,7 +64,10 @@ async function loadAll(){
   render();pollPrep();
 }
 let prepTimer=null;
-function pollPrep(){clearTimeout(prepTimer);if(S.materiali.some(m=>m.stato==="IN_PREPARAZIONE"))prepTimer=setTimeout(async()=>{try{await loadMateriali()}catch(e){}if(!S.test)render();else renderMatList();pollPrep()},4000)}
+// lo stato delle schede si aggiorna sempre: ogni 4 s mentre qualcosa è in preparazione, altrimenti ogni 30 s e quando si torna sulla pagina
+function pollPrep(){clearTimeout(prepTimer);const busy=S.materiali.some(m=>m.stato==="IN_PREPARAZIONE");prepTimer=setTimeout(refreshMat,busy?4000:30000)}
+async function refreshMat(){const prima=JSON.stringify(S.materiali);try{await loadMateriali()}catch(e){}if(JSON.stringify(S.materiali)!==prima){if(!S.test)render();else renderMatList()}pollPrep()}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshMat()});
 
 /* ---------- navigazione ---------- */
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.v));
