@@ -88,6 +88,13 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Andamento reale (sezione sopra «Base 2026», `GET/PUT /api/prospetto/consuntivi`, `src/Previsio.Core/Prospetto/Consuntivi.cs`, tabella `prospetto.Consuntivi`, `database/54_consuntivi.sql`):
   per una data dell'anno si scrivono gli importi effettivi per voce dal 1° gennaio (IVA inclusa, positivi per incassi e uscite, con il segno per gli straordinari);
   la pagina (`renderRea()` nel blocco principale, usa `calc()`) li confronta con il target dell'anno dello scenario in pagina: % raggiunta e atteso lineare alla data. Un importo tolto resta come riga NULL.
+  Si possono salvare anche rilevazioni dell'anno prima del prospetto (2026, `MovimentiBanca.AnniRilevazione`): lì il target è la base della voce (`baseDi()`).
+  Movimenti bancari (`src/Previsio.Core/Prospetto/MovimentiBanca.cs`, `database/56_movimenti_banca.sql`): lo script esterno Import-Movimenti.ps1 manda ogni mattina
+  a `POST /api/prospetto/movimenti/invio` (senza accesso, header `X-Chiave` = `Prospetto:ChiaveMovimenti`, esente dal controllo di origine in `Program.cs`) gli importi
+  giorno per giorno e per TipoInterno (entrate, uscite positive) in `prospetto.MovimentiGiorno` (chiave data + tipo: un giorno rimandato sostituisce il precedente, i tipi spariti vanno a zero;
+  lo script rimanda gli ultimi 40 giorni). Per ogni anno toccato i totali dal 1° gennaio all'ultimo giorno con movimenti passano da `Abbina` alle voci (collegamento in `prospetto.CollegamentiMovimenti`, altrimenti voce con lo stesso codice,
+  `GI` escluso, `SPEDIZIONI`→`SPEDIZ`) e e si salvano in `prospetto.Consuntivi` alla data di quel giorno, con `aggiornatoDa = 'import movimenti'`; ogni invio resta in `prospetto.InviiMovimenti`.
+  Abbinamenti nella stessa sezione (`GET/PUT /api/prospetto/movimenti`, blocco `#mov`): al salvataggio l'ultima rilevazione si ricalcola.
   Collegamento con IFM (sezione in fondo alla pagina, `GET/PUT /api/prospetto/ifm`): ogni voce di IFM si abbina a una voce del prospetto (`prospetto.CollegamentiIfm`,
   attivazione e scenario in `prospetto.CollegamentoIfm`, `database/52_collegamento_ifm.sql`). Se attivo, `/admin/api/ifm/dati/entrate_mensili|costi_mensili`
   restituisce gli anni del prospetto riscalati sul totale annuo del prospetto con la stagionalità di IFM (`CollegamentoIfm.Applica`); le tabelle `ifm.*` non cambiano.

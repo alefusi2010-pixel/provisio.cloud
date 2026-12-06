@@ -74,6 +74,17 @@ In alternativa, senza entrare nel server: in GitHub (provisio.cloud → Settings
 `aggiorna.ps1` scrive la sezione `Posta` (con una copia di sicurezza) e riavvia il sito. Microsoft 365: `smtp.office365.com`; Google Workspace: `smtp.gmail.com`
 con una password per le app; Aruba: `smtps.aruba.it` (porta 587 se disponibile, la 465 non è supportata).
 
+## Movimenti bancari nell'Andamento reale del prospetto
+Lo script `Import-Movimenti.ps1` (import giornaliero dei movimenti bancari, fuori da questo repository) dopo l'import manda a
+`POST /api/prospetto/movimenti/invio` gli importi giorno per giorno e per tipo di movimento (un giorno rimandato sostituisce il precedente);
+Previsio somma i giorni dal 1° gennaio, li abbina alle voci del prospetto e salva la rilevazione dell'ultimo giorno nell'«Andamento reale» (abbinamenti modificabili nella stessa sezione). Serve una chiave di almeno 32 caratteri,
+uguale nello script (file `chiave-previsio.txt` accanto allo script) e nella configurazione del server, `C:\Previsio\config\appsettings.Production.json`:
+```
+"Prospetto": { "ChiaveMovimenti": "..." }
+```
+Dopo la modifica riavvia il pool `Previsio` in IIS. In alternativa, senza entrare nel server: crea il segreto GitHub `CHIAVE_MOVIMENTI`
+(provisio.cloud → Settings → Secrets and variables → Actions) e rilancia il workflow «Pubblicazione». Senza chiave l'invio è rifiutato.
+
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
 contabilizzazione automatica di ammortamenti e ratei/risconti, assistente AI. BERP lo dice con un messaggio chiaro

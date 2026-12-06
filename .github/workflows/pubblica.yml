@@ -37,4 +37,5 @@ jobs:
           POSTA_UTENTE: ${{ secrets.POSTA_UTENTE }}
           POSTA_PASSWORD: ${{ secrets.POSTA_PASSWORD }}
           POSTA_MITTENTE: ${{ secrets.POSTA_MITTENTE }}
+          CHIAVE_MOVIMENTI: ${{ secrets.CHIAVE_MOVIMENTI }}
         run: .\deploy\aggiorna.ps1

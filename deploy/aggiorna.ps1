@@ -57,6 +57,22 @@ if ($env:RUFFINI_CHIAVE_API) {
     }
 }
 
+# Chiave dello script Import-Movimenti.ps1 (movimenti bancari → Andamento reale del prospetto): se il segreto GitHub
+# CHIAVE_MOVIMENTI è impostato la scrivo in appsettings.Production.json (Prospetto:ChiaveMovimenti), dopo una copia di sicurezza.
+if ($env:CHIAVE_MOVIMENTI) {
+    $fileConfig = "$Cartella\config\appsettings.Production.json"
+    $conf = Get-Content $fileConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $attuale = if ($conf.PSObject.Properties['Prospetto']) { $conf.Prospetto.ChiaveMovimenti } else { $null }
+    if ($attuale -ne $env:CHIAVE_MOVIMENTI) {
+        Copy-Item $fileConfig "$fileConfig.$(Get-Date -Format 'yyyyMMdd-HHmmss').copia" -Force
+        if (-not $conf.PSObject.Properties['Prospetto']) { $conf | Add-Member -NotePropertyName Prospetto -NotePropertyValue ([pscustomobject]@{}) }
+        if ($conf.Prospetto.PSObject.Properties['ChiaveMovimenti']) { $conf.Prospetto.ChiaveMovimenti = $env:CHIAVE_MOVIMENTI }
+        else { $conf.Prospetto | Add-Member -NotePropertyName ChiaveMovimenti -NotePropertyValue $env:CHIAVE_MOVIMENTI }
+        [System.IO.File]::WriteAllText($fileConfig, ($conf | ConvertTo-Json -Depth 32), (New-Object System.Text.UTF8Encoding $false))
+        Write-Host 'Chiave dello script dei movimenti bancari aggiornata nella configurazione.'
+    }
+}
+
 # Account di posta per l'invio dei business plan: se i segreti GitHub POSTA_HOST, POSTA_UTENTE, POSTA_PASSWORD e POSTA_MITTENTE
 # (facoltativo POSTA_PORTA, predefinita 587) sono impostati, li scrivo in appsettings.Production.json (sezione Posta), dopo una copia di sicurezza.
 # Le credenziali non passano mai dal repository né dai log.

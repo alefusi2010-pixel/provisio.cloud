@@ -226,12 +226,67 @@ public static class ProspettoApi
         api.MapPut("/consuntivi", async (SalvaConsuntivi req, Db db, HttpContext ctx) =>
         {
             if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
-            var anni = Enumerable.Range(d.scenario.annoBase, d.scenario.annoFine - d.scenario.annoBase + 1).Select(a => (short)a).ToList();
-            if (Consuntivi.Valida(req, d.voci, anni) is { } err) return Errore(err);
+            if (Consuntivi.Valida(req, d.voci, MovimentiBanca.AnniRilevazione(d.scenario)) is { } err) return Errore(err);
             await Consuntivi.SalvaAsync(db, req, Accesso.Utente(ctx));
             await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-consuntivi", $"{req.data:yyyy-MM-dd}: {req.importi?.Count(i => i.importo is not null) ?? 0} importi");
             return Results.Json(new { ok = true });
         }).RequireAuthorization(Accesso.Scrittura);
+
+        // andamento reale dai movimenti bancari: lo script Import-Movimenti.ps1 manda ogni mattina gli importi giorno per giorno e per tipo
+        // (POST /invio con la chiave Prospetto:ChiaveMovimenti nell'header X-Chiave, senza accesso); qui si vedono e si cambiano i collegamenti tipo → voce
+        api.MapGet("/movimenti", async (Db db, HttpContext ctx, IConfiguration conf) =>
+        {
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            var salvati = await MovimentiBanca.CollegamentiAsync(db);
+            var u = await MovimentiBanca.UltimoAsync(db);
+            var al = await MovimentiBanca.UltimoGiornoAsync(db);
+            var tot = al is null ? [] : await MovimentiBanca.TotaliAsync(db, al.Value);
+            var esito = MovimentiBanca.Abbina(d.voci, salvati, tot);
+            var tipi = tot.Where(t => !string.IsNullOrWhiteSpace(t.tipo)).Select(t => t.tipo!.Trim().ToUpperInvariant())
+                .Concat(salvati.Select(s => s.tipo)).Distinct().OrderBy(t => t, StringComparer.Ordinal).ToList();
+            return Results.Json(new
+            {
+                attivo = (conf["Prospetto:ChiaveMovimenti"]?.Length ?? 0) >= 32,
+                ultimo = u is null ? null : new { ricevutoIl = DateTime.SpecifyKind(u.ricevutoIl, DateTimeKind.Utc), dal = u.dal.ToString("yyyy-MM-dd"), al = u.al.ToString("yyyy-MM-dd"), u.movimenti },
+                rilevazione = al?.ToString("yyyy-MM-dd"),
+                esito.nonAbbinati, esito.nonClassificati, esito.nonClassificatiUscite,
+                tipi = tipi.Select(t =>
+                {
+                    var c = MovimentiBanca.Effettivo(t, d.voci, salvati);
+                    var x = tot.Where(y => (y.tipo ?? "").Trim().ToUpperInvariant() == t).ToList();
+                    return new { tipo = t, c.codice, c.escluso, salvato = salvati.Any(s => s.tipo == t), entrate = x.Sum(y => y.entrate), uscite = x.Sum(y => y.uscite), movimenti = x.Sum(y => y.movimenti) };
+                }),
+                voci = d.voci.Where(v => v.tipo != P.Aggregato).Select(v => new { v.codice, v.nome, v.sezione }),
+                scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE")
+            });
+        });
+
+        api.MapPut("/movimenti", async (SalvaCollegamentiMovimenti req, Db db, HttpContext ctx) =>
+        {
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            if (MovimentiBanca.ValidaCollegamenti(req, d.voci) is { } err) return Errore(err);
+            await MovimentiBanca.SalvaCollegamentiAsync(db, req, Accesso.Utente(ctx));
+            var esito = await MovimentiBanca.RicalcolaUltimoAsync(db, d.voci);
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-movimenti", $"{req.collegamenti?.Count ?? 0} collegamenti");
+            return Results.Json(new { ok = true, importi = esito?.importi.Count ?? 0 });
+        }).RequireAuthorization(Accesso.Scrittura);
+
+        app.MapPost("/api/prospetto/movimenti/invio", async (InvioMovimenti req, Db db, HttpContext ctx, IConfiguration conf) =>
+        {
+            if (!MovimentiBanca.ChiaveValida(conf["Prospetto:ChiaveMovimenti"], ctx.Request.Headers["X-Chiave"].ToString()))
+                return Errore("Chiave mancante o non valida.", 401);
+            if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
+            if (MovimentiBanca.Valida(req, MovimentiBanca.AnniRilevazione(d.scenario), DateTime.Today) is { } err) return Errore(err);
+            var esito = await MovimentiBanca.RegistraAsync(db, req, d.voci);
+            var date = req.giorni!.Select(g => g.data!.Value.Date).ToList();
+            await Accesso.Registro(db, MovimentiBanca.Utente, "prospetto-movimenti-invio", $"{date.Min():yyyy-MM-dd}–{date.Max():yyyy-MM-dd}: {req.giorni!.Count} righe, {esito.nonAbbinati.Count} tipi non abbinati");
+            return Results.Json(new
+            {
+                dal = date.Min().ToString("yyyy-MM-dd"), al = date.Max().ToString("yyyy-MM-dd"), righe = req.giorni!.Count,
+                voci = esito.importi.Select(i => new { i.codice, i.importo }),
+                esito.nonAbbinati, esito.esclusi, esito.nonClassificati, esito.nonClassificatiUscite
+            });
+        }).AllowAnonymous();
 
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
