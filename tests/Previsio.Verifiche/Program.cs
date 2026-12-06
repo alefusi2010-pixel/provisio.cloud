@@ -487,6 +487,8 @@ Console.WriteLine("Prospetto finanziario");
     var ipR = ip.Append(new("RATA", 2027, null, -999m)).Append(new("RATA", 2030, 10m, null)).ToList();
     var rR = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, vociR, ipR, [], null, null, new Dictionary<int, decimal> { [2027] = 80m, [2028] = 60m, [2029] = 40m }));
     Verifica("rate mutui da IFM", rR.valori["RATA"][2027] == -80m && rR.valori["RATA"][2029] == -40m && rR.valori["RATA"][2030] == -44m, string.Join(" ", rR.valori["RATA"].Values));
+    Verifica("pagina: sessione scaduta durante un salvataggio non perde le modifiche", html.Contains("throw pvScaduto()") && html.Contains("accesso-fatto.html")
+        && File.Exists(Path.Combine(dir, "prospetto_finanziario", "accesso-fatto.html")));
     Verifica("pagina: rate mutui da IFM", html.Contains("rateMutui[y]") && html.Contains("d.rateMutui"));
     Verifica("pagina: scoperto di c/c", html.Contains("id=\"fido0\"") && html.Contains("fidoCC"));
     // mutui da IFM: interessi + quota capitale = rate, il debito scende della quota capitale
