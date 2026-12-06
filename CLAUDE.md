@@ -41,7 +41,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   a quanto rimette il CSV della simulazione (`IncassiFatture.Pianifica`, quote salvate nel `.json` della simulazione): incassi di fatture di altri anni e righe escluse restano;
   con la casella «Storno totale» (`totale`, quote null) si storna tutta la parte incassi clienti. Mai cancellarli.
 - Esercizi storici (`/importa-esercizio`, solo ADMIN, `src/Previsio.Web/EsercizioStoricoApi.cs`, logica in `src/Previsio.Core/Berp/EsercizioStorico.cs`):
-  upload di un file JSON (anche `.json.gz`) con un esercizio passato del giornale Sysdat, preparato dal progetto BERP (`tools/import-sysdat/previsio_esercizio.py`, formato `previsio-esercizio-1`).
+  upload di un file JSON (anche `.json.gz`) con un esercizio passato del giornale Sysdat, preparato con `strumenti/import-sysdat/previsio_esercizio.py` (formato `previsio-esercizio-1`).
   Prima la simulazione (caricamento completo in transazione, poi annullato), poi «Registra» con conferma dell'anno. Aggiunge solo conti, voci CEE, causali e registri che mancano;
   scrive registrazioni e righe, registro IVA storico, prima nota di tesoreria (`PrimaNotaStorico`), liquidazioni, fatture ricevute e stock/variazioni dei finanziamenti già esistenti.
   Rifiuta il file se l'esercizio ha già registrazioni, registro IVA, prima nota o liquidazioni, o se gli id del file sono già usati: non cancella e non modifica niente. L'esercizio nasce chiuso (`stato = 'C'`).
@@ -87,6 +87,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Collegamento con IFM (sezione in fondo alla pagina, `GET/PUT /api/prospetto/ifm`): ogni voce di IFM si abbina a una voce del prospetto (`prospetto.CollegamentiIfm`,
   attivazione e scenario in `prospetto.CollegamentoIfm`, `database/52_collegamento_ifm.sql`). Se attivo, `/admin/api/ifm/dati/entrate_mensili|costi_mensili`
   restituisce gli anni del prospetto riscalati sul totale annuo del prospetto con la stagionalità di IFM (`CollegamentoIfm.Applica`); le tabelle `ifm.*` non cambiano.
+- `strumenti/import-sysdat/`: script Python che leggono il giornale Sysdat (export `.xlsx` o stampa PDF, `giornale_pdf.py`) e preparano il file per «Importa esercizio» (`previsio_esercizio.py`) e gli script SQL dell'installazione BERP. Girano fuori dal sito; nessun dato nella cartella (`.gitignore`), istruzioni in `strumenti/import-sysdat/LEGGIMI.md`. La CI controlla la sintassi.
 - `tests/Previsio.Verifiche`: verifiche senza database (`dotnet run --project tests/Previsio.Verifiche`).
 
 ## Comandi

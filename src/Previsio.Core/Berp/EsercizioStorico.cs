@@ -9,7 +9,7 @@ namespace Previsio.Core.Berp;
 
 /// <summary>
 /// Caricamento di un esercizio storico del gestionale precedente (Sysdat) da un file JSON preparato fuori dal sito
-/// (strumento previsio_esercizio.py del progetto BERP): piano dei conti, causali e registri che mancano, registrazioni con le righe,
+/// (strumenti/import-sysdat/previsio_esercizio.py): piano dei conti, causali e registri che mancano, registrazioni con le righe,
 /// registro IVA, prima nota di tesoreria, liquidazioni IVA, fatture ricevute e finanziamenti di quell'anno.
 /// Regole: si aggiunge solo ciò che manca; se l'esercizio ha già registrazioni (o registro IVA, prima nota, liquidazioni) il file
 /// viene rifiutato; non si cancella né si modifica niente di esistente. Tutto in una transazione: entra tutto o niente.
