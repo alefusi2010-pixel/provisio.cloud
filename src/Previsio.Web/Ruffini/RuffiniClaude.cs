@@ -19,6 +19,8 @@ public sealed class RuffiniClaude
         .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
     string Modello => cfg["Ruffini:Modello"] is { Length: > 0 } m ? m : "claude-opus-5-5";
     public bool Configurato => Chiave is not null;
+    /// <summary>Limiti di ogni singola chiamata a Claude (vedi ChiediAsync).</summary>
+    public static readonly TimeSpan DurataMassima = TimeSpan.FromMinutes(12), SilenzioMassimo = TimeSpan.FromMinutes(3);
 
     AnthropicClient Client() => new() { ApiKey = Chiave ?? throw new InvalidOperationException("Manca la chiave di Claude (Ruffini:ChiaveApi nella configurazione del server).") };
 
@@ -33,10 +35,26 @@ public sealed class RuffiniClaude
         };
         var sb = new StringBuilder();
         string? stop = null;
-        await foreach (var ev in Client().Messages.CreateStreaming(p, ct))
+        // Due limiti per chiamata, così un flusso bloccato diventa un errore visibile invece di una rotellina infinita:
+        // durata massima complessiva e silenzio massimo tra un evento e l'altro.
+        using var totale = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        totale.CancelAfter(DurataMassima);
+        using var silenzio = CancellationTokenSource.CreateLinkedTokenSource(totale.Token);
+        silenzio.CancelAfter(SilenzioMassimo);
+        try
         {
-            if (ev.TryPickContentBlockDelta(out var d) && d.Delta.TryPickText(out var t)) sb.Append(t.Text);
-            else if (ev.TryPickDelta(out var md) && md.Delta.StopReason is { } sr) stop = sr.ToString();
+            await foreach (var ev in Client().Messages.CreateStreaming(p, silenzio.Token))
+            {
+                silenzio.CancelAfter(SilenzioMassimo);
+                if (ev.TryPickContentBlockDelta(out var d) && d.Delta.TryPickText(out var t)) sb.Append(t.Text);
+                else if (ev.TryPickDelta(out var md) && md.Delta.StopReason is { } sr) stop = sr.ToString();
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(totale.IsCancellationRequested
+                ? $"Claude non ha finito entro {DurataMassima.TotalMinutes:0} minuti: riprova."
+                : $"Claude ha smesso di rispondere per più di {SilenzioMassimo.TotalMinutes:0} minuti: riprova.");
         }
         if (stop is not null && stop.Contains("refusal", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Claude ha rifiutato la richiesta.");

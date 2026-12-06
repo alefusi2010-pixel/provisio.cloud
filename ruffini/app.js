@@ -259,11 +259,12 @@ function renderMatList(){
     ${m.stato==="IN_PREPARAZIONE"?`<div class="status"><span class="spin"></span>${esc(m.avanzamento||"In corso…")}</div>`:""}
     ${m.errore?`<div class="small" style="color:var(--red)">${esc(m.errore)}</div>`:""}
     ${m.stato==="PRONTO"?`<details data-dom="${m.id}"><summary class="small">Vedi le domande</summary><ol class="small" id="dom-${m.id}"><li class="muted">Carico…</li></ol></details>`:""}
-    <div class="acts"><button class="btn sm pri" data-prep="${m.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>${m.stato==="PRONTO"?"Rigenera domande":"Prepara le domande"}</button><button class="btn sm red" data-mdel="${m.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>Elimina</button></div></div>`}).join(""):`<div class="empty">Nessuna pagina caricata. Carica le scansioni del libro o degli appunti: Claude le leggerà e preparerà 30 domande, da cui ogni test ne estrae ${NQ}.</div>`;
+    <div class="acts"><button class="btn sm pri" data-prep="${m.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>${m.stato==="PRONTO"?"Rigenera domande":"Prepara le domande"}</button>${m.stato==="IN_PREPARAZIONE"?`<button class="btn sm" data-mstop="${m.id}">Ferma</button>`:""}<button class="btn sm red" data-mdel="${m.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>Elimina</button></div></div>`}).join(""):`<div class="empty">Nessuna pagina caricata. Carica le scansioni del libro o degli appunti: Claude le leggerà e preparerà 30 domande, da cui ogni test ne estrae ${NQ}.</div>`;
 }
 $("matList").addEventListener("toggle",async e=>{const d=e.target.closest?.("[data-dom]");if(!d||!d.open)return;try{const q=await api("materiali/"+d.dataset.dom+"/domande");$("dom-"+d.dataset.dom).innerHTML=q.map(x=>`<li><b>${esc(x.q)}</b><br><span class="muted">${esc(x.a)}</span></li>`).join("")}catch(err){}},true);
 $("matList").addEventListener("click",async e=>{
-  const p=e.target.closest("[data-prep]"),d=e.target.closest("[data-mdel]");
+  const p=e.target.closest("[data-prep]"),d=e.target.closest("[data-mdel]"),f=e.target.closest("[data-mstop]");
+  if(f){f.disabled=true;try{await post("materiali/"+f.dataset.mstop+"/ferma");setTimeout(async()=>{try{await loadMateriali()}catch(e){}render()},1500)}catch(err){sysNote(err.message);f.disabled=false}return}
   if(p){p.disabled=true;try{await post("materiali/"+p.dataset.prep+"/prepara");await loadMateriali();render();pollPrep()}catch(err){sysNote(err.message);p.disabled=false}}
   if(d){if(!d.dataset.sure){d.dataset.sure="1";d.textContent="Conferma eliminazione";return}
     try{await post("materiali/"+d.dataset.mdel+"/elimina");await loadMateriali();render()}catch(err){sysNote(err.message)}}

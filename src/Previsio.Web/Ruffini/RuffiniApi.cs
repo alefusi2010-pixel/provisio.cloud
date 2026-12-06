@@ -15,7 +15,10 @@ public static class RuffiniApi
     public const string Url = "/RUFFINI";
     const long MaxFile = 25L * 1024 * 1024;
     static readonly string[] TipiAmmessi = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
-    static readonly ConcurrentDictionary<int, byte> InLavorazione = new();
+    /// <summary>Preparazioni e correzioni in corso in questo processo (con il modo di fermarle).</summary>
+    static readonly ConcurrentDictionary<int, CancellationTokenSource> InLavorazione = new(), InCorrezione = new();
+    const string Interrotta = "La preparazione si è interrotta (il server si è riavviato o è stata fermata). Premi di nuovo «Prepara le domande».";
+    const string CorrezioneInterrotta = "La correzione si è interrotta perché il server si è riavviato.";
 
     public sealed record EventoIn(DateTime? data, string? materia, string? tipo, string? argomento, string? note);
     public sealed record MaterialeIn(string? materia, string? titolo, int? eventoId);
@@ -66,6 +69,10 @@ public static class RuffiniApi
         api.MapGet("/materiali", async (Db db) =>
         {
             using var c = await db.ApriAsync();
+            // una preparazione che risulta in corso ma non gira in questo processo (riavvio del pool) diventa un errore visibile
+            var inCorso = InLavorazione.Keys.ToArray();
+            await c.ExecuteAsync(@"UPDATE ruffini.Materiali SET stato = CASE WHEN domande IS NULL THEN 'ERRORE' ELSE 'PRONTO' END, avanzamento = NULL, errore = @e
+                WHERE stato = 'IN_PREPARAZIONE' AND id NOT IN (SELECT value FROM OPENJSON(@ids))", new { e = Interrotta, ids = JsonSerializer.Serialize(inCorso) });
             var m = await c.QueryAsync(@"SELECT m.id, m.materia, m.titolo, m.eventoId, m.stato, m.avanzamento, m.errore, m.creatoIl, m.preparatoIl,
                     CASE WHEN m.domande IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM OPENJSON(m.domande)) END AS nDomande,
                     (SELECT STRING_AGG(CONCAT(p.id, ':', p.tipoContenuto), ',') WITHIN GROUP (ORDER BY p.ordine)
@@ -119,9 +126,18 @@ public static class RuffiniApi
             using var c = await db.ApriAsync();
             if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ruffini.Pagine WHERE materialeId = @id AND eliminato = 0", new { id }) == 0)
                 return Errore("Carica prima le pagine da studiare.");
-            if (!InLavorazione.TryAdd(id, 0)) return Errore("La preparazione è già in corso.");
+            var stop = new CancellationTokenSource(TimeSpan.FromMinutes(40));
+            if (!InLavorazione.TryAdd(id, stop)) { stop.Dispose(); return Errore("La preparazione è già in corso."); }
             await c.ExecuteAsync("UPDATE ruffini.Materiali SET stato = 'IN_PREPARAZIONE', avanzamento = N'In coda…', errore = NULL WHERE id = @id", new { id });
-            _ = Task.Run(() => PreparaAsync(id, db, claude, log.CreateLogger("Ruffini")));
+            _ = Task.Run(() => PreparaAsync(id, db, claude, log.CreateLogger("Ruffini"), stop));
+            return Results.Json(new { });
+        });
+        api.MapPost("/materiali/{id:int}/ferma", async (int id, Db db) =>
+        {
+            if (InLavorazione.TryGetValue(id, out var stop)) { try { stop.Cancel(); } catch (ObjectDisposedException) { } return Results.Json(new { }); }
+            using var c = await db.ApriAsync();
+            await c.ExecuteAsync(@"UPDATE ruffini.Materiali SET stato = CASE WHEN domande IS NULL THEN 'ERRORE' ELSE 'PRONTO' END, avanzamento = NULL, errore = @e
+                WHERE id = @id AND stato = 'IN_PREPARAZIONE'", new { id, e = Interrotta });
             return Results.Json(new { });
         });
         api.MapPost("/materiali/{id:int}/elimina", async (int id, Db db) =>
@@ -168,6 +184,7 @@ public static class RuffiniApi
             if (t.stato is "IN_CORREZIONE" or "CORRETTO") return Results.Json(new { id });
             var n = (JsonSerializer.Deserialize<int[]>(t.domandeUsate) ?? []).Length;
             var risposte = Enumerable.Range(0, n).Select(i => req.risposte is { } r && i < r.Length ? (r[i] ?? "").Trim() : "").ToArray();
+            InCorrezione[id] = new CancellationTokenSource();
             await c.ExecuteAsync(@"UPDATE ruffini.Tentativi SET stato = 'IN_CORREZIONE', risposte = @r, errore = NULL, consegnatoIl = SYSUTCDATETIME()
                 WHERE id = @id", new { id, r = JsonSerializer.Serialize(risposte) });
             _ = Task.Run(() => CorreggiAsync(id, db, claude, log.CreateLogger("Ruffini")));
@@ -176,6 +193,8 @@ public static class RuffiniApi
         api.MapGet("/test/{id:int}", async (int id, Db db) =>
         {
             using var c = await db.ApriAsync();
+            if (!InCorrezione.ContainsKey(id))
+                await c.ExecuteAsync("UPDATE ruffini.Tentativi SET stato = 'ERRORE', errore = @e WHERE id = @id AND stato = 'IN_CORREZIONE'", new { id, e = CorrezioneInterrotta });
             var t = await c.QueryFirstOrDefaultAsync(@"SELECT t.id, t.materialeId, m.titolo, m.materia, t.studente, t.stato, t.percentuale, t.superato,
                     t.errore, t.dettaglio, t.iniziatoIl, t.correttoIl
                 FROM ruffini.Tentativi t JOIN ruffini.Materiali m ON m.id = t.materialeId WHERE t.id = @id", new { id });
@@ -198,7 +217,7 @@ public static class RuffiniApi
     };
 
     /// <summary>Trascrive le scansioni (5 immagini o 1 PDF per volta) e prepara 30 domande in due giri da 15.</summary>
-    static async Task PreparaAsync(int id, Db db, RuffiniClaude claude, ILogger log)
+    static async Task PreparaAsync(int id, Db db, RuffiniClaude claude, ILogger log, CancellationTokenSource ct)
     {
         async Task Avanza(string s)
         {
@@ -207,7 +226,6 @@ public static class RuffiniApi
         }
         try
         {
-            using var ct = new CancellationTokenSource(TimeSpan.FromMinutes(40));
             (string materia, string titolo) m;
             List<(int id, string tipo)> pagine;
             using (var c = await db.ApriAsync())
@@ -257,7 +275,7 @@ public static class RuffiniApi
             }
             catch { }
         }
-        finally { InLavorazione.TryRemove(id, out _); }
+        finally { InLavorazione.TryRemove(id, out _); ct.Dispose(); }
     }
 
     static async Task CorreggiAsync(int id, Db db, RuffiniClaude claude, ILogger log)
@@ -296,6 +314,7 @@ public static class RuffiniApi
             }
             catch { }
         }
+        finally { if (InCorrezione.TryRemove(id, out var x)) x.Dispose(); }
     }
 
     static string Breve(Exception ex)
