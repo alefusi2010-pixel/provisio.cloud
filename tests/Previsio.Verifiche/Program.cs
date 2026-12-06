@@ -574,6 +574,9 @@ Console.WriteLine("Prospetto finanziario");
         decimal? Im(string c) => em.importi.FirstOrDefault(i => i.codice == c)?.importo;
         Verifica("movimenti: uscite positive al netto, tipo uguale alla voce, alias e collegamento salvato", Im("C") == 1010m && Im("A1") == 300m && Im("SPEDIZ") == 70m, string.Join(" ", em.importi));
         Verifica("movimenti: straordinari con il segno", Im("S") == -30m);
+        var vr = voci.Append(new(8, "INS", "Insoluti/richiami", "INC", "ric", null, 80, -230m, null, false)).ToList();
+        var er = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vr, [new("INSOLUTI", "INS", false)], [new("INSOLUTI", 10m, 110m, 9), new("A1", 50m, 0m, 1)]);
+        Verifica("movimenti: rettifica degli incassi (insoluti) positiva = uscite − entrate", er.importi.First(i => i.codice == "INS").importo == 100m && er.importi.First(i => i.codice == "A1").importo == 50m);
         Verifica("movimenti: giroconti esclusi, tipi sconosciuti e non classificati segnalati", Im("GI") is null && em.esclusi.SequenceEqual(["GI"])
             && em.nonAbbinati.SequenceEqual(["ZZ"]) && em.nonClassificati == 7 && em.nonClassificatiUscite == 123m);
         var em2 = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vm, [new("A1", null, true)], [new("A1", 10m, 0m, 1), new("A", 5m, 0m, 1)]);
@@ -597,7 +600,7 @@ Console.WriteLine("Prospetto finanziario");
             && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida("corta", "corta") && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(null, "") && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, null));
         Verifica("movimenti: collegamenti validati", Previsio.Core.Prospetto.MovimentiBanca.ValidaCollegamenti(new([new("FO", "C", false), new("GI", null, true)]), voci) is null
             && Previsio.Core.Prospetto.MovimentiBanca.ValidaCollegamenti(new([new("FO", "A", false)]), voci) is not null);
-        Verifica("pagina: abbinamenti dei movimenti bancari e anno base nell'andamento reale", html.Contains("id=\"movTab\"") && html.Contains("/movimenti") && html.Contains("min=\"2026-01-01\""));
+        Verifica("pagina: abbinamenti dei movimenti bancari e anno base nell'andamento reale", html.Contains("id=\"movTab\"") && html.Contains("/movimenti") && html.Contains("min=\"2026-01-01\"") && html.Contains("const sg=v=>v.s==='INC'&&(baseDi(v)??0)<0?-1:1"));
     }
     Verifica("pagina: sezioni apribili e andamento reale", html.Contains("id=\"rea\"") && html.Contains("/consuntivi") && System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"apri\">").Count == 3);
     Verifica("pagina: pulsanti business plan finanziario ed economico", html.Contains(">Business plan finanziario</button>") && html.Contains(">Business plan economico</button>") && html.Contains("/business-plan?"));
