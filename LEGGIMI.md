@@ -76,8 +76,8 @@ con una password per le app; Aruba: `smtps.aruba.it` (porta 587 se disponibile, 
 
 ## Movimenti bancari nell'Andamento reale del prospetto
 Lo script `Import-Movimenti.ps1` (import giornaliero dei movimenti bancari, fuori da questo repository) dopo l'import manda a
-`POST /api/prospetto/movimenti/invio` i totali dell'anno per tipo di movimento; Previsio li abbina alle voci del prospetto e salva
-la rilevazione della data nell'«Andamento reale» (abbinamenti modificabili nella stessa sezione). Serve una chiave di almeno 32 caratteri,
+`POST /api/prospetto/movimenti/invio` gli importi giorno per giorno e per tipo di movimento (un giorno rimandato sostituisce il precedente);
+Previsio somma i giorni dal 1° gennaio, li abbina alle voci del prospetto e salva la rilevazione dell'ultimo giorno nell'«Andamento reale» (abbinamenti modificabili nella stessa sezione). Serve una chiave di almeno 32 caratteri,
 uguale nello script (file `chiave-previsio.txt` accanto allo script) e nella configurazione del server, `C:\Previsio\config\appsettings.Production.json`:
 ```
 "Prospetto": { "ChiaveMovimenti": "..." }

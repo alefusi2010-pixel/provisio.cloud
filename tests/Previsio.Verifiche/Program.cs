@@ -576,14 +576,19 @@ Console.WriteLine("Prospetto finanziario");
             && em.nonAbbinati.SequenceEqual(["ZZ"]) && em.nonClassificati == 7 && em.nonClassificatiUscite == 123m);
         var em2 = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vm, [new("A1", null, true)], [new("A1", 10m, 0m, 1), new("A", 5m, 0m, 1)]);
         Verifica("movimenti: tipo escluso a mano e voce aggregata non abbinata", em2.importi.Count == 0 && em2.nonAbbinati.SequenceEqual(["A"]));
+        Previsio.Core.Prospetto.GiornoTipo G(int m, int g, string? t, decimal e, decimal u) => new(new DateTime(2026, m, g), t, e, u, 1);
+        var gg = new List<Previsio.Core.Prospetto.GiornoTipo> { G(1, 2, "C", 0m, 100m), G(3, 5, "c ", 10m, 50m), G(12, 5, "C", 0m, 20m), G(12, 6, "C", 0m, 999m), G(3, 5, null, 0m, 7m) };
+        var cum = Previsio.Core.Prospetto.MovimentiBanca.Cumula(gg.Append(new(new DateTime(2025, 12, 31), "C", 0m, 5000m, 1)), new DateTime(2026, 12, 5));
+        Verifica("movimenti: i giorni si sommano dal 1° gennaio alla data, per tipo", cum.Count == 2 && cum.First(t => t.tipo == "C").uscite == 170m && cum.First(t => t.tipo == "C").entrate == 10m
+            && cum.First(t => t.tipo == "C").movimenti == 3 && cum.First(t => t.tipo == "").uscite == 7m, string.Join(" ", cum));
         var anniM = Previsio.Core.Prospetto.MovimentiBanca.AnniRilevazione(sc);
         var oggi = new DateTime(2026, 12, 6);
-        Verifica("movimenti: anni 2026–2030, data e importi controllati", anniM.SequenceEqual(new short[] { 2026, 2027, 2028, 2029, 2030 })
-            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), tot), anniM, oggi) is null
-            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2025, 12, 5), tot), anniM, oggi) is not null
-            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 20), tot), anniM, oggi) is not null
-            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), [new("C", -1m, 0m, 1)]), anniM, oggi) is not null
-            && Previsio.Core.Prospetto.MovimentiBanca.Valida(new(new DateTime(2026, 12, 5), []), anniM, oggi) is not null);
+        bool Ok(params Previsio.Core.Prospetto.GiornoTipo[] g) => Previsio.Core.Prospetto.MovimentiBanca.Valida(new([.. g]), anniM, oggi) is null;
+        Verifica("movimenti: anni 2026–2030, date, importi e doppioni controllati", anniM.SequenceEqual(new short[] { 2026, 2027, 2028, 2029, 2030 })
+            && Ok(G(12, 5, "C", 0m, 1m), G(12, 5, "FO", 0m, 1m), G(12, 4, "C", 0m, 1m))
+            && !Ok(new Previsio.Core.Prospetto.GiornoTipo(new DateTime(2025, 12, 5), "C", 0m, 1m, 1))
+            && !Ok(G(12, 20, "C", 0m, 1m)) && !Ok(G(12, 5, "C", -1m, 0m)) && !Ok()
+            && !Ok(G(12, 5, "C", 0m, 1m), G(12, 5, "c", 0m, 2m)) && !Ok(new Previsio.Core.Prospetto.GiornoTipo(null, "C", 0m, 1m, 1)));
         Verifica("movimenti: rilevazione 2026 accettata dall'andamento reale", Previsio.Core.Prospetto.Consuntivi.Valida(new(new DateTime(2026, 6, 30), [new("A1", 10m)]), voci, anniM) is null);
         var k32 = new string('k', 32);
         Verifica("movimenti: chiave dello script", Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, k32) && !Previsio.Core.Prospetto.MovimentiBanca.ChiaveValida(k32, k32 + "x")

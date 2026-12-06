@@ -232,21 +232,23 @@ public static class ProspettoApi
             return Results.Json(new { ok = true });
         }).RequireAuthorization(Accesso.Scrittura);
 
-        // andamento reale dai movimenti bancari: lo script Import-Movimenti.ps1 manda ogni mattina i totali per tipo dal 1° gennaio
+        // andamento reale dai movimenti bancari: lo script Import-Movimenti.ps1 manda ogni mattina gli importi giorno per giorno e per tipo
         // (POST /invio con la chiave Prospetto:ChiaveMovimenti nell'header X-Chiave, senza accesso); qui si vedono e si cambiano i collegamenti tipo → voce
         api.MapGet("/movimenti", async (Db db, HttpContext ctx, IConfiguration conf) =>
         {
             if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
             var salvati = await MovimentiBanca.CollegamentiAsync(db);
             var u = await MovimentiBanca.UltimoAsync(db);
-            var tot = u is null ? [] : MovimentiBanca.Totali(u);
+            var al = await MovimentiBanca.UltimoGiornoAsync(db);
+            var tot = al is null ? [] : await MovimentiBanca.TotaliAsync(db, al.Value);
             var esito = MovimentiBanca.Abbina(d.voci, salvati, tot);
             var tipi = tot.Where(t => !string.IsNullOrWhiteSpace(t.tipo)).Select(t => t.tipo!.Trim().ToUpperInvariant())
                 .Concat(salvati.Select(s => s.tipo)).Distinct().OrderBy(t => t, StringComparer.Ordinal).ToList();
             return Results.Json(new
             {
                 attivo = (conf["Prospetto:ChiaveMovimenti"]?.Length ?? 0) >= 32,
-                ultimo = u is null ? null : new { ricevutoIl = DateTime.SpecifyKind(u.ricevutoIl, DateTimeKind.Utc), data = u.data.ToString("yyyy-MM-dd"), u.movimenti },
+                ultimo = u is null ? null : new { ricevutoIl = DateTime.SpecifyKind(u.ricevutoIl, DateTimeKind.Utc), dal = u.dal.ToString("yyyy-MM-dd"), al = u.al.ToString("yyyy-MM-dd"), u.movimenti },
+                rilevazione = al?.ToString("yyyy-MM-dd"),
                 esito.nonAbbinati, esito.nonClassificati, esito.nonClassificatiUscite,
                 tipi = tipi.Select(t =>
                 {
@@ -275,12 +277,12 @@ public static class ProspettoApi
                 return Errore("Chiave mancante o non valida.", 401);
             if (await P.LeggiAsync(db, null) is not { } d) return Errore("Nessuno scenario.", 404);
             if (MovimentiBanca.Valida(req, MovimentiBanca.AnniRilevazione(d.scenario), DateTime.Today) is { } err) return Errore(err);
-            var esito = MovimentiBanca.Abbina(d.voci, await MovimentiBanca.CollegamentiAsync(db), req.totali!);
-            await MovimentiBanca.RegistraAsync(db, req, esito);
-            await Accesso.Registro(db, MovimentiBanca.Utente, "prospetto-movimenti-invio", $"{req.data:yyyy-MM-dd}: {esito.importi.Count} voci, {esito.nonAbbinati.Count} tipi non abbinati");
+            var esito = await MovimentiBanca.RegistraAsync(db, req, d.voci);
+            var date = req.giorni!.Select(g => g.data!.Value.Date).ToList();
+            await Accesso.Registro(db, MovimentiBanca.Utente, "prospetto-movimenti-invio", $"{date.Min():yyyy-MM-dd}–{date.Max():yyyy-MM-dd}: {req.giorni!.Count} righe, {esito.nonAbbinati.Count} tipi non abbinati");
             return Results.Json(new
             {
-                data = req.data!.Value.ToString("yyyy-MM-dd"),
+                dal = date.Min().ToString("yyyy-MM-dd"), al = date.Max().ToString("yyyy-MM-dd"), righe = req.giorni!.Count,
                 voci = esito.importi.Select(i => new { i.codice, i.importo }),
                 esito.nonAbbinati, esito.esclusi, esito.nonClassificati, esito.nonClassificatiUscite
             });

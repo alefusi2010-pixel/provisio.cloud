@@ -1,7 +1,7 @@
 /* =====================================================================
    Andamento reale dai movimenti bancari: lo script esterno Import-Movimenti.ps1, dopo l'import di ogni mattina,
-   manda i totali per tipo di movimento (TipoInterno) dal 1° gennaio; Previsio li abbina alle voci del prospetto
-   e li salva come rilevazione della data in prospetto.Consuntivi.
+   manda gli importi giorno per giorno e per tipo di movimento (TipoInterno); Previsio somma i giorni dal 1° gennaio,
+   li abbina alle voci del prospetto e li salva come rilevazione dell'ultimo giorno in prospetto.Consuntivi.
    Idempotente: crea solo ciò che manca. Nessun dato aziendale qui. Non si cancella nulla.
    ===================================================================== */
 
@@ -20,14 +20,29 @@ CREATE TABLE prospetto.CollegamentiMovimenti (
 );
 GO
 
-/* Un invio per esecuzione dello script. totali: JSON [{tipo, entrate, uscite, movimenti}] dal 1° gennaio alla data. */
+/* Importi giorno per giorno (data operazione) e per tipo, entrate e uscite positive; tipo '' = movimenti non classificati.
+   Un giorno inviato di nuovo sostituisce il precedente (i tipi che non ci sono più vanno a zero): niente doppioni, niente si cancella. */
+IF OBJECT_ID(N'prospetto.MovimentiGiorno') IS NULL
+CREATE TABLE prospetto.MovimentiGiorno (
+    data           DATE           NOT NULL,
+    tipo           VARCHAR(30)    NOT NULL,
+    entrate        DECIMAL(18,2)  NOT NULL,
+    uscite         DECIMAL(18,2)  NOT NULL,
+    movimenti      INT            NOT NULL,
+    aggiornatoIl   DATETIME2(0)   NOT NULL CONSTRAINT DF_MovimentiGiorno_Agg DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_MovimentiGiorno PRIMARY KEY (data, tipo)
+);
+GO
+
+/* Un invio per esecuzione dello script: periodo inviato (dal–al), righe e movimenti. */
 IF OBJECT_ID(N'prospetto.InviiMovimenti') IS NULL
 CREATE TABLE prospetto.InviiMovimenti (
     id             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_InviiMovimenti PRIMARY KEY,
     ricevutoIl     DATETIME2(0)   NOT NULL CONSTRAINT DF_InviiMovimenti_Ric DEFAULT (SYSUTCDATETIME()),
-    data           DATE           NOT NULL,
+    dal            DATE           NOT NULL,
+    al             DATE           NOT NULL,
+    righe          INT            NOT NULL,
     movimenti      INT            NOT NULL,
-    totali         NVARCHAR(MAX)  NOT NULL,
     nonAbbinati    NVARCHAR(1000) NULL
 );
 GO

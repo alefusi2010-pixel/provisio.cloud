@@ -167,7 +167,7 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
   <div id="mov" hidden style="margin-top:18px">
     <h3 style="margin:0 0 4px">Aggiornamento automatico dai movimenti bancari</h3>
     <p class="mut small" id="movStato"></p>
-    <p class="mut small">Ogni mattina lo script dell'import movimenti manda i totali dal 1° gennaio per tipo di movimento: qui scegli a quale voce va ogni tipo. Un tipo senza voce non viene contato. Quando salvi, l'ultima rilevazione automatica si ricalcola subito.</p>
+    <p class="mut small">Ogni mattina lo script dell'import movimenti manda gli importi giorno per giorno e per tipo di movimento; un giorno rimandato sostituisce quello di prima. Qui scegli a quale voce va ogni tipo (totali dal 1° gennaio). Un tipo senza voce non viene contato. Quando salvi, l'ultima rilevazione automatica si ricalcola subito.</p>
     <div class="bar-tools"><div class="g"></div><div class="g"><button id="movSalva" class="primario" hidden>Salva abbinamenti</button></div></div>
     <div class="scroll"><table id="movTab"></table></div>
   </div>
@@ -571,7 +571,7 @@ const SEZN={INC:'Incassi',USC:'Uscite operative',STR:'Gestione straordinaria'};
 function movRender(){
   const D=movD;if(!D)return;
   const u=D.ultimo, ro=!D.scrittura;
-  let t=u?`Ultimo invio: rilevazione del ${gg(u.data)}, ricevuta il ${new Date(u.ricevutoIl).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}, ${u.movimenti.toLocaleString('it-IT')} movimenti.`
+  let t=u?`Ultimo invio ricevuto il ${new Date(u.ricevutoIl).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}: giorni dal ${gg(u.dal)} al ${gg(u.al)}, ${u.movimenti.toLocaleString('it-IT')} movimenti.`+(D.rilevazione?` Rilevazione aggiornata al ${gg(D.rilevazione)}.`:'')
     :(D.attivo?'Nessun invio ricevuto finora.':'Non ancora attivo: manca la chiave dello script nella configurazione del server.');
   if(u&&D.nonAbbinati.length)t+=` Tipi senza voce, non contati: ${D.nonAbbinati.join(', ')}.`;
   if(u&&D.nonClassificati)t+=` Movimenti ancora senza tipo nell'import: ${D.nonClassificati.toLocaleString('it-IT')} (uscite ${eur(D.nonClassificatiUscite)}).`;
