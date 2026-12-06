@@ -196,6 +196,14 @@ Console.WriteLine("Esercizio storico da file");
     Verifica("data fuori esercizio rifiutata", EsercizioStorico.Controlla(c with { movimenti = [c.movimenti[0] with { dataRegistrazione = $"{anno + 1}-01-01" }] }).Count > 0);
     Verifica("esercizio corrente rifiutato", EsercizioStorico.Controlla(c with { anno = DateTime.Today.Year }).Count > 0);
     Verifica("formato sconosciuto rifiutato", EsercizioStorico.Controlla(c with { formato = "altro" }).Count > 0);
+    var an = new EsercizioStorico.Anagrafica("S34.05.510", "MUTUO ESTINTO", "MUTUO", "S34.05.510", null, null, null, 0m, false);
+    var conAnagrafica = c with { finanziamenti = c.finanziamenti! with { anagrafica = [an] } };
+    Verifica("anagrafica dei finanziamenti (anche estinti) accettata", EsercizioStorico.Controlla(conAnagrafica).Count == 0);
+    Verifica("anagrafica senza conto del debito rifiutata", EsercizioStorico.Controlla(c with { finanziamenti = c.finanziamenti! with { anagrafica = [an with { contoDebito = "" }] } }).Count > 0);
+    Verifica("anagrafica con codici ripetuti rifiutata", EsercizioStorico.Controlla(c with { finanziamenti = c.finanziamenti! with { anagrafica = [an, an] } }).Count > 0);
+    var jsonAn = json.Replace("\"variazioni\":[{", "\"anagrafica\":[{\"codice\":\"S34.05.001\",\"descrizione\":\"Mutuo\",\"tipo\":\"MUTUO\",\"contoDebito\":\"S34.05.001\",\"debitoFine\":0,\"attivo\":false}],\"variazioni\":[{");
+    var cAn = await EsercizioStorico.LeggiAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(jsonAn)));
+    Verifica("anagrafica letta dal file", cAn.finanziamenti!.anagrafica is [{ attivo: false, contoDebito: "S34.05.001" }]);
 }
 
 Console.WriteLine("Script SQL");

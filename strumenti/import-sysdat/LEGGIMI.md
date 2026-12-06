@@ -28,6 +28,9 @@ python previsio_esercizio.py modello2024.pkl sysdat2024.json movimenti2024.json 
 4. `previsio_esercizio.py` scrive il file `previsio-esercizio-<anno>.json.gz` (formato `previsio-esercizio-1`) da caricare in
    `https://previsio.cloud/importa-esercizio` (solo ADMIN): prima la simulazione, poi «Registra». Il file contiene dati aziendali:
    non va nel repository né condiviso fuori dall'azienda.
+   Il file porta anche l'anagrafica di tutti i finanziamenti movimentati nell'anno, compresi quelli estinti (`attivo = false`, debito
+   a fine anno zero): Previsio crea quelli che mancano, così ne resta traccia. Per un esercizio già caricato con un file senza anagrafica
+   si ricarica il file nuovo con la casella «completa solo i finanziamenti».
 
 Gli id del file dipendono dall'anno (`demo_json.basi`): esercizi diversi non si sovrappongono.
 

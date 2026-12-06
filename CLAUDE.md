@@ -45,6 +45,9 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   Prima la simulazione (caricamento completo in transazione, poi annullato), poi «Registra» con conferma dell'anno. Aggiunge solo conti, voci CEE, causali e registri che mancano;
   scrive registrazioni e righe, registro IVA storico, prima nota di tesoreria (`PrimaNotaStorico`), liquidazioni, fatture ricevute e stock/variazioni dei finanziamenti già esistenti.
   Rifiuta il file se l'esercizio ha già registrazioni, registro IVA, prima nota o liquidazioni, o se gli id del file sono già usati: non cancella e non modifica niente. L'esercizio nasce chiuso (`stato = 'C'`).
+  Finanziamenti: il file porta l'anagrafica di tutti quelli movimentati nell'anno (`finanziamenti.anagrafica`, anche gli estinti con `attivo = false`); quelli che mancano
+  in `berp.Finanziamenti` (stesso codice) si creano, gli esistenti non si toccano. Con la casella «solo finanziamenti» (`soloFinanziamenti=true`, `CompletaFinanziamentiAsync`)
+  si completano i finanziamenti di un esercizio già caricato: crea i mancanti e aggiunge stock e variazioni dell'anno solo a quelli che per l'anno non ne hanno.
 - Dettaglio fatture passive (`/dettaglio-fatture-passive`, menu Fatturazione sotto «Fatture passive SDI»): upload di fatture fornitori XML FatturaPA, .p7m (anche base64) e .zip, anche più file e lotti.
   Lettura in `src/Previsio.Core/Berp/FatturaPA.cs` (p7m estratto con `System.Formats.Asn1`), API in `src/Previsio.Web/Berp/BerpDettaglioFatture.cs`,
   tabelle `berp.FattureFornitori` (+ `Righe`, `Riepiloghi`, `Pagamenti`). Chiave: fornitore + tipo + numero + data, una fattura già caricata si salta.
