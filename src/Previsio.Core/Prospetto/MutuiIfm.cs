@@ -51,6 +51,16 @@ public static class MutuiIfm
         return anni.ToDictionary(x => x.Key, x => new MutuiAnno(x.Value.i, x.Value.q, x.Value.r, residuoFine.GetValueOrDefault(x.Key)));
     }
 
+    /// <summary>Totale delle rate di ogni anno del piano di IFM (ifm.RateFinanziamenti, in valore assoluto); vuoto se non ci sono.</summary>
+    public static async Task<Dictionary<int, decimal>> RatePerAnnoAsync(Db db)
+    {
+        using var c = await db.ApriAsync();
+        if (await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.RateFinanziamenti') IS NULL THEN 0 ELSE 1 END") == 0) return [];
+        return (await c.QueryAsync<(int anno, decimal totale)>(
+            "SELECT YEAR(mese), SUM(ABS(rata)) FROM ifm.RateFinanziamenti WHERE mese IS NOT NULL AND rata IS NOT NULL GROUP BY YEAR(mese)"))
+            .ToDictionary(x => x.anno, x => Math.Round(x.totale, 2));
+    }
+
     /// <summary>Legge il piano dei finanziamenti di IFM; vuoto se le tabelle non ci sono o non hanno dati.</summary>
     public static async Task<Dictionary<int, MutuiAnno>> LeggiAsync(Db db)
     {

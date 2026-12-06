@@ -228,7 +228,7 @@ const eur=v=>fmt.format(Math.round(v))+' €';
 const mln=v=>(v/1e6).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' mln';
 const k=(c,y)=>c+'|'+y;
 
-let voci=SEED.voci, cassaIniziale=SEED.cassaIniziale, fidoCC=0, scenarioId=null;
+let voci=SEED.voci, cassaIniziale=SEED.cassaIniziale, fidoCC=0, rateMutui={}, scenarioId=null;
 // stato: ip[k(codice,anno)]={pct,man}; gl[k(sezione,anno)]=pct; base[codice]=importo 2027 modificato
 let st=blank(), hist=[], selYear=2030, open=false;
 function blank(){return {ip:{},gl:{},base:{}}}
@@ -246,7 +246,8 @@ function calc(){
     YEARS.forEach((y,i)=>{
       const ip=st.ip[k(v.c,y)]||{};
       let x;
-      if(ip.man!=null&&ip.man!=='') x=+ip.man;
+      if(v.c==='RATA'&&rateMutui[y]!=null) x=-rateMutui[y]; // rate dei mutui dal piano finanziamenti di IFM
+      else if(ip.man!=null&&ip.man!=='') x=+ip.man;
       else if(v.t==='punt') x=i===0?v.b:0;
       else{const g=st.gl[k(v.s,y)]||0;x=(i===0?baseDi(v):val[k(v.c,YEARS[i-1])])*(1+((+ip.pct||0)+(+g))/100)}
       val[k(v.c,y)]=x;
@@ -312,6 +313,7 @@ function renderComp(R){
 }
 
 function cellInput(v,y){
+  if(v.c==='RATA'&&rateMutui[y]!=null) return `<span class="small mut" title="Somma delle rate dell'anno nel piano finanziamenti di IFM: si aggiorna da sola quando cambi il piano in IFM">da IFM</span>`;
   const ip=st.ip[k(v.c,y)]||{};
   const manual=v.t==='punt'||(ip.man!=null&&ip.man!=='');
   if(manual) return (v.t==='punt'?'':`<button class="mode" data-mode="${v.c}|${y}" title="Torna alla percentuale">%</button>`)+`<input class="n amt${ip.man!=null&&ip.man!==''?' set':''}" id="m-${v.c}-${y}" data-man="${v.c}|${y}" inputmode="decimal" value="${ip.man??(v.t==='punt'&&y===YEARS[0]?Math.round(v.b):'')}" placeholder="0" aria-label="${esc(v.n)} importo ${y}">`;
@@ -391,7 +393,7 @@ async function getJson(url,opt){const r=await fetch(url,Object.assign({credentia
 async function fromApi(){
   const sid=new URLSearchParams(location.search).get('scenario');
   const d=await getJson(API+(sid?'?scenarioId='+encodeURIComponent(sid):''));
-  scenarioId=d.scenario.id;cassaIniziale=d.scenario.cassaIniziale;fidoCC=d.fidoCC||0;puoScrivere=d.scrittura;
+  scenarioId=d.scenario.id;cassaIniziale=d.scenario.cassaIniziale;fidoCC=d.fidoCC||0;rateMutui=d.rateMutui||{};puoScrivere=d.scrittura;
   const bb={};for(const x of d.basi||[])bb[x.codice]=x;
   voci=d.voci.map(v=>({c:v.codice,n:v.nome,s:v.sezione,t:v.tipo,p:v.padre||undefined,b:v.valoreBase,base:bb[v.codice]?.importo,bo:bb[v.codice]?.origine,bm:bb[v.codice]?.macro,biva:bb[v.codice]?.aliquotaIva,f:(v.formulaOrigine||'').replace(/^=/,''),warn:v.daVerificare}));
   st=blank();st.cassa0=cassaIniziale;st.fido=fidoCC;

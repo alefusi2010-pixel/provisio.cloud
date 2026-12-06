@@ -18,9 +18,10 @@ public sealed record Ipotesi(string codice, short anno, decimal? variazionePct, 
 public sealed record IpotesiSezione(string sezione, short anno, decimal? variazionePct);
 
 /// <summary>basi: importo dell'anno prima del prospetto (es. 2026) per voce, IVA inclusa, da cui crescono le voci ricorrenti; null = valoreBase.
-/// fidoCC: scoperto di c/c usato per intero nell'anno base; con un valore > 0 gli interessi su c/c (INT_CC) calano man mano che la cassa lo copre.</summary>
+/// fidoCC: scoperto di c/c usato per intero nell'anno base; con un valore > 0 gli interessi su c/c (INT_CC) calano man mano che la cassa lo copre.
+/// rateMutui: totale delle rate dei mutui per anno dal piano finanziamenti di IFM (positivo); dove c'è, la voce RATA vale −totale.</summary>
 public sealed record DatiProspetto(Scenario scenario, IReadOnlyList<Voce> voci, IReadOnlyList<Ipotesi> ipotesi, IReadOnlyList<IpotesiSezione> sezioni,
-    IReadOnlyDictionary<string, decimal>? basi = null, decimal? fidoCC = null);
+    IReadOnlyDictionary<string, decimal>? basi = null, decimal? fidoCC = null, IReadOnlyDictionary<int, decimal>? rateMutui = null);
 
 public sealed record TotaleAnno(short anno, decimal cassaInizio, decimal incassi, decimal usciteOperative,
     decimal cassaNetta, decimal straordinari, decimal cassaFine);
@@ -47,6 +48,8 @@ public static class ProspettoFinanziario
     public const string Aggregato = "agg", Ricorrente = "ric", Puntuale = "punt";
     /// <summary>Interessi su c/c: con lo scoperto (fidoCC) calano in proporzione alla parte di scoperto che la cassa copre.</summary>
     public const string InteressiCC = "INT_CC";
+    /// <summary>Rate dei mutui: negli anni in cui IFM ha il piano dei finanziamenti valgono le rate di IFM, in ogni scenario.</summary>
+    public const string RateMutui = "RATA";
     static readonly string[] Sezioni = [Incassi, Uscite, Straordinari];
     static readonly string[] Tipi = [Aggregato, Ricorrente, Puntuale];
 
@@ -56,6 +59,7 @@ public static class ProspettoFinanziario
     /// × (1 + (% voce + % sezione) / 100). Anni dopo: importoManuale se c'è; voce puntuale senza importo = 0;
     /// voce ricorrente = anno prima × (1 + (% voce + % sezione) / 100). Le voci aggregate sommano le figlie.
     /// Cassa fine = cassa inizio + incassi + uscite operative + straordinari; la cassa inizio è la cassa fine dell'anno prima.
+    /// Rate dei mutui: negli anni presenti in rateMutui la voce RATA vale −rateMutui (piano di IFM), prima di ogni ipotesi.
     /// Scoperto (fidoCC > 0): la voce INT_CC senza importo fisso vale il valore calcolato × utilizzo, con
     /// utilizzo = 1 − (cassa inizio anno − cassa iniziale) / fidoCC, tra 0 e 1 (nell'anno base lo scoperto è usato per intero).
     /// </summary>
@@ -78,7 +82,8 @@ public static class ProspettoFinanziario
                 var anno = anni[k];
                 ip.TryGetValue((v.codice, anno), out var h);
                 decimal x;
-                if (h?.importoManuale is decimal man) x = man;
+                if (v.codice == RateMutui && d.rateMutui is { } rm && rm.TryGetValue(anno, out var daIfm)) x = -daIfm;
+                else if (h?.importoManuale is decimal man) x = man;
                 else if (v.tipo == Puntuale) x = k == 0 ? v.valoreBase : 0m;
                 else
                 {
