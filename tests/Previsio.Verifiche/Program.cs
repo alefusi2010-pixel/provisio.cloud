@@ -438,6 +438,11 @@ Console.WriteLine("Prospetto finanziario");
         && bpPrec.contoEconomico.All(r => r.valori.Length == bpPrec.colonne.Count) && bpPrec.statoPatrimoniale.All(r => r.valori.Length == bpPrec.colonne.Count)
         && bpPrec.indicatori.All(i => i.valori.Length == bpPrec.colonne.Count) && bpPrec.rating.Count == bpPrec.colonne.Count
         && Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bpPrec, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario).Length > 5000);
+    // interessi su c/c e SBF come voci proprie: entrano negli oneri finanziari, le rate dei mutui restano con gli interessi inclusi
+    var vociB = voci.Append(new(10, "INT_CC", "Interessi su c/c", "USC", "ric", null, 45, -30m, null, false)).ToList();
+    var bpB = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, vociB, ip, []));
+    var finB = bpB.contoEconomico.First(x => x.voce == "Proventi e oneri finanziari").valori; var finA = bp.contoEconomico.First(x => x.voce == "Proventi e oneri finanziari").valori;
+    Verifica("interessi c/c e SBF: negli oneri finanziari, base tolta dagli interessi dei mutui", Math.Abs(finB[1] - finA[1]) < 0.01m && bpB.ipotesi.Any(x => x.Contains("c/c e SBF")), $"{finA[1]} {finB[1]}");
     Verifica("punti di forza: solo affermazioni vere", Previsio.Core.Prospetto.BusinessPlan.PuntiDiForza(bp).All(f => f.Length > 10));
     Verifica("posta: indirizzi validati", Previsio.Web.Posta.Indirizzi("a@b.it, c@d.com") is { Count: 2 } && Previsio.Web.Posta.Indirizzi("non valido") is null && Previsio.Web.Posta.Indirizzi("") is null);
     Verifica("pagina: scelta del destinatario del business plan", html.Contains("id=\"bpDlg\"") && html.Contains("value=\"banca\"") && html.Contains("/business-plan/invia"));

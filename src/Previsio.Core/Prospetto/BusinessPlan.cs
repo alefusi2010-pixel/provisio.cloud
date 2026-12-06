@@ -53,7 +53,9 @@ public static class BusinessPlan
 {
     // voci del prospetto che guidano le righe del conto economico
     static readonly string[] Acquisti = ["FO", "FOHW"];
-    static readonly string[] Servizi = ["SPEDIZ", "BP", "PU", "GESTIONE", "AMM"];
+    static readonly string[] Servizi = ["SPEDIZ", "BP", "PU", "GESTIONE", "AMM", "COMM"];   // COMM = competenze e commissioni bancarie (B.7)
+    // interessi su c/c e su anticipi SBF: oneri finanziari (C.17) presi direttamente dal prospetto; le rate dei mutui (RATA) restano con gli interessi inclusi
+    static readonly string[] InteressiBreve = ["INT_CC", "INT_SBF"];
     static readonly string[] Godimento = ["LEASING"];
     static readonly string[] Personale = ["STIP"];
     static readonly string[] Investimenti = ["INFRA", "INV"];
@@ -128,6 +130,9 @@ public static class BusinessPlan
         debitiFin[0] = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
         var interessiBase = S(v, "CE.C.17");
         var proventiFin = finanziari[0] - interessiBase;
+        // se il prospetto ha le voci degli interessi su c/c e SBF, la loro base esce dagli interessi del bilancio: il resto sono gli interessi dei mutui
+        var interessiBreveBase = Voci(InteressiBreve, annoIndice);
+        var interessiMutuiBase = Math.Min(interessiBase - interessiBreveBase, 0m);
 
         // stato patrimoniale di partenza
         var immob = Riga(); var immobFin = Riga(); var rimanenze = Riga(); var crediti = Riga(); var attFin = Riga(); var liquidita = Riga(); var ratei = Riga();
@@ -169,12 +174,14 @@ public static class BusinessPlan
             // debiti finanziari: + nuovi finanziamenti, − chiusure, − quota capitale delle rate (rata meno interessi)
             nuoviFin[k] = VoceP("NUOVIFIN", a);
             var chiusure = VoceP("CHIUSFIN", a);
-            var interessi = debitiFin[0] == 0 ? interessiBase : interessiBase * Math.Max(debitiFin[k - 1], 0) / debitiFin[0];
+            // interessi dei mutui: la parte degli interessi del bilancio di partenza che non è c/c o SBF, in proporzione al debito residuo
+            var interessiMutui = debitiFin[0] == 0 ? interessiMutuiBase : interessiMutuiBase * Math.Max(debitiFin[k - 1], 0) / debitiFin[0];
+            var interessiBreve = Voci(InteressiBreve, a);   // uscite di cassa negative = oneri
             var rata = -VoceP("RATA", a);
-            rimborsi[k] = Math.Min(Math.Max(rata + interessi, 0), Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure, 0));   // interessi negativi
+            rimborsi[k] = Math.Min(Math.Max(rata + interessiMutui, 0), Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure, 0));   // interessi negativi
             debitiFin[k] = Math.Max(debitiFin[k - 1] + nuoviFin[k] + chiusure - rimborsi[k], 0);
-            oneriFin[k] = interessi;
-            finanziari[k] = proventiFin + interessi;
+            oneriFin[k] = interessiMutui + interessiBreve;
+            finanziari[k] = proventiFin + interessiMutui + interessiBreve;
 
             var ebt = ricavi[k] + altriRicavi[k] + acquisti[k] + servizi[k] + godimento[k] + personale[k] + oneriDiversi[k] + ammortamenti[k] + finanziari[k] + rettifiche[k];
             imposte[k] = ebt > 0 ? -ebt * aliquota : 0;
@@ -303,6 +310,7 @@ public static class BusinessPlan
         // ---------------- Indicatori ----------------
         var pfn = Riga(); for (var i = 0; i < n; i++) pfn[i] = debitiFin[i] - liquidita[i] - attFin[i];
         decimal?[] Per(Func<int, decimal?> f) => Enumerable.Range(0, n).Select(f).ToArray();
+        decimal Servizio(int a) => VoceP("RATA", a) + InteressiBreve.Sum(c => VoceP(c, a));
         var indicatori = new List<Indicatore>
         {
             new("Crescita dei ricavi", Per(i => i == 0 ? null : Div(ricavi[i] - ricavi[i - 1], ricavi[i - 1])), "%", "Variazione dei ricavi sull'anno precedente (per il primo anno di piano: sul consuntivo)."),
@@ -315,8 +323,8 @@ public static class BusinessPlan
             new("PFN / EBITDA", Per(i => ebitda[i] <= 0 ? null : Div(pfn[i], ebitda[i])), "x", "Anni di margine operativo lordo per ripagare l'indebitamento netto."),
             new("PFN / Patrimonio netto", Per(i => pn[i] <= 0 ? null : Div(pfn[i], pn[i])), "x", "Leva finanziaria."),
             new("Patrimonio netto / Totale attivo", Per(i => Div(pn[i], totAttivo[i])), "%", "Grado di capitalizzazione."),
-            new("DSCR (copertura del servizio del debito)", Per(i => i == 0 || VoceP("RATA", anni[i - 1]) == 0 ? null : Div(Sez(anni[i - 1], t => t.cassaNetta) - VoceP("RATA", anni[i - 1]), -VoceP("RATA", anni[i - 1]))), "x",
-                "Cassa generata prima delle rate diviso le rate dell'anno: sopra 1,2 il debito è sostenibile con margine."),
+            new("DSCR (copertura del servizio del debito)", Per(i => i == 0 || Servizio(anni[i - 1]) == 0 ? null : Div(Sez(anni[i - 1], t => t.cassaNetta) - Servizio(anni[i - 1]), -Servizio(anni[i - 1]))), "x",
+                "Cassa generata prima del servizio del debito (rate dei mutui e interessi su c/c e SBF) diviso il servizio del debito dell'anno: sopra 1,2 il debito è sostenibile con margine."),
         };
 
         // ---------------- Merito creditizio (stime) ----------------
@@ -384,9 +392,11 @@ public static class BusinessPlan
         {
             $"Punto di partenza: bilancio {bil.anno} ({bil.fonte}), riclassificato secondo lo schema CEE (stato patrimoniale al 31/12/{bil.anno} e conto economico dell'esercizio).",
             $"Flussi di cassa {primo}–{ultimo}: prospetto finanziario, scenario \"{dati.scenario.nome}\", con le ipotesi di variazione salvate per ogni voce.",
-            $"Conto economico: " + (annoIndice == bil.anno ? $"dal {bil.anno} " : $"il livello {bil.anno} è riportato al {primo}; dal {primo} ") + "ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
+            $"Conto economico: " + (annoIndice == bil.anno ? $"dal {bil.anno} " : $"il livello {bil.anno} è riportato al {primo}; dal {primo} ") + "ogni riga segue l'andamento delle voci di cassa corrispondenti (ricavi = incassi totali; materie = FO e FO HW; servizi = spedizioni, BP, PU, gestione, AMM e, se presenti, competenze e commissioni bancarie; godimento beni di terzi = leasing; personale = stipendi). Altri ricavi e oneri diversi restano costanti.",
             $"Ammortamenti: quota {bil.anno} più gli investimenti del piano (INFRA, INV) ammortizzati in {AnniAmmortamento} anni. Le rettifiche di valore non si ripetono.",
-            "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce \"Rata + comm. + comp.\" meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
+            interessiBreveBase != 0
+                ? $"Oneri finanziari: interessi su c/c e su anticipi SBF dalle voci del prospetto; interessi dei mutui = interessi {bil.anno} meno quelli su c/c e SBF, proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate dei mutui (interessi inclusi) meno gli interessi dei mutui. Competenze e commissioni bancarie sono tra i servizi. I nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto."
+                : "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate (\"Rata + comm. + comp.\") meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
             "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
             (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
