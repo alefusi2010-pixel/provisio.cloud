@@ -66,6 +66,10 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
 .note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
 details{margin-top:18px}summary{cursor:pointer;font-weight:600;min-height:32px}
+details.apri{margin-top:0;border-top:1px solid var(--rule);padding-top:14px}details.apri>summary{min-height:44px}details.apri>summary h2{display:inline}details.apri>summary .small{display:block;font-weight:400;margin:2px 0 0 18px}
+.rea-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:6px 0 12px}.rea-k>div{padding:6px 12px;border-left:1px solid var(--rule)}.rea-k b{display:block;font-size:22px}.rea-k span{font-size:13px;color:var(--mut)}
+.pg{position:relative;height:8px;background:var(--pane);border-radius:4px;min-width:90px;margin-top:4px}.pg i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}.pg u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+@media(max-width:600px){.rea-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
 pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-radius:6px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
@@ -140,15 +144,29 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
   <div class="note" id="bilQuad"></div>
   <p style="margin-top:10px"><label for="bilNote" class="small mut">Note (es. fonte dei valori, data della stima)</label><br><input id="bilNote" maxlength="400" style="width:100%;font:15px Figtree,system-ui,sans-serif;min-height:36px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)"></p>
 </div></div>
-<div class="band" style="padding-top:0" id="bas" hidden><div class="wrap">
-  <h2 id="basTit">Base 2026 delle voci di cassa</h2>
+<div class="band" style="padding-top:0" id="rea" hidden><div class="wrap"><details class="apri">
+  <summary><h2>Andamento reale rispetto al previsionale</h2><span class="small mut">Importi effettivi a una data dell'anno e % del target raggiunta</span></summary>
+  <p class="mut small">Scrivi per ogni voce l'importo effettivo dal 1° gennaio alla data della rilevazione, IVA inclusa: positivo per incassi e uscite operative, con il segno per la gestione straordinaria (+ entrata, − uscita). Il target è l'importo dell'anno nello scenario in pagina; l'atteso è la parte del target che corrisponde ai giorni trascorsi (andamento lineare).</p>
+  <div class="bar-tools">
+    <div class="g">
+      <label class="small mut">Rilevazione <select id="reaSel" aria-label="Rilevazioni salvate"></select></label>
+      <label class="small mut">Data <input type="date" id="reaData" min="2027-01-01" max="2030-12-31" style="font:15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label>
+    </div>
+    <div class="g"><button id="reaSalva" class="primario" hidden>Salva rilevazione</button></div>
+  </div>
+  <div class="rea-k" id="reaK"></div>
+  <div class="scroll"><table id="reaTab"></table></div>
+  <div class="note" id="reaNote"></div>
+</details></div></div>
+<div class="band" style="padding-top:0" id="bas" hidden><div class="wrap"><details class="apri">
+  <summary><h2 id="basTit">Base 2026 delle voci di cassa</h2><span class="small mut">Da dove parte il primo anno di ogni voce ricorrente</span></summary>
   <p class="mut small">Il 2027 di ogni voce ricorrente parte dalla base 2026 e cresce con la % 2027. La base viene dal bilancio di partenza (IVA esclusa) più l'IVA della voce: l'importo della macrocategoria si divide tra le voci collegate in proporzione al loro valore di origine. Le voci senza macrocategoria usano l'importo 2026 che scrivi qui (IVA inclusa, positivo) o, se manca, il valore di origine.</p>
   <div class="bar-tools"><div class="g"><span class="small mut" id="basFonte"></span></div>
     <div class="g"><button id="basSalva" class="primario" hidden>Salva collegamenti</button></div></div>
   <div class="scroll"><table id="basTab"></table></div>
-</div></div>
-<div class="band" style="padding-top:0" id="ifm" hidden><div class="wrap">
-  <h2>Collegamento con IFM</h2>
+</details></div></div>
+<div class="band" style="padding-top:0" id="ifm" hidden><div class="wrap"><details class="apri">
+  <summary><h2>Collegamento con IFM</h2><span class="small mut">IFM usa i totali annui del prospetto</span></summary>
   <p class="mut small">Abbina le voci di IFM alle voci di questo prospetto. Con il collegamento attivo, negli anni del prospetto IFM usa i totali annui di qui e li ripartisce sui mesi come nei suoi dati. Le voci non abbinate restano come sono.</p>
   <div class="bar-tools">
     <div class="g">
@@ -162,7 +180,7 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
   </div>
   <div class="scroll"><table id="ifmTab"></table></div>
   <div class="note" id="ifmNote"></div>
-</div></div>
+</details></div></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -216,7 +234,7 @@ function calc(){
 
 function render(){
   const R=calc();
-  renderKpis(R);renderChart(R);renderComp(R);renderTable(R);
+  renderKpis(R);renderChart(R);renderComp(R);renderTable(R);renderRea(R);
   const f=R.tot[2030].fine,f27=R.tot[2027].fine;
   $('title').textContent=`Cassa a fine 2030: ${mln(f)} € (${f>=f27?'+':''}${mln(f-f27)} sul 2027)`;
 }
@@ -296,6 +314,7 @@ function num(s){if(s==null)return null;s=String(s).trim().replace(/\s|€|%/g,''
 
 document.addEventListener('change',e=>{
   const el=e.target;if(!el.matches('input.n'))return;
+  if(el.dataset.rea){reaCambia(el);return}
   const n=num(el.value);if(Number.isNaN(n)){toast('Valore non valido');render();return}
   push();
   if(el.id==='cassa0'){cassaIniziale=n??SEED.cassaIniziale;st.cassa0=cassaIniziale}
@@ -375,9 +394,84 @@ $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   catch(err){toast(err.message)}};
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 
+// Andamento reale: importi effettivi dal 1° gennaio a una data (prospetto.Consuntivi) contro il target dell'anno dello scenario in pagina
+let reaRighe=[], reaData='', reaVal={}, reaSporco=false, reaPronto=false;
+const gg=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
+function reaQuota(d){const t=new Date(d+'T00:00:00Z'),y=t.getUTCFullYear(),inizio=Date.UTC(y,0,1);
+  return (Math.round((t-inizio)/864e5)+1)/((y%4===0&&y%100!==0)||y%400===0?366:365)}
+function reaDate(){return [...new Set(reaRighe.map(r=>r.data))].sort().reverse()}
+function reaCaricaData(d){reaData=d;reaVal={};for(const r of reaRighe)if(r.data===d&&r.importo!=null)reaVal[r.codice]=r.importo;reaSporco=false}
+function renderRea(R){
+  if(!reaPronto)return;
+  const dates=reaDate();
+  $('reaSel').innerHTML=`<option value="">${dates.includes(reaData)?'Nuova rilevazione':'Nuova rilevazione ('+gg(reaData)+')'}</option>`+dates.map(d=>`<option value="${d}"${d===reaData?' selected':''}>${gg(d)}</option>`).join('');
+  $('reaData').value=reaData;
+  $('reaSalva').hidden=!puoScrivere;$('reaSalva').textContent='Salva rilevazione'+(reaSporco?' *':'');
+  const y=+reaData.slice(0,4);
+  if(!YEARS.includes(y)){$('reaK').innerHTML='';$('reaTab').innerHTML='';$('reaNote').textContent='Scegli una data tra il '+YEARS[0]+' e il '+YEARS[YEARS.length-1]+'.';return}
+  const q=reaQuota(reaData), pc=x=>x==null||!isFinite(x)?'—':(x).toLocaleString('it-IT',{maximumFractionDigits:1})+'%';
+  const tgt=v=>v.s==='STR'?R.val[k(v.c,y)]:Math.abs(R.val[k(v.c,y)]);
+  const foglie=voci.filter(v=>v.t!=='agg');
+  const rv=c=>reaVal[c]??null;
+  const somma=l=>l.reduce((t,v)=>t+(rv(v.c)??0),0);
+  // cls: verso buono dello scostamento (+1 più reale è meglio, -1 meno reale è meglio)
+  const riga=(nome,target,reale,verso,cella,cls='')=>{
+    const att=target*q, p=target?reale/Math.abs(target)*100:null, sc=reale-att, ok=verso*sc>=0;
+    const bar=target>0||target<0?`<div class="pg" title="Barra: % del target. Tacca: atteso alla data (${pc(q*100)})"><i style="width:${Math.max(0,Math.min(100,p))}%;background:${ok?'var(--grn)':'var(--red)'}"></i><u style="left:${q*100}%"></u></div>`:'';
+    return `<tr class="${cls}"><td>${nome}</td><td>${eur(target)}</td><td>${eur(att)}</td><td>${cella??eur(reale)}</td><td style="min-width:110px">${pc(p)}${bar}</td><td class="${sc===0?'':ok?'up':'dn'}">${sc>0?'+':''}${eur(sc)}</td></tr>`};
+  let b='', mancano=0;
+  const tot={};
+  for(const s of ['INC','USC','STR']){
+    const verso=s==='USC'?-1:1;
+    b+=`<tr class="sec"><td colspan="6"><span class="dot" style="background:${SECS[s].col}"></span>${SECS[s].n}${s==='STR'?' <span class="small mut">(con il segno)</span>':''}</td></tr>`;
+    for(const v of voci.filter(v=>v.s===s)){
+      if(v.t==='agg'){const fi=foglie.filter(x=>x.p===v.c);b+=riga(`<b>${esc(v.n)}</b>`,fi.reduce((t,x)=>t+tgt(x),0),somma(fi),verso,null,'');continue}
+      if(rv(v.c)==null)mancano++;
+      const inp=`<input class="n amt${rv(v.c)!=null?' set':''}" id="r-${v.c}" data-rea="${v.c}" inputmode="decimal" value="${rv(v.c)??''}" placeholder="0"${puoScrivere?'':' readonly'} aria-label="${esc(v.n)} reale al ${gg(reaData)}">`;
+      b+=riga(esc(v.n),tgt(v),rv(v.c)??0,verso,inp,v.p?'sub':'');
+    }
+    const fs=foglie.filter(v=>v.s===s);tot[s]={t:fs.reduce((t,v)=>t+tgt(v),0),r:somma(fs)};
+    b+=riga('Totale '+SECS[s].n.toLowerCase(),tot[s].t,tot[s].r,verso,null,'tot');
+  }
+  const nt=tot.INC.t-tot.USC.t, nr=tot.INC.r-tot.USC.r;
+  b+=riga('Cassa netta operativa (incassi − uscite)',nt,nr,1,null,'tot');
+  b+=riga('Variazione di cassa (con gli straordinari)',nt+tot.STR.t,nr+tot.STR.r,1,null,'tot');
+  $('reaTab').innerHTML=`<thead><tr><th>Voce</th><th>Target ${y}</th><th>Atteso al ${gg(reaData).slice(0,5)}</th><th>Reale al ${gg(reaData).slice(0,5)}</th><th>% del target</th><th>Scostamento sull'atteso</th></tr></thead><tbody>${b}</tbody>`;
+  const kp=(n,t,r,verso)=>{const p=t?r/Math.abs(t)*100:null,ok=verso*(r-t*q)>=0;return `<div><span>${n}</span><b class="${ok?'up':'dn'}">${pc(p)}</b><span>del target ${y} · atteso ${pc(q*100)}</span></div>`};
+  $('reaK').innerHTML=`<div><span>Anno trascorso al ${gg(reaData)}</span><b>${pc(q*100)}</b><span>${Math.round(q*((y%4===0&&y%100!==0)||y%400===0?366:365))} giorni</span></div>`
+    +kp('Incassi',tot.INC.t,tot.INC.r,1)+kp('Uscite operative',tot.USC.t,tot.USC.r,-1)
+    +`<div><span>Cassa netta operativa</span><b class="${nr>=nt*q?'up':'dn'}">${mln(nr)}</b><span>atteso ${mln(nt*q)} · target ${mln(nt)}</span></div>`;
+  $('reaNote').innerHTML=(mancano?`<b>${mancano} voci su ${foglie.length}</b> senza importo reale: contano zero. `:'')+'Verde: incassi sopra l\'atteso, uscite sotto l\'atteso. Il target segue lo scenario in pagina, anche con le modifiche non salvate.'+(reaSporco?' <b>Ci sono importi non salvati.</b>':'');
+}
+function reaCambia(el){
+  const n=num(el.value),c=el.dataset.rea,v=voci.find(x=>x.c===c);
+  if(Number.isNaN(n)){toast('Valore non valido');renderRea(calc());return}
+  if(n!=null&&n<0&&v.s!=='STR'){toast('Scrivi l\'importo positivo: il segno lo dà la sezione');renderRea(calc());return}
+  if(n==null)delete reaVal[c];else reaVal[c]=n;reaSporco=true;
+  setTimeout(()=>{const id=document.activeElement?.id;renderRea(calc());if(id){const x=$(id);if(x)x.focus()}},0);
+}
+function reaVai(d){if(!d||d===reaData)return;if(reaSporco&&!confirm('Ci sono importi non salvati. Cambiare data?')){renderRea(calc());return}reaCaricaData(d);renderRea(calc())}
+$('reaSel').onchange=e=>{if(e.target.value)reaVai(e.target.value);else{renderRea(calc());$('reaData').focus();toast('Scegli la data della nuova rilevazione')}};
+$('reaData').onchange=e=>reaVai(e.target.value);
+$('reaSalva').onclick=async()=>{
+  const prima=new Set(reaRighe.filter(r=>r.data===reaData).map(r=>r.codice));
+  const importi=voci.filter(v=>v.t!=='agg'&&(reaVal[v.c]!=null||prima.has(v.c))).map(v=>({codice:v.c,importo:reaVal[v.c]??null}));
+  try{await getJson(API+'/consuntivi',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:reaData,importi})});
+    await reaLeggi();reaCaricaData(reaData);renderRea(calc());toast('Rilevazione del '+gg(reaData)+' salvata')}catch(e){toast(e.message)}};
+async function reaLeggi(){const d=await getJson(API+'/consuntivi');reaRighe=d.righe||[]}
+async function reaInit(){
+  if(!voci.length)return;
+  try{await reaLeggi()}catch(e){return}
+  const dates=reaDate(),oggi=new Date().toISOString().slice(0,10);
+  reaCaricaData(dates[0]||(YEARS.includes(+oggi.slice(0,4))?oggi:YEARS[0]+'-03-31'));
+  reaPronto=true;$('rea').hidden=false;renderRea(calc());
+}
+window.addEventListener('beforeunload',e=>{if(reaSporco){e.preventDefault();e.returnValue=''}});
+
 (async()=>{
   try{await fromApi()}catch(e){if(e.message!=='401'){$('vuoto').hidden=false;$('vuotoTxt').textContent='Dati non disponibili: '+e.message}}
   renderSrc();render();
+  await reaInit();
 })();
 }
 {
