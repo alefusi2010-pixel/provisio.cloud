@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.FileProviders;
 using Previsio.Core.Data;
 using Previsio.Core.Ifm;
@@ -32,6 +33,22 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new DataSenzaOra());
     o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString;
 });
+
+// Chiavi dei cookie di accesso salvate su disco (C:\Previsio\config\chiavi-accesso): così un aggiornamento del sito o un riavvio del pool
+// non fa scadere l'accesso di chi sta lavorando. Se la cartella non è scrivibile restano quelle predefinite.
+if (cartellaConfig is not null && Directory.Exists(cartellaConfig))
+{
+    var chiavi = Path.Combine(cartellaConfig, "chiavi-accesso");
+    try
+    {
+        Directory.CreateDirectory(chiavi);
+        var prova = Path.Combine(chiavi, ".prova");
+        File.WriteAllText(prova, "");
+        File.Delete(prova);
+        builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(chiavi)).SetApplicationName("Previsio");
+    }
+    catch (Exception ex) { Console.Error.WriteLine($"Chiavi di accesso non salvate su disco ({chiavi}): {ex.Message}"); }
+}
 
 builder.Services.AddAuthentication(Accesso.Schema).AddCookie(Accesso.Schema, o =>
 {
