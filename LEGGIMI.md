@@ -55,6 +55,15 @@ Se c'è già `Assistente:ChiaveApi`, il diario usa quella. Dopo aver aggiunto la
 In alternativa, senza entrare nel server: salva la chiave come segreto `ANTHROPIC_API_KEY` in GitHub (provisio.cloud → Settings →
 Secrets and variables → Actions) e rilancia il workflow «Pubblicazione»: `aggiorna.ps1` la scrive nella configurazione (con una copia di sicurezza) e riavvia il sito.
 
+## Invio per posta dei business plan
+Dal prospetto finanziario i business plan si possono inviare per posta a interni o alla banca. Serve un account SMTP
+nella configurazione del server, `C:\Previsio\config\appsettings.Production.json` (mai nel repository):
+```
+"Posta": { "Host": "smtp.esempio.it", "Porta": 587, "Ssl": true, "Utente": "utente", "Password": "...", "Mittente": "amministrazione@esempio.it", "NomeMittente": "Active Network" }
+```
+Porta 587 con STARTTLS (la porta 465 con SSL implicito non è supportata). Dopo la modifica riavvia il pool `Previsio` in IIS.
+Senza questa sezione la pagina permette solo di visualizzare o salvare il PDF.
+
 ## Cosa non è ancora attivo
 Invio delle fatture allo SDI e import dei file XML, import automatico dal CRM, file LIPE, distinte SDD,
 contabilizzazione automatica di ammortamenti e ratei/risconti, assistente AI. BERP lo dice con un messaggio chiaro

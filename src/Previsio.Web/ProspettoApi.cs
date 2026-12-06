@@ -11,6 +11,9 @@ namespace Previsio.Web;
 /// Prospetto finanziario: pagina statica su /prospetto_finanziario (cartella prospetto_finanziario/), API sotto /api/prospetto.
 /// Lettura per tutti gli utenti, salvataggio delle ipotesi per ADMIN e CONTABILE, caricamento delle voci per ADMIN.
 /// </summary>
+/// <summary>Invio del business plan per posta. destinatario: interni o banca; email: uno o più indirizzi separati da virgola.</summary>
+public sealed record InvioBusinessPlan(string? tipo, int? scenarioId, int? annoBilancio, string? destinatario, string? banca, string? email, string? messaggio);
+
 public static class ProspettoApi
 {
     public const string Url = "/prospetto_finanziario";
@@ -79,33 +82,40 @@ public static class ProspettoApi
             return Results.Json(new { id });
         }).RequireAuthorization(Accesso.Scrittura);
 
-        // business plan in PDF: conto economico e flussi dal prospetto, stato patrimoniale di partenza dalla contabilità di Previsio
-        api.MapGet("/business-plan", async (int? scenarioId, int? annoBilancio, string? tipo, Db db, HttpContext ctx, IConfiguration conf) =>
+        // business plan in PDF: conto economico e flussi dal prospetto, stato patrimoniale di partenza dalla contabilità di Previsio.
+        // destinatario=interno (predefinito: tutto il dettaglio delle voci) o banca (&banca=nome: intestato alla banca, senza il dettaglio interno)
+        api.MapGet("/business-plan", async (int? scenarioId, int? annoBilancio, string? tipo, string? destinatario, string? banca, Db db, HttpContext ctx, IConfiguration conf) =>
         {
-            var t = tipo?.ToLowerInvariant() switch
-            {
-                null or "" or "economico" => TipoBusinessPlan.Economico,
-                "finanziario" => TipoBusinessPlan.Finanziario,
-                _ => (TipoBusinessPlan?)null
-            };
-            if (t is null) return Errore("Tipo non valido: usa economico o finanziario.");
-            if (await DatiAsync(db, scenarioId) is not { } d) return Errore("Scenario non trovato.", 404);
-            var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
-            if (bil is null) return Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404);
-            var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
-            var piano = BusinessPlan.Calcola(azienda, bil, d);
-            foreach (var s in await P.ScenariAsync(db))
-            {
-                if (await DatiAsync(db, s.id) is not { } ds) continue;
-                var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
-                piano.scenari.Add(BusinessPlan.Confronto(ps));
-            }
-            var utente = Accesso.Utente(ctx);
-            var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, utente, t.Value);
-            await Accesso.Registro(db, utente, "prospetto-business-plan", $"{t.Value.ToString().ToLowerInvariant()}, scenario {d.scenario.id}, bilancio {bil.anno}");
-            var nome = $"Business_plan_{t.Value.ToString().ToLowerInvariant()}_{string.Concat(azienda.Where(char.IsLetterOrDigit))}_{d.scenario.annoBase}_{d.scenario.annoFine}_{string.Concat(d.scenario.nome.Where(char.IsLetterOrDigit))}.pdf";
-            return Results.File(pdf, "application/pdf", nome);
+            var (bp, err) = await BusinessPlanAsync(db, conf, ctx, scenarioId, annoBilancio, tipo, destinatario, banca);
+            if (err is not null) return err;
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-business-plan", bp!.descrizione);
+            return Results.File(bp.pdf, "application/pdf", bp.nome);
         });
+
+        api.MapGet("/posta", (IConfiguration conf) => Results.Json(new { configurata = Posta.Configurata(conf) }));
+
+        // invio del business plan per posta: a interni (versione completa) o alla banca (versione per la banca, intestata)
+        api.MapPost("/business-plan/invia", async (InvioBusinessPlan req, Db db, HttpContext ctx, IConfiguration conf) =>
+        {
+            if (!Posta.Configurata(conf)) return Errore("L'invio per posta non è configurato sul server (sezione «Posta» di appsettings.Production.json).");
+            var dest = req.destinatario?.ToLowerInvariant() switch { "interni" or "interno" => "interno", "banca" => "banca", _ => null };
+            if (dest is null) return Errore("Destinatario non valido: interni o banca.");
+            if (dest == "banca" && string.IsNullOrWhiteSpace(req.banca)) return Errore("Indica il nome della banca destinataria.");
+            if (Posta.Indirizzi(req.email) is not { } indirizzi) return Errore("Indirizzi email non validi (al massimo 10, separati da virgola).");
+            var (bp, err) = await BusinessPlanAsync(db, conf, ctx, req.scenarioId, req.annoBilancio, req.tipo, dest, req.banca);
+            if (err is not null) return err;
+            var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
+            var utente = Accesso.Utente(ctx);
+            var oggetto = dest == "banca" ? $"{azienda} · Business plan {bp!.tipo} {bp.periodo} per {req.banca!.Trim()}" : $"Business plan {bp!.tipo} {bp.periodo} · uso interno";
+            var testo = (string.IsNullOrWhiteSpace(req.messaggio) ? (dest == "banca"
+                    ? $"Gentili Signori,\n\nin allegato il business plan {bp.tipo} {bp.periodo} di {azienda}.\n\nCordiali saluti\n{azienda}"
+                    : $"In allegato il business plan {bp.tipo} {bp.periodo} (scenario {bp.scenario}), versione completa a uso interno.")
+                : req.messaggio.Trim()) + $"\n\n--\nInviato da Previsio ({utente}).";
+            try { await Posta.InviaAsync(conf, indirizzi, oggetto, testo, bp.nome, bp.pdf); }
+            catch (Exception e) { return Errore("Invio non riuscito: " + e.Message, 502); }
+            await Accesso.Registro(db, utente, "prospetto-business-plan-invio", $"{bp.descrizione} → {string.Join(", ", indirizzi)}");
+            return Results.Json(new { ok = true, inviatoA = indirizzi });
+        }).RequireAuthorization(Accesso.Scrittura);
 
         // bilancio di partenza (anno prima del prospetto) inserito a mano, finché la contabilità non ha l'esercizio chiuso
         api.MapGet("/bilancio", async (int? anno, Db db, HttpContext ctx) =>
@@ -257,6 +267,42 @@ public static class ProspettoApi
         var esito = CollegamentoIfm.Applica(Mensili(righe), uscita, imp.abbinamenti, r);
         return (esito.Select(x => new Dictionary<string, object?> { ["mese"] = x.mese, ["voce"] = x.voce, ["importo"] = x.importo }).ToList(),
             d.scenario.nome, r.anni, imp.abbinamenti.Count);
+    }
+
+    sealed record BusinessPlanPronto(byte[] pdf, string nome, string tipo, string periodo, string scenario, string descrizione);
+
+    /// <summary>Genera il PDF del business plan per il destinatario (interno o banca). Restituisce il PDF o l'errore da mandare al browser.</summary>
+    static async Task<(BusinessPlanPronto? bp, IResult? err)> BusinessPlanAsync(Db db, IConfiguration conf, HttpContext ctx, int? scenarioId, int? annoBilancio,
+        string? tipo, string? destinatario, string? banca)
+    {
+        var t = tipo?.ToLowerInvariant() switch
+        {
+            null or "" or "economico" => TipoBusinessPlan.Economico,
+            "finanziario" => TipoBusinessPlan.Finanziario,
+            _ => (TipoBusinessPlan?)null
+        };
+        if (t is null) return (null, Errore("Tipo non valido: usa economico o finanziario."));
+        var perBanca = destinatario?.ToLowerInvariant() == "banca";
+        if (perBanca && (string.IsNullOrWhiteSpace(banca) || banca.Trim().Length > 120)) return (null, Errore("Indica il nome della banca destinataria (massimo 120 caratteri)."));
+        if (await DatiAsync(db, scenarioId) is not { } d) return (null, Errore("Scenario non trovato.", 404));
+        var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
+        if (bil is null) return (null, Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404));
+        var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
+        var (basi, _, _) = await BasiAsync(db, d with { basi = null });
+        var piano = BusinessPlan.Calcola(azienda, bil, d) with { basiDettaglio = basi };
+        foreach (var s in await P.ScenariAsync(db))
+        {
+            if (await DatiAsync(db, s.id) is not { } ds) continue;
+            var ps = s.id == d.scenario.id ? piano : BusinessPlan.Calcola(azienda, bil, ds);
+            piano.scenari.Add(BusinessPlan.Confronto(ps));
+        }
+        var dest = perBanca ? new DestinatarioBp(true, banca!.Trim()) : DestinatarioBp.Interno;
+        var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, Accesso.Utente(ctx), t.Value, dest);
+        var nt = t.Value.ToString().ToLowerInvariant();
+        string Pulito(string x) => string.Concat(x.Where(char.IsLetterOrDigit));
+        var nome = $"Business_plan_{nt}_{Pulito(azienda)}_{d.scenario.annoBase}_{d.scenario.annoFine}_" + (perBanca ? Pulito(banca!) : Pulito(d.scenario.nome) + "_interno") + ".pdf";
+        return (new BusinessPlanPronto(pdf, nome, nt, $"{d.scenario.annoBase}–{d.scenario.annoFine}", d.scenario.nome,
+            $"{nt}, {(perBanca ? "banca " + banca!.Trim() : "interno")}, scenario {d.scenario.id}, bilancio {bil.anno}"), null);
     }
 
     /// <summary>Dati dello scenario con le basi dell'anno prima del prospetto (bilancio di partenza + IVA) per le voci ricorrenti.</summary>

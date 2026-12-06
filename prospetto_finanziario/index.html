@@ -73,6 +73,13 @@ details.apri{margin-top:0;border-top:1px solid var(--rule);padding-top:14px}deta
 pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-radius:6px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
+dialog#bpDlg{max-width:620px;width:calc(100% - 24px);border:1px solid var(--rule);border-radius:12px;padding:20px 22px;background:var(--bg);color:var(--ink)}
+dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
+.bp-op{display:grid;gap:8px;margin:12px 0}.bp-op label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--rule);border-radius:10px;padding:10px 12px;cursor:pointer}
+.bp-op label:has(input:checked){border-color:var(--blu);background:color-mix(in srgb,var(--blu) 7%,var(--bg))}.bp-op label.off{opacity:.55;cursor:not-allowed}
+.bp-op b{display:block}.bp-op span{font-size:13px;color:var(--mut)}.bp-op input{margin-top:4px}
+.bp-f{display:grid;gap:8px;margin:6px 0 12px}.bp-f input,.bp-f textarea{width:100%;font:15px Figtree,system-ui,sans-serif;min-height:38px;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);box-sizing:border-box}
+.bp-az{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 @media(max-width:860px){.top,.grid2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fig{min-height:300px}th,td{padding:6px 4px}table{font-size:13px}input.n{width:5.4em}input.n.amt{width:7.2em}}
 </style>
@@ -181,6 +188,29 @@ pre{overflow-x:auto;background:var(--pane);padding:12px;font-size:13px;border-ra
   <div class="scroll"><table id="ifmTab"></table></div>
   <div class="note" id="ifmNote"></div>
 </details></div></div>
+<dialog id="bpDlg" aria-labelledby="bpTit">
+  <form method="dialog" id="bpForm">
+    <h2 id="bpTit">Business plan</h2>
+    <p class="small mut" id="bpSott">A chi è destinato?</p>
+    <div class="bp-op" role="radiogroup" aria-label="Destinazione del documento">
+      <label><input type="radio" name="bpDest" value="vedi" checked><div><b>Visualizza ora</b><span>Versione completa a uso interno, si apre in una nuova scheda.</span></div></label>
+      <label><input type="radio" name="bpDest" value="salva"><div><b>Salva su cartella locale · uso interno</b><span>Versione completa con il dettaglio di tutte le voci: scegli la cartella dove salvarla.</span></div></label>
+      <label id="bpOpInt"><input type="radio" name="bpDest" value="interni"><div><b>Invia a interni tramite mail</b><span>Versione completa con il dettaglio di tutte le voci, in allegato.</span></div></label>
+      <label id="bpOpBan"><input type="radio" name="bpDest" value="banca"><div><b>Invia alla banca</b><span>Versione intestata alla banca: punti di forza, numeri chiave, evoluzione del rating stimato, senza il dettaglio interno.</span></div></label>
+    </div>
+    <p class="note small" id="bpPosta" hidden>L'invio per posta non è ancora configurato sul server: puoi visualizzare o salvare il PDF e inviarlo dalla tua posta.</p>
+    <div class="bp-f" id="bpCampi" hidden>
+      <label id="bpBancaL" class="small mut">Banca destinataria <input id="bpBanca" maxlength="120" autocomplete="organization" placeholder="es. Banca …"></label>
+      <label class="small mut">Indirizzi email (separati da virgola) <input id="bpEmail" type="text" inputmode="email" autocomplete="email" placeholder="nome@esempio.it"></label>
+      <label class="small mut">Messaggio (facoltativo) <textarea id="bpMsg" rows="3" maxlength="2000"></textarea></label>
+    </div>
+    <div class="bp-az">
+      <button type="button" id="bpAnteprima" hidden>Anteprima per la banca</button>
+      <button type="button" id="bpAnnulla">Annulla</button>
+      <button type="submit" id="bpVai" class="primario">Visualizza</button>
+    </div>
+  </form>
+</dialog>
 <div id="toast" role="status"></div>
 
 <script>
@@ -378,15 +408,62 @@ async function toApi(){
 }
 // Salva registra le ipotesi e, se ci sono, anche le modifiche della sezione «Base 2026» (che poi ricarica la pagina)
 $('save').onclick=async()=>{try{if(dirty||!window.pvBasi?.sporco())await toApi();if(window.pvBasi?.sporco())await window.pvBasi.salva()}catch(e){toast(e.message)}};
+// Business plan: prima si sceglie la destinazione (visualizza, salva in locale, mail a interni, mail alla banca)
+let bpTipo='economico', postaOk=null;
+const bpDest=()=>document.querySelector('input[name=bpDest]:checked').value;
+function bpAggiorna(){
+  const d=bpDest(),mail=d==='interni'||d==='banca';
+  $('bpCampi').hidden=!mail;$('bpBancaL').hidden=d!=='banca';$('bpAnteprima').hidden=d!=='banca';
+  $('bpVai').textContent={vedi:'Visualizza',salva:'Salva',interni:'Invia',banca:'Invia alla banca'}[d];
+}
+document.querySelectorAll('input[name=bpDest]').forEach(r=>r.onchange=bpAggiorna);
+async function bpPdf(dest,banca){
+  const q=new URLSearchParams({tipo:bpTipo,scenarioId:scenarioId,destinatario:dest});if(banca)q.set('banca',banca);
+  const r=await fetch(API+'/business-plan?'+q,{credentials:'same-origin'});
+  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  const nome=decodeURIComponent(((r.headers.get('Content-Disposition')||'').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||('Business_plan_'+bpTipo+'.pdf'));
+  return {blob:await r.blob(),nome};
+}
+function bpApri(w,blob){const u=URL.createObjectURL(blob);if(w&&!w.closed)w.location.href=u;else window.open(u,'_blank');setTimeout(()=>URL.revokeObjectURL(u),60000)}
 async function businessPlan(b){
   if(dirty&&!confirm('Il business plan usa le ipotesi salvate: le modifiche non salvate non saranno incluse. Continuare?'))return;
-  const tipo=b.dataset.bp,testo=b.textContent;b.disabled=true;b.textContent='Preparazione del PDF…';
-  try{const r=await fetch(API+'/business-plan?tipo='+tipo+'&scenarioId='+encodeURIComponent(scenarioId),{credentials:'same-origin'});
-    if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
-    const nome=((r.headers.get('Content-Disposition')||'').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||('Business_plan_'+tipo+'.pdf');
-    const u=URL.createObjectURL(await r.blob());const l=document.createElement('a');l.href=u;l.download=decodeURIComponent(nome);
-    document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);toast('Business plan '+tipo+' scaricato')}
-  catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=testo}}
+  bpTipo=b.dataset.bp;$('bpTit').textContent='Business plan '+bpTipo;
+  if(postaOk===null){try{postaOk=(await getJson(API+'/posta')).configurata}catch(_){postaOk=false}}
+  for(const [id,v] of [['bpOpInt','interni'],['bpOpBan','banca']]){const l=$(id),off=!postaOk||!puoScrivere;l.classList.toggle('off',off);l.querySelector('input').disabled=off}
+  $('bpPosta').hidden=postaOk||!puoScrivere;
+  if(document.querySelector('input[name=bpDest]:checked').disabled)document.querySelector('input[name=bpDest][value=vedi]').checked=true;
+  bpAggiorna();$('bpDlg').showModal();
+}
+$('bpAnnulla').onclick=()=>$('bpDlg').close();
+$('bpAnteprima').onclick=async()=>{const banca=$('bpBanca').value.trim();if(!banca){toast('Scrivi il nome della banca');$('bpBanca').focus();return}
+  const w=window.open('about:blank','_blank');try{const {blob}=await bpPdf('banca',banca);bpApri(w,blob)}catch(e){if(w)w.close();toast(e.message)}};
+$('bpForm').onsubmit=async e=>{
+  e.preventDefault();const d=bpDest(),btn=$('bpVai'),testo=btn.textContent;
+  const banca=$('bpBanca').value.trim(),email=$('bpEmail').value.trim();
+  if(d==='banca'&&!banca){toast('Scrivi il nome della banca');$('bpBanca').focus();return}
+  if((d==='interni'||d==='banca')&&!email){toast('Scrivi almeno un indirizzo email');$('bpEmail').focus();return}
+  if(d==='banca'&&!confirm('Inviare il business plan '+bpTipo+' intestato a «'+banca+'» a '+email+'?'))return;
+  if(d==='interni'&&!confirm('Inviare il business plan '+bpTipo+' completo (uso interno) a '+email+'?'))return;
+  const w=d==='vedi'?window.open('about:blank','_blank'):null;
+  btn.disabled=true;btn.textContent='Preparazione…';
+  try{
+    if(d==='vedi'){const {blob}=await bpPdf('interno');bpApri(w,blob);$('bpDlg').close()}
+    else if(d==='salva'){
+      let h=null;
+      if(window.showSaveFilePicker){
+        // la cartella si sceglie prima di generare il PDF, finché il clic dell'utente è ancora valido
+        try{h=await showSaveFilePicker({suggestedName:'Business_plan_'+bpTipo+'_interno.pdf',types:[{description:'PDF',accept:{'application/pdf':['.pdf']}}]})}catch(err){if(err.name==='AbortError')return;h=null}
+      }
+      const {blob,nome}=await bpPdf('interno');
+      if(h){const ws=await h.createWritable();await ws.write(blob);await ws.close();toast('Salvato: '+h.name)}
+      else{const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download=nome;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);toast('PDF scaricato nella cartella dei download')}
+      $('bpDlg').close();
+    }else{
+      const r=await getJson(API+'/business-plan/invia',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo:bpTipo,scenarioId,destinatario:d,banca:d==='banca'?banca:null,email,messaggio:$('bpMsg').value})});
+      toast('Inviato a '+r.inviatoA.join(', '));$('bpDlg').close();
+    }
+  }catch(err){if(w)w.close();toast(err.message)}finally{btn.disabled=false;btn.textContent=testo}
+};
 $('bpf').onclick=e=>businessPlan(e.currentTarget);$('bpe').onclick=e=>businessPlan(e.currentTarget);
 $('scen').onchange=()=>{if(dirty&&!confirm('Ci sono modifiche non salvate. Cambiare scenario?')){$('scen').value=scenarioId;return}location.search='?scenario='+encodeURIComponent($('scen').value)};
 $('nuovo').onclick=async()=>{const nome=prompt('Nome del nuovo scenario (copia delle ipotesi salvate di quello attuale):');if(!nome)return;

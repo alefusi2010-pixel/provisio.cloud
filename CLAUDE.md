@@ -57,6 +57,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   `BusinessPlanPdf.cs` per l'impaginazione). Bilancio di partenza = ultimo esercizio con ricavi nella contabilità BERP (`BerpContabilita.VociCeeAsync`, schema CEE);
   conto economico proiettato con gli indici delle voci del prospetto, liquidità degli anni di piano dal rendiconto finanziario indiretto (lo stato patrimoniale quadra),
   confronto con la cassa del prospetto e tra tutti gli scenari salvati. Nome azienda da `Prospetto:Azienda` (predefinito «Active Network»). Usa le ipotesi salvate, non le modifiche in pagina.
+  Al clic la pagina chiede la destinazione (`#bpDlg`): visualizza ora, salva in locale (`showSaveFilePicker`), invia a interni, invia alla banca. `destinatario=interno|banca&banca=…`:
+  interno = tutto il dettaglio (appendici A voci di cassa con base e ipotesi, B bilancio di partenza; `Piano.basiDettaglio`); banca = intestato alla banca, punti di forza
+  (`BusinessPlan.PuntiDiForza`, solo affermazioni vere sui numeri), senza dettaglio per voce, coerenza, scenari e appendici, ma con i rischi finanziari rilevanti.
+  Entrambi hanno «Evoluzione del merito creditizio (stime)» (`BusinessPlan.Merito`: Altman Z'' con classe equivalente, griglia bancaria 1–5, segnali del Codice della crisi; mai presentati come rating ufficiali).
+  Invio: `POST /api/prospetto/business-plan/invia` (Scrittura) con SMTP da `Posta:*` (`src/Previsio.Web/Posta.cs`, configurazione in LEGGIMI.md); `GET /api/prospetto/posta` dice se è configurato.
   Bilancio di partenza (sezione in fondo alla pagina): le macrocategorie CEE dell'anno prima del prospetto (2026) si inseriscono a mano, costi positivi,
   e stanno in `prospetto.BilancioManuale` (`database/51_bilancio_partenza.sql`); `prospetto.BilancioPartenza.fonte` dice se i PDF usano i valori manuali
   o la contabilità (`GET/PUT /api/prospetto/bilancio`, logica in `src/Previsio.Core/Prospetto/BilancioPartenza.cs`, elenco `Macro` = le voci che legge `BusinessPlan.Calcola`).
