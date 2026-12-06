@@ -10,7 +10,7 @@ namespace Previsio.Core.Berp;
 /// <summary>
 /// Caricamento di un esercizio storico del gestionale precedente (Sysdat) da un file JSON preparato fuori dal sito
 /// (strumenti/import-sysdat/previsio_esercizio.py): piano dei conti, causali e registri che mancano, registrazioni con le righe,
-/// registro IVA, prima nota di tesoreria, liquidazioni IVA, fatture ricevute e finanziamenti di quell'anno.
+/// registro IVA, prima nota di tesoreria, liquidazioni IVA, fatture ricevute e finanziamenti di quell'anno (anche quelli estinti, che si creano se mancano).
 /// Regole: si aggiunge solo ciò che manca; se l'esercizio ha già registrazioni (o registro IVA, prima nota, liquidazioni) il file
 /// viene rifiutato; non si cancella né si modifica niente di esistente. Tutto in una transazione: entra tutto o niente.
 /// </summary>
@@ -39,7 +39,10 @@ public static class EsercizioStorico
     public sealed record Stock(string codice, decimal stock, string? nota);
     public sealed record Variazione(string codice, string data, string tipo, decimal quotaCapitale, decimal quotaInteressi, decimal spese,
         string? contoBanca, string? descrizione, int? movimentoId);
-    public sealed record Finanziamenti(List<Stock>? stock, List<Variazione>? variazioni);
+    /// <summary>Anagrafica di un finanziamento movimentato nell'anno (anche estinto): si crea solo se in berp.Finanziamenti manca il codice.</summary>
+    public sealed record Anagrafica(string codice, string descrizione, string? tipo, string contoDebito, string? contoBanca, string? contoInteressi,
+        string? contoSpese, decimal? debitoFine, bool attivo);
+    public sealed record Finanziamenti(List<Stock>? stock, List<Variazione>? variazioni, List<Anagrafica>? anagrafica = null);
     public sealed record Contenuto(string formato, int anno, string? origine, string? statoEsercizio, string? fonte, Controlli controlli,
         List<Conto>? conti, List<VoceCee>? schemaCee, List<Causale>? causali, List<Registro>? registriIva, List<Movimento> movimenti,
         List<RigaRegistro>? registroIva, List<RigaPrimaNota>? primaNota, List<Liquidazione>? liquidazioni, List<FatturaPassiva>? fatturePassive,
@@ -82,6 +85,12 @@ public static class EsercizioStorico
         if (c.fatturePassive is { } fp && fp.Select(f => f.id).Distinct().Count() != fp.Count) err.Add("Ci sono fatture ricevute con lo stesso id.");
         if (c.finanziamenti?.variazioni?.Any(v => !DataOk(v.data) || Data(v.data).Year != c.anno || v.tipo is not ("RATA" or "EROGAZIONE" or "ESTINZIONE" or "RETTIFICA")) == true)
             err.Add("Variazioni dei finanziamenti con data o tipo non validi.");
+        if (c.finanziamenti?.anagrafica is { } an)
+        {
+            if (an.Any(a => string.IsNullOrWhiteSpace(a.codice) || string.IsNullOrWhiteSpace(a.descrizione) || string.IsNullOrWhiteSpace(a.contoDebito)))
+                err.Add("Anagrafica dei finanziamenti senza codice, descrizione o conto del debito.");
+            if (an.Select(a => a.codice).Distinct(StringComparer.OrdinalIgnoreCase).Count() != an.Count) err.Add("Anagrafica dei finanziamenti con codici ripetuti.");
+        }
         if (c.statoEsercizio is not (null or "A" or "C")) err.Add($"Stato dell'esercizio non valido: {c.statoEsercizio}.");
         return err;
     }
@@ -228,30 +237,8 @@ public static class EsercizioStorico
             await Bulk(cn, tx, "berp.FatturePassiveRiepiloghi", tfr);
             log.Add($"Fatture ricevute: {tf.Rows.Count} ({tfr.Rows.Count} righe di riepilogo IVA).");
 
-            // finanziamenti: stock al 1° gennaio e variazioni dell'anno, solo per i finanziamenti già presenti
-            if (c.finanziamenti is { } fin)
-            {
-                var finDb = (await cn.QueryAsync<(int id, string codice)>("SELECT id, codice FROM berp.Finanziamenti", transaction: tx)).GroupBy(x => x.codice).ToDictionary(g => g.Key, g => g.First().id);
-                var idConti = (await cn.QueryAsync<(int id, string codice)>("SELECT id, codice FROM berp.Conti", transaction: tx)).ToDictionary(x => x.codice, x => x.id, StringComparer.OrdinalIgnoreCase);
-                int stock = 0, giaStock = 0, nVar = 0; var sconosciuti = new HashSet<string>();
-                foreach (var s in fin.stock ?? [])
-                {
-                    if (!finDb.TryGetValue(s.codice, out var fid)) { sconosciuti.Add(s.codice); continue; }
-                    var n = await cn.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM berp.FinanziamentiStock WHERE finanziamentoId = @fid AND anno = @anno)
-                        INSERT INTO berp.FinanziamentiStock (finanziamentoId, anno, stock, nota) VALUES (@fid, @anno, @stock, @nota)", new { fid, anno, s.stock, nota = Taglia(s.nota, 500) }, tx);
-                    if (n > 0) stock++; else giaStock++;
-                }
-                foreach (var v in fin.variazioni ?? [])
-                {
-                    if (!finDb.TryGetValue(v.codice, out var fid)) { sconosciuti.Add(v.codice); continue; }
-                    int? banca = v.contoBanca is not null && idConti.TryGetValue(v.contoBanca, out var cb) ? cb : null;
-                    nVar += await cn.ExecuteAsync(@"INSERT INTO berp.FinanziamentiVariazioni (finanziamentoId, data, tipo, quotaCapitale, quotaInteressi, spese, contoBancaId, descrizione, movimentoId, origine)
-                        VALUES (@fid, @data, @tipo, @quotaCapitale, @quotaInteressi, @spese, @banca, @descrizione, @movimentoId, @origine)",
-                        new { fid, data = Data(v.data), v.tipo, v.quotaCapitale, v.quotaInteressi, v.spese, banca, descrizione = Taglia(v.descrizione, 500), v.movimentoId, origine = Taglia(origine, 10) }, tx);
-                }
-                log.Add($"Finanziamenti: stock al 01/01/{anno} per {stock} finanziamenti" + (giaStock > 0 ? $" ({giaStock} avevano già lo stock e non sono stati toccati)" : "") +
-                        $", {nVar} variazioni" + (sconosciuti.Count > 0 ? $"; saltati {sconosciuti.Count} conti che non sono fra i finanziamenti: {string.Join(", ", sconosciuti.Order())}" : "") + ".");
-            }
+            // finanziamenti: crea quelli che mancano (anche estinti), poi stock al 1° gennaio e variazioni dell'anno
+            var nFin = c.finanziamenti is { } fin ? await FinanziamentiAsync(cn, tx, fin, anno, origine, soloMancanti: false, log) : (0, 0, 0);
 
             // controllo finale nel database
             var fine = await cn.QueryFirstAsync<(int n, int r, decimal d, decimal a, int squadrate)>(@"SELECT
@@ -271,7 +258,8 @@ public static class EsercizioStorico
             if (!simulazione)
             {
                 var tabelle = new[] { ("berp.Movimenti", tm.Rows.Count), ("berp.MovimentiRighe", tr.Rows.Count), ("berp.RegistroIvaStorico", tg.Rows.Count),
-                    ("berp.PrimaNotaStorico", tp.Rows.Count), ("berp.LiquidazioniIva", tl.Rows.Count), ("berp.FatturePassive", tf.Rows.Count) };
+                    ("berp.PrimaNotaStorico", tp.Rows.Count), ("berp.LiquidazioniIva", tl.Rows.Count), ("berp.FatturePassive", tf.Rows.Count),
+                    ("berp.Finanziamenti", nFin.Item1), ("berp.FinanziamentiStock", nFin.Item2), ("berp.FinanziamentiVariazioni", nFin.Item3) };
                 foreach (var (tabella, n) in tabelle.Where(t => t.Item2 > 0))
                     await cn.ExecuteAsync("INSERT INTO berp.DatiCaricamenti (tabella, righe, origine, utente) VALUES (@tabella, @n, @origine, @utente)",
                         new { tabella, n, origine = Taglia($"esercizio storico {anno}: {c.fonte}", 400), utente = Taglia(utente, 100) }, tx);
@@ -290,6 +278,115 @@ public static class EsercizioStorico
             if (tx.Connection is not null) await tx.RollbackAsync();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Finanziamenti di un esercizio già caricato: crea quelli che mancano (per esempio gli estinti, che un caricamento precedente aveva saltato)
+    /// e aggiunge stock e variazioni dell'anno solo ai finanziamenti che per quell'anno non hanno né stock né variazioni.
+    /// Non modifica e non cancella niente. Con simulazione annulla la transazione alla fine.
+    /// </summary>
+    public static async Task<Esito> CompletaFinanziamentiAsync(Db db, Contenuto c, bool simulazione, string utente)
+    {
+        var errori = Controlla(c);
+        if (c.finanziamenti?.anagrafica is not { Count: > 0 })
+            errori.Add("Il file non contiene l'anagrafica dei finanziamenti: va preparato con la versione aggiornata di previsio_esercizio.py.");
+        if (errori.Count > 0) throw new InvalidDataException(string.Join(" ", errori));
+        var log = new List<string>();
+        var anno = c.anno;
+        var origine = string.IsNullOrWhiteSpace(c.origine) ? "SYSDAT" : c.origine!;
+        await using var cn = await db.ApriAsync();
+        await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+        try
+        {
+            var mov = await cn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM berp.Movimenti WHERE anno = @anno", new { anno }, tx);
+            if (mov == 0) throw new InvalidDataException($"L'esercizio {anno} non è ancora caricato: si carica tutto il file con «Avvia la simulazione» senza la casella dei soli finanziamenti.");
+            log.Add($"Esercizio {anno} già presente con {mov} registrazioni: si completano solo i finanziamenti.");
+            var n = await FinanziamentiAsync(cn, tx, c.finanziamenti!, anno, origine, soloMancanti: true, log);
+            if (!simulazione)
+            {
+                foreach (var (tabella, righe) in new[] { ("berp.Finanziamenti", n.Item1), ("berp.FinanziamentiStock", n.Item2), ("berp.FinanziamentiVariazioni", n.Item3) }.Where(t => t.Item2 > 0))
+                    await cn.ExecuteAsync("INSERT INTO berp.DatiCaricamenti (tabella, righe, origine, utente) VALUES (@tabella, @righe, @origine, @utente)",
+                        new { tabella, righe, origine = Taglia($"finanziamenti dell'esercizio storico {anno}: {c.fonte}", 400), utente = Taglia(utente, 100) }, tx);
+                await tx.CommitAsync();
+                log.Add($"Finanziamenti dell'esercizio {anno} registrati.");
+            }
+            else
+            {
+                await tx.RollbackAsync();
+                log.Add("Simulazione: nessuna modifica scritta nel database.");
+            }
+            return new Esito(anno, simulazione, log);
+        }
+        catch
+        {
+            if (tx.Connection is not null) await tx.RollbackAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Crea i finanziamenti dell'anagrafica che mancano (stesso codice), poi scrive stock al 1° gennaio e variazioni dell'anno.
+    /// soloMancanti: salta i finanziamenti che per l'anno hanno già stock o variazioni (esercizio già caricato).
+    /// Restituisce quanti finanziamenti, stock e variazioni ha scritto.
+    /// </summary>
+    static async Task<(int, int, int)> FinanziamentiAsync(SqlConnection cn, SqlTransaction tx, Finanziamenti fin, int anno, string origine, bool soloMancanti, List<string> log)
+    {
+        var it = CultureInfo.GetCultureInfo("it-IT");
+        var finDb = (await cn.QueryAsync<(int id, string codice)>("SELECT id, codice FROM berp.Finanziamenti", transaction: tx))
+            .GroupBy(x => x.codice, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().id, StringComparer.OrdinalIgnoreCase);
+        var idConti = (await cn.QueryAsync<(int id, string codice)>("SELECT id, codice FROM berp.Conti", transaction: tx)).ToDictionary(x => x.codice, x => x.id, StringComparer.OrdinalIgnoreCase);
+        int? Id(string? codice) => codice is not null && idConti.TryGetValue(codice, out var id) ? id : null;
+
+        var creati = new List<string>(); var estinti = 0; var senzaConto = new List<string>();
+        foreach (var a in fin.anagrafica ?? [])
+        {
+            if (finDb.ContainsKey(a.codice)) continue;
+            if (Id(a.contoDebito) is not int debito) { senzaConto.Add(a.codice); continue; }
+            var note = $"Creato dall'esercizio storico {anno} ({origine})" + (a.attivo ? "" : $": estinto nel {anno}") +
+                       (a.debitoFine is decimal d ? $", debito residuo al 31/12/{anno} € {d.ToString("N2", it)}" : "") + ".";
+            var id = await cn.ExecuteScalarAsync<int>(@"INSERT INTO berp.Finanziamenti (codice, descrizione, tipo, contoDebitoId, contoBancaId, contoInteressiId, contoSpeseId, attivo, note)
+                OUTPUT INSERTED.id VALUES (@codice, @descrizione, @tipo, @debito, @banca, @interessi, @spese, @attivo, @note)",
+                new { codice = Taglia(a.codice, 30), descrizione = Taglia(a.descrizione, 200), tipo = Taglia(a.tipo, 20) ?? "FINANZIAMENTO", debito,
+                      banca = Id(a.contoBanca), interessi = Id(a.contoInteressi), spese = Id(a.contoSpese), a.attivo, note = Taglia(note, 1000) }, tx);
+            finDb[a.codice] = id; creati.Add(a.codice); if (!a.attivo) estinti++;
+        }
+        if (fin.anagrafica is not null)
+            log.Add($"Anagrafica dei finanziamenti: {creati.Count} creati" + (estinti > 0 ? $" ({estinti} estinti, segnati come non attivi)" : "") +
+                    $", {fin.anagrafica.Count - creati.Count - senzaConto.Count} c'erano già e non sono stati toccati" +
+                    (senzaConto.Count > 0 ? $"; saltati {senzaConto.Count} senza il conto del debito nel piano dei conti: {string.Join(", ", senzaConto)}" : "") + ".");
+
+        // con l'esercizio già caricato: si salta il finanziamento che per l'anno ha già stock o variazioni
+        var giaFatti = new HashSet<int>();
+        HashSet<int> idMov = [];
+        if (soloMancanti)
+        {
+            giaFatti = (await cn.QueryAsync<int>(@"SELECT finanziamentoId FROM berp.FinanziamentiStock WHERE anno = @anno
+                UNION SELECT finanziamentoId FROM berp.FinanziamentiVariazioni WHERE data >= @da AND data < @a",
+                new { anno, da = new DateTime(anno, 1, 1), a = new DateTime(anno + 1, 1, 1) }, tx)).ToHashSet();
+            idMov = (await cn.QueryAsync<int>("SELECT id FROM berp.Movimenti WHERE anno = @anno", new { anno }, tx)).ToHashSet();
+        }
+        int stock = 0, giaStock = 0, nVar = 0; var sconosciuti = new HashSet<string>(); var saltati = new HashSet<string>();
+        foreach (var s in fin.stock ?? [])
+        {
+            if (!finDb.TryGetValue(s.codice, out var fid)) { sconosciuti.Add(s.codice); continue; }
+            if (giaFatti.Contains(fid)) { saltati.Add(s.codice); continue; }
+            var n = await cn.ExecuteAsync(@"IF NOT EXISTS (SELECT 1 FROM berp.FinanziamentiStock WHERE finanziamentoId = @fid AND anno = @anno)
+                INSERT INTO berp.FinanziamentiStock (finanziamentoId, anno, stock, nota) VALUES (@fid, @anno, @stock, @nota)", new { fid, anno, s.stock, nota = Taglia(s.nota, 500) }, tx);
+            if (n > 0) stock++; else giaStock++;
+        }
+        foreach (var v in fin.variazioni ?? [])
+        {
+            if (!finDb.TryGetValue(v.codice, out var fid)) { sconosciuti.Add(v.codice); continue; }
+            if (giaFatti.Contains(fid)) { saltati.Add(v.codice); continue; }
+            var movimentoId = soloMancanti && v.movimentoId is int m && !idMov.Contains(m) ? null : v.movimentoId;   // collegamento solo a registrazioni che esistono
+            nVar += await cn.ExecuteAsync(@"INSERT INTO berp.FinanziamentiVariazioni (finanziamentoId, data, tipo, quotaCapitale, quotaInteressi, spese, contoBancaId, descrizione, movimentoId, origine)
+                VALUES (@fid, @data, @tipo, @quotaCapitale, @quotaInteressi, @spese, @banca, @descrizione, @movimentoId, @origine)",
+                new { fid, data = Data(v.data), v.tipo, v.quotaCapitale, v.quotaInteressi, v.spese, banca = Id(v.contoBanca), descrizione = Taglia(v.descrizione, 500), movimentoId, origine = Taglia(origine, 10) }, tx);
+        }
+        log.Add($"Finanziamenti: stock al 01/01/{anno} per {stock} finanziamenti" + (giaStock > 0 ? $" ({giaStock} avevano già lo stock e non sono stati toccati)" : "") +
+                $", {nVar} variazioni" + (saltati.Count > 0 ? $"; {saltati.Count} finanziamenti avevano già i dati del {anno} e non sono stati toccati" : "") +
+                (sconosciuti.Count > 0 ? $"; saltati {sconosciuti.Count} conti che non sono fra i finanziamenti: {string.Join(", ", sconosciuti.Order())}" : "") + ".");
+        return (creati.Count, stock, nVar);
     }
 
     static string? Taglia(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];

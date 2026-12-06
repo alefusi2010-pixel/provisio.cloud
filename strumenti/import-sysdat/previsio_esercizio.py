@@ -48,6 +48,16 @@ def genera(m, sys_json, mov_json):
               'variazioni': [{'codice': F.berp(v['conto']), 'data': v['data'], 'tipo': v['tipo'], 'quotaCapitale': r2(v['capitale']),
                               'quotaInteressi': r2(max(v['interessi'], Decimal(0))), 'spese': r2(max(v['spese'], Decimal(0))),
                               'contoBanca': F.berp(v['banca']) if v['banca'] else None, 'descrizione': v['descrizione'], 'movimentoId': idmov.get(v['n'])} for v in var]}
+    # anagrafica di tutti i finanziamenti movimentati nell'anno, anche quelli estinti: Previsio crea quelli che mancano (attivo = debito a fine anno)
+    mov = {}
+    for v in var:
+        segno = -1 if v['tipo'] == 'RATA' else 1                     # rata riduce il debito; erogazione e rettifica lo aumentano
+        mov[v['conto']] = mov.get(v['conto'], Decimal(0)) + segno * v['capitale']
+    finanz['anagrafica'] = [{'codice': f['codice'], 'descrizione': f['descrizione'], 'tipo': f['tipo'], 'contoDebito': F.berp(f['conto']),
+                             'contoBanca': F.berp(f['banca']) if f['banca'] else None,
+                             'contoInteressi': F.berp(f['interessi']) if f['interessi'] else None, 'contoSpese': F.berp(f['spese']) if f['spese'] else None,
+                             'debitoFine': r2(f['stock'] + mov.get(f['conto'], Decimal(0))),
+                             'attivo': abs(f['stock'] + mov.get(f['conto'], Decimal(0))) >= 1} for f in fin]
     return {
         'formato': 'previsio-esercizio-1', 'anno': anno, 'origine': 'SYSDAT', 'statoEsercizio': 'C',
         'fonte': f"Libro giornale Sysdat {anno}, ditta {m['ditta']}, dal {m['dal']:%d/%m/%Y} al {m['al']:%d/%m/%Y}",
@@ -67,5 +77,5 @@ if __name__ == '__main__':
     c = out['controlli']
     print(f"esercizio {out['anno']}: {c['movimenti']} registrazioni, {c['righe']} righe, dare {c['dare']:,.2f} avere {c['avere']:,.2f}; "
           f"registro IVA {len(out['registroIva'])}, prima nota {len(out['primaNota'])}, liquidazioni {len(out['liquidazioni'])}, "
-          f"fatture ricevute {len(out['fatturePassive'])}, finanziamenti {len(out['finanziamenti']['stock'])} / {len(out['finanziamenti']['variazioni'])} variazioni; "
+          f"fatture ricevute {len(out['fatturePassive'])}, finanziamenti {len(out['finanziamenti']['stock'])} ({sum(not x['attivo'] for x in out['finanziamenti']['anagrafica'])} estinti nell'anno) / {len(out['finanziamenti']['variazioni'])} variazioni; "
           f"{len(testo):,} byte, compresso {os.path.getsize(sys.argv[4]):,}")
