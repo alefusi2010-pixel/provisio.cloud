@@ -45,7 +45,7 @@ New self-hosted runner (la stringa dopo `--token`). Installa un secondo servizio
 con etichetta `previsio-vps`; il runner di tariffe-it non viene toccato.
 
 ## Esercizi passati del giornale Sysdat (`https://previsio.cloud/importa-esercizio`)
-Solo per gli amministratori. Si carica il file dell'esercizio (`previsio-esercizio-<anno>.json.gz`, preparato dal progetto BERP dal libro giornale di Sysdat):
+Solo per gli amministratori. Si carica il file dell'esercizio (`previsio-esercizio-<anno>.json.gz`, preparato con gli strumenti in `strumenti/import-sysdat` dal libro giornale di Sysdat, istruzioni nel loro LEGGIMI):
 la simulazione fa tutti i controlli e il caricamento completo e poi lo annulla; se il riepilogo va bene, «Registra l'esercizio» lo scrive davvero.
 Si aggiungono solo i conti, le causali e i registri che mancano; un esercizio già presente non viene ricaricato e non si cancella niente.
 Il file contiene dati aziendali: non va nel repository.

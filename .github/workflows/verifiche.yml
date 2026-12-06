@@ -45,6 +45,14 @@ jobs:
           }
           if ($errori -gt 0) { throw "$errori problemi negli script PowerShell" }
 
+  python:
+    name: Strumenti Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintassi degli script di import Sysdat
+        run: python3 -m py_compile strumenti/import-sysdat/*.py
+
   compila:
     name: Compilazione e verifiche
     runs-on: ubuntu-latest

@@ -9,3 +9,10 @@ berp-dati/
 *.csv
 appsettings.Development.json
 appsettings.Production.json
+# strumenti di import Sysdat: stampe, modelli e file degli esercizi contengono dati aziendali
+strumenti/**/*.pdf
+strumenti/**/*.pkl
+strumenti/**/*.json
+strumenti/**/*.json.gz
+strumenti/**/*.xlsx
+strumenti/**/*.sql
