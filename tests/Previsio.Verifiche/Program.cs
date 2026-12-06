@@ -474,6 +474,12 @@ Console.WriteLine("Prospetto finanziario");
         && rF.valori["INT_CC"][2028] == Math.Round(-30m * usoF, 10) && usoF is > 0 and < 1 && rF.valori["INT_CC"][2030] > rF.valori["INT_CC"][2027]
         && rN.valori["INT_CC"][2028] == -30m, $"{rF.valori["INT_CC"][2028]} {usoF}");
     Verifica("scoperto: cassa coerente", rF.totali.All(t => t.cassaFine == t.cassaInizio + t.incassi + t.usciteOperative + t.straordinari));
+    // rate dei mutui da IFM: dove c'è il piano, la voce RATA vale le rate di IFM anche con un importo fisso; gli anni dopo ripartono da lì
+    var vociR = vociB.Append(new(11, "RATA", "Rate mutui", "USC", "ric", null, 46, -100m, null, false)).ToList();
+    var ipR = ip.Append(new("RATA", 2027, null, -999m)).Append(new("RATA", 2030, 10m, null)).ToList();
+    var rR = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, vociR, ipR, [], null, null, new Dictionary<int, decimal> { [2027] = 80m, [2028] = 60m, [2029] = 40m }));
+    Verifica("rate mutui da IFM", rR.valori["RATA"][2027] == -80m && rR.valori["RATA"][2029] == -40m && rR.valori["RATA"][2030] == -44m, string.Join(" ", rR.valori["RATA"].Values));
+    Verifica("pagina: rate mutui da IFM", html.Contains("rateMutui[y]") && html.Contains("d.rateMutui"));
     Verifica("pagina: scoperto di c/c", html.Contains("id=\"fido0\"") && html.Contains("fidoCC"));
     // mutui da IFM: interessi + quota capitale = rate, il debito scende della quota capitale
     var rateIfm = Enumerable.Range(0, 13).Select(m => new Previsio.Core.Prospetto.RataIfm("M1", new DateTime(2027, 1, 1).AddMonths(m), 600m, null, null)).ToList();

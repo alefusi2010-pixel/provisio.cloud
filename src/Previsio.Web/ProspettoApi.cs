@@ -33,7 +33,7 @@ public static class ProspettoApi
             var (basi, annoBil, fonteBil) = await BasiAsync(db, d);
             return Results.Json(new
             {
-                d.scenario, d.voci, d.ipotesi, d.sezioni, basi, d.fidoCC, bilancioBase = new { anno = annoBil, fonte = fonteBil },
+                d.scenario, d.voci, d.ipotesi, d.sezioni, basi, d.fidoCC, d.rateMutui, bilancioBase = new { anno = annoBil, fonte = fonteBil },
                 scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE"),
                 admin = ctx.User.IsInRole("ADMIN"),
                 utente = Accesso.Utente(ctx)
@@ -314,7 +314,9 @@ public static class ProspettoApi
     {
         if (await P.LeggiAsync(db, scenarioId) is not { } d) return null;
         var (basi, _, _) = await BasiAsync(db, d);
-        return d with { basi = basi.ToDictionary(b => b.codice, b => b.importo) };
+        var rate = await MutuiIfm.RatePerAnnoAsync(db);
+        return d with { basi = basi.ToDictionary(b => b.codice, b => b.importo),
+            rateMutui = rate.Where(x => x.Key >= d.scenario.annoBase && x.Key <= d.scenario.annoFine && x.Value > 0).ToDictionary() };
     }
 
     /// <summary>Basi per voce e da dove viene il bilancio dell'anno prima del prospetto (contabilità, valori inseriti o nessuno).</summary>
