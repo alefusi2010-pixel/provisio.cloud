@@ -56,7 +56,7 @@ public static class MovimentiBanca
     }
 
     /// <summary>
-    /// Importo per voce: incassi = entrate − uscite, uscite operative = uscite − entrate (positivi, minimo 0),
+    /// Importo per voce: incassi = entrate − uscite, uscite operative e rettifiche degli incassi = uscite − entrate (positivi, minimo 0),
     /// gestione straordinaria = entrate − uscite con il segno. Più tipi sulla stessa voce si sommano.
     /// </summary>
     public static EsitoMovimenti Abbina(IReadOnlyList<Voce> voci, IReadOnlyList<CollegamentoMovimento> salvati, IReadOnlyList<TotaleTipo> totali)
@@ -78,12 +78,16 @@ public static class MovimentiBanca
         var importi = netto.Select(kv =>
         {
             var s = foglie[kv.Key].sezione;
-            var v = s == ProspettoFinanziario.Uscite ? -kv.Value : kv.Value;
+            var v = s == ProspettoFinanziario.Uscite || Rettifica(foglie[kv.Key]) ? -kv.Value : kv.Value;
             if (s != ProspettoFinanziario.Straordinari) v = Math.Max(0m, v);
             return new ImportoReale(kv.Key, Math.Round(v, 2));
         }).OrderBy(i => foglie[i.codice].ordine).ToList();
         return new(importi, nonAbbinati.Distinct().ToList(), esclusi.Distinct().ToList(), nc, Math.Round(ncU, 2));
     }
+
+    /// <summary>Rettifica degli incassi: voce di incasso con valore negativo (insoluti, richiami, rimborsi a clienti).
+    /// L'importo reale è la parte in uscita, positivo; nella pagina si sottrae dagli incassi.</summary>
+    public static bool Rettifica(Voce v) => v.sezione == ProspettoFinanziario.Incassi && v.valoreBase < 0;
 
     /// <summary>Anni in cui si possono salvare rilevazioni: l'anno prima del prospetto (base, es. 2026) e gli anni del prospetto.</summary>
     public static List<short> AnniRilevazione(Scenario s) =>

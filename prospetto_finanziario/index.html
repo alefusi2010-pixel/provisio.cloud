@@ -522,7 +522,9 @@ function renderRea(R){
   const tgt=v=>{const x=suBase?(baseDi(v)||0):R.val[k(v.c,y)];return v.s==='STR'?x:Math.abs(x)};
   const foglie=voci.filter(v=>v.t!=='agg');
   const rv=c=>reaVal[c]??null;
-  const somma=l=>l.reduce((t,v)=>t+(rv(v.c)??0),0);
+  // rettifiche degli incassi (voce di incasso con valore negativo: insoluti, rimborsi): importo positivo, nei totali si sottrae
+  const sg=v=>v.s==='INC'&&(baseDi(v)??0)<0?-1:1;
+  const somma=l=>l.reduce((t,v)=>t+sg(v)*(rv(v.c)??0),0);
   // cls: verso buono dello scostamento (+1 più reale è meglio, -1 meno reale è meglio)
   const riga=(nome,target,reale,verso,cella,cls='')=>{
     const att=target*q, p=target?reale/Math.abs(target)*100:null, sc=reale-att, ok=verso*sc>=0;
@@ -534,12 +536,12 @@ function renderRea(R){
     const verso=s==='USC'?-1:1;
     b+=`<tr class="sec"><td colspan="6"><span class="dot" style="background:${SECS[s].col}"></span>${SECS[s].n}${s==='STR'?' <span class="small mut">(con il segno)</span>':''}</td></tr>`;
     for(const v of voci.filter(v=>v.s===s)){
-      if(v.t==='agg'){const fi=foglie.filter(x=>x.p===v.c);b+=riga(`<b>${esc(v.n)}</b>`,fi.reduce((t,x)=>t+tgt(x),0),somma(fi),verso,null,'');continue}
+      if(v.t==='agg'){const fi=foglie.filter(x=>x.p===v.c);b+=riga(`<b>${esc(v.n)}</b>`,fi.reduce((t,x)=>t+sg(x)*tgt(x),0),somma(fi),verso,null,'');continue}
       if(rv(v.c)==null)mancano++;
       const inp=`<input class="n amt${rv(v.c)!=null?' set':''}" id="r-${v.c}" data-rea="${v.c}" inputmode="decimal" value="${rv(v.c)??''}" placeholder="0"${puoScrivere?'':' readonly'} aria-label="${esc(v.n)} reale al ${gg(reaData)}">`;
-      b+=riga(esc(v.n),tgt(v),rv(v.c)??0,verso,inp,v.p?'sub':'');
+      b+=riga(esc(v.n),tgt(v),rv(v.c)??0,verso*sg(v),inp,v.p?'sub':'');
     }
-    const fs=foglie.filter(v=>v.s===s);tot[s]={t:fs.reduce((t,v)=>t+tgt(v),0),r:somma(fs)};
+    const fs=foglie.filter(v=>v.s===s);tot[s]={t:fs.reduce((t,v)=>t+sg(v)*tgt(v),0),r:somma(fs)};
     b+=riga('Totale '+SECS[s].n.toLowerCase(),tot[s].t,tot[s].r,verso,null,'tot');
   }
   const nt=tot.INC.t-tot.USC.t, nr=tot.INC.r-tot.USC.r;
