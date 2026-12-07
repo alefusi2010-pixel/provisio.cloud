@@ -577,6 +577,20 @@ Console.WriteLine("Prospetto finanziario");
         var vr = voci.Append(new(8, "INS", "Insoluti/richiami", "INC", "ric", null, 80, -230m, null, false)).ToList();
         var er = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vr, [new("INSOLUTI", "INS", false)], [new("INSOLUTI", 10m, 110m, 9), new("A1", 50m, 0m, 1)]);
         Verifica("movimenti: rettifica degli incassi (insoluti) positiva = uscite − entrate", er.importi.First(i => i.codice == "INS").importo == 100m && er.importi.First(i => i.codice == "A1").importo == 50m);
+        {
+            Previsio.Core.Prospetto.Voce Vn(int id, string cod, string nome, string sez = "INC", decimal vb = 100m) => new(id, cod, nome, sez, "ric", null, id, vb, null, false);
+            var vn = new List<Previsio.Core.Prospetto.Voce> { Vn(101, "IR", "IRIS"), Vn(102, "IIR", "Integrativa IRIS"), Vn(103, "AO", "Anticipi ordinari"), Vn(104, "AW", "Anticipi canoni WHS"),
+                Vn(105, "IW", "Incassi integrative"), Vn(106, "SO", "Incassi SDD ordinari"), Vn(107, "VI", "Vituma"), Vn(108, "MA", "Manuali"), Vn(109, "Z", "ZAL"),
+                Vn(110, "RI", "Rimborsi", vb: -60m), Vn(111, "BO", "Bonifici"), Vn(112, "COMM", "Competenze e commissioni", "USC"), Vn(113, "GE", "Gestione", "USC"),
+                Vn(114, "FH", "FO HW", "USC"), Vn(115, "FO", "Fornitori", "USC") };
+            string? E(string t) => Previsio.Core.Prospetto.MovimentiBanca.Effettivo(t, vn, []).codice;
+            Verifica("movimenti: abbinamento predefinito per nome della voce", E("ANT-IRIS") == "IR" && E("INT-IRIS") == "IIR" && E("ANT-SDD") == "AO" && E("ANT-WHS") == "AW"
+                && E("INT-WHS") == "IW" && E("SDD") == "SO" && E("SDD-DETRATTI") == "SO" && E("VITUMA") == "VI" && E("ANT-MANUALI") == "MA" && E("ZAL") == "Z"
+                && E("PDR-RIMBORSI") == "RI" && E("ENO") == "BO" && E("COMP") == "COMM" && E("ALT") == "GE" && E("FO HW") == "FH" && E("FO") == "FO" && E("BOH") is null,
+                string.Join(" ", new[] { "ANT-IRIS", "INT-IRIS", "ANT-SDD", "ANT-WHS", "INT-WHS", "SDD", "VITUMA", "ANT-MANUALI", "ZAL", "PDR-RIMBORSI", "ENO", "COMP", "ALT", "FO HW" }.Select(t => $"{t}={E(t)}")));
+            Verifica("movimenti: SBF escluso, il collegamento salvato vince sul nome", Previsio.Core.Prospetto.MovimentiBanca.Effettivo("SBF", vn, []).escluso
+                && Previsio.Core.Prospetto.MovimentiBanca.Effettivo("ANT-SDD", vn, [new("ANT-SDD", "MA", false)]).codice == "MA");
+        }
         Verifica("movimenti: giroconti esclusi, tipi sconosciuti e non classificati segnalati", Im("GI") is null && em.esclusi.SequenceEqual(["GI"])
             && em.nonAbbinati.SequenceEqual(["ZZ"]) && em.nonClassificati == 7 && em.nonClassificatiUscite == 123m);
         var em2 = Previsio.Core.Prospetto.MovimentiBanca.Abbina(vm, [new("A1", null, true)], [new("A1", 10m, 0m, 1), new("A", 5m, 0m, 1)]);

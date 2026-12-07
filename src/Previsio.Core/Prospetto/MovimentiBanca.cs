@@ -36,22 +36,75 @@ public static class MovimentiBanca
 {
     public const string Utente = "import movimenti";
 
-    /// <summary>Tipi che di norma non sono né incassi né uscite (giroconti tra banche dell'azienda).</summary>
-    public static readonly IReadOnlySet<string> EsclusiPredefiniti = new HashSet<string> { "GI" };
+    /// <summary>Tipi che di norma non sono né incassi né uscite: GI giroconti tra banche dell'azienda;
+    /// SBF: anticipi e presentazioni della banca, già contati dai tipi del gestionale (ANT-*).</summary>
+    public static readonly IReadOnlySet<string> EsclusiPredefiniti = new HashSet<string> { "GI", "SBF" };
 
-    /// <summary>Tipi che hanno un nome diverso dalla voce del prospetto.</summary>
-    public static readonly IReadOnlyDictionary<string, string> Alias = new Dictionary<string, string> { ["SPEDIZIONI"] = "SPEDIZ" };
+    /// <summary>Tipi che hanno un codice diverso dalla voce del prospetto.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Alias = new Dictionary<string, string> { ["SPEDIZIONI"] = "SPEDIZ", ["COMP"] = "COMM" };
+
+    /// <summary>
+    /// Abbinamento predefinito per nome della voce (i codici delle voci vengono dal file dei dati e non sono noti qui).
+    /// Ogni regola: parole che devono iniziare una parola del nome della voce, "-parola" = non deve esserci. Si prova in ordine;
+    /// tra più voci che vanno bene vince quella col nome più corto. Indicato da silvia il 06–07/12/2026.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> PerNome = new Dictionary<string, string[]>
+    {
+        ["ANT-IRIS"] = ["iris -integrativ"],
+        ["VITUMA"] = ["vituma"],
+        ["ANT-WHS"] = ["anticip canon whs"],
+        ["INT-WHS"] = ["integrativ -iris"],
+        ["ANT-SDD"] = ["anticip ordinar"],
+        ["ANT-MANUALI"] = ["manual"],
+        ["ZAL"] = ["zal"],
+        ["INT-IRIS"] = ["integrativ iris"],
+        ["SDD"] = ["sdd ordinar -anticip", "incass sdd -anticip"],
+        ["SDD-DETRATTI"] = ["sdd ordinar -anticip", "incass sdd -anticip"],
+        ["INSOLUTI"] = ["insolut"],
+        ["PDR-RIMBORSI"] = ["rimbors"],
+        ["ENO"] = ["bonific"],
+        ["BONIFICI"] = ["bonific"],
+        ["BONIFICI TERMINAZIONE"] = ["bonific"],
+        ["COMP"] = ["competenz", "commission"],
+        ["COMM"] = ["competenz", "commission"],
+        ["ALT"] = ["gestione -straordinar"],
+        ["FO HW"] = ["fo hw"],
+        ["RATA"] = ["rate mutu"],
+        ["NUOVIFIN"] = ["nuov finanziament"],
+    };
+
+    static string[] Parole(string nome) =>
+        new string(nome.Normalize(NormalizationForm.FormD).Where(ch => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .Select(ch => char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Voce (foglia) il cui nome va bene per la regola, o null.</summary>
+    public static Voce? VocePerNome(string regola, IEnumerable<Voce> foglie)
+    {
+        var w = regola.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var si = w.Where(x => x[0] != '-').ToList();
+        var no = w.Where(x => x[0] == '-').Select(x => x[1..]).ToList();
+        return foglie.Where(v =>
+        {
+            var p = Parole(v.nome);
+            return si.All(x => p.Any(t => t.StartsWith(x))) && !no.Any(x => p.Any(t => t.StartsWith(x)));
+        }).OrderBy(v => v.nome.Length).ThenBy(v => v.ordine).FirstOrDefault();
+    }
 
     static string Norm(string? t) => (t ?? "").Trim().ToUpperInvariant();
 
-    /// <summary>Collegamento che vale per un tipo: quello salvato, altrimenti il predefinito (codice null se nessuna voce).</summary>
+    /// <summary>Collegamento che vale per un tipo: quello salvato, altrimenti il predefinito: escluso (GI, SBF), voce con lo stesso codice (o alias),
+    /// voce trovata per nome (<see cref="PerNome"/>); codice null se nessuna voce.</summary>
     public static CollegamentoMovimento Effettivo(string tipo, IReadOnlyList<Voce> voci, IReadOnlyList<CollegamentoMovimento> salvati)
     {
         var t = Norm(tipo);
         if (salvati.FirstOrDefault(s => Norm(s.tipo) == t) is { } s) return s with { tipo = t };
         if (EsclusiPredefiniti.Contains(t)) return new(t, null, true);
+        var foglie = voci.Where(v => v.tipo != ProspettoFinanziario.Aggregato).ToList();
         var cod = Alias.GetValueOrDefault(t, t);
-        var foglia = voci.FirstOrDefault(v => v.tipo != ProspettoFinanziario.Aggregato && string.Equals(v.codice, cod, StringComparison.OrdinalIgnoreCase));
+        var foglia = foglie.FirstOrDefault(v => string.Equals(v.codice, cod, StringComparison.OrdinalIgnoreCase));
+        if (foglia is null && PerNome.TryGetValue(t, out var regole))
+            foreach (var r in regole)
+                if ((foglia = VocePerNome(r, foglie)) is not null) break;
         return new(t, foglia?.codice, false);
     }
 
