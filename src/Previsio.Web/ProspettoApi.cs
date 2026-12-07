@@ -1,3 +1,4 @@
+using Dapper;
 using System.Globalization;
 using System.Text;
 using Previsio.Core.Data;
@@ -104,7 +105,7 @@ public static class ProspettoApi
             if (Posta.Indirizzi(req.email) is not { } indirizzi) return Errore("Indirizzi email non validi (al massimo 10, separati da virgola).");
             var (bp, err) = await BusinessPlanAsync(db, conf, ctx, req.scenarioId, req.annoBilancio, req.tipo, dest, req.banca);
             if (err is not null) return err;
-            var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
+            var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : (await CartaAsync(db)).ragioneSociale;
             var utente = Accesso.Utente(ctx);
             var oggetto = dest == "banca" ? $"{azienda} · Business plan {bp!.tipo} {bp.periodo} per {req.banca!.Trim()}" : $"Business plan {bp!.tipo} {bp.periodo} · uso interno";
             var testo = (string.IsNullOrWhiteSpace(req.messaggio) ? (dest == "banca"
@@ -290,6 +291,29 @@ public static class ProspettoApi
 
         // il file prospetto-dati.json (voci e valori dell'anno base) non sta nel repository: lo carica un ADMIN da qui
         // o sul server con "Previsio.Importer prospetto-dati --file ..."
+        // Carta intestata dei business plan: dati della società da berp.Parametri, logo in prospetto.CartaIntestata (vale l'ultimo caricato)
+        api.MapGet("/carta-intestata", async (Db db) =>
+        {
+            var c = await CartaAsync(db);
+            return Results.Json(new { c.ragioneSociale, c.sede, c.contatti, c.datiLegali, logo = c.logo is not null });
+        });
+        api.MapGet("/carta-intestata/logo", async (Db db) =>
+            (await CartaAsync(db)).logo is { } l ? Results.File(l, CartaIntestata.TipoImmagine(l) == "png" ? "image/png" : "image/jpeg") : Results.NotFound());
+        api.MapPut("/carta-intestata/logo", async (HttpRequest r, Db db, HttpContext ctx) =>
+        {
+            using var ms = new MemoryStream();
+            await r.Body.CopyToAsync(ms);
+            if (ms.Length > 2_000_000) return Errore("Logo troppo grande: massimo 2 MB.");
+            var b = ms.ToArray();
+            if (CartaIntestata.TipoImmagine(b) is not { } tipo) return Errore("Il logo deve essere un'immagine PNG o JPEG.");
+            var nome = r.Headers["X-Nome-File"].ToString();
+            using (var c = await db.ApriAsync())
+                await c.ExecuteAsync("INSERT INTO prospetto.CartaIntestata (logo, tipo, nomeFile, caricatoDa) VALUES (@b, @tipo, @nome, @u)",
+                    new { b, tipo, nome = nome.Length > 200 ? nome[..200] : nome, u = Accesso.Utente(ctx) });
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-logo", $"{tipo}, {b.Length} byte");
+            return Results.Json(new { ok = true });
+        }).RequireAuthorization(Accesso.Admin);
+
         api.MapPost("/importa", async (HttpRequest r, Db db, HttpContext ctx) =>
         {
             string json;
@@ -342,7 +366,8 @@ public static class ProspettoApi
         if (await DatiAsync(db, scenarioId) is not { } d) return (null, Errore("Scenario non trovato.", 404));
         var bil = await BilancioAsync(db, annoBilancio, d.scenario.annoBase);
         if (bil is null) return (null, Errore("Manca il bilancio di partenza: inseriscilo a mano nella sezione «Bilancio di partenza» oppure registra un esercizio con ricavi nella contabilità di Previsio.", 404));
-        var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : "Active Network";
+        var carta = await CartaAsync(db);
+        var azienda = conf["Prospetto:Azienda"] is { Length: > 0 } a ? a : carta.ragioneSociale;
         var (basi, _, _) = await BasiAsync(db, d with { basi = null });
         var mutui = await MutuiIfm.LeggiAsync(db);
         var piano = BusinessPlan.Calcola(azienda, bil, d, mutui) with { basiDettaglio = basi };
@@ -356,7 +381,7 @@ public static class ProspettoApi
         if (annoBilancio is null && await ContabilitaAsync(db, bil.anno - 1) is { } prec && prec.voci.Count > 0)
             piano = BusinessPlan.ConPrecedente(piano, BusinessPlan.Calcola(azienda, new BilancioBase(bil.anno - 1, prec.voci, prec.risultato), d, mutui));
         var dest = perBanca ? new DestinatarioBp(true, banca!.Trim()) : DestinatarioBp.Interno;
-        var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, Accesso.Utente(ctx), t.Value, dest);
+        var pdf = BusinessPlanPdf.Genera(piano, DateTime.Now, Accesso.Utente(ctx), t.Value, dest, carta);
         var nt = t.Value.ToString().ToLowerInvariant();
         string Pulito(string x) => string.Concat(x.Where(char.IsLetterOrDigit));
         var nome = $"Business_plan_{nt}_{Pulito(azienda)}_{d.scenario.annoBase}_{d.scenario.annoFine}_" + (perBanca ? Pulito(banca!) : Pulito(d.scenario.nome) + "_interno") + ".pdf";
@@ -399,6 +424,15 @@ public static class ProspettoApi
     /// Bilancio di partenza: l'anno chiesto dalla contabilità; altrimenti l'anno prima del prospetto, dalla contabilità se la fonte scelta è
     /// "contabilita" e l'esercizio ha ricavi, oppure dai valori inseriti a mano; se mancano, l'ultimo esercizio precedente con ricavi in contabilità.
     /// </summary>
+    /// <summary>Dati della carta intestata: parametri dell'azienda di BERP e ultimo logo caricato (tabelle che possono mancare).</summary>
+    static async Task<CartaIntestata> CartaAsync(Db db)
+    {
+        using var c = await db.ApriAsync();
+        var par = await c.ExecuteScalarAsync<string?>("IF OBJECT_ID(N'berp.Parametri') IS NOT NULL SELECT dati FROM berp.Parametri WHERE id = 1");
+        var logo = await c.ExecuteScalarAsync<byte[]?>("IF OBJECT_ID(N'prospetto.CartaIntestata') IS NOT NULL SELECT TOP 1 logo FROM prospetto.CartaIntestata ORDER BY id DESC");
+        return CartaIntestata.Da(par, logo);
+    }
+
     static async Task<BilancioBase?> BilancioAsync(Db db, int? anno, int annoInizio)
     {
         if (anno is { } x) return await ContabilitaAsync(db, x) is { } c ? new BilancioBase(x, c.voci, c.risultato) : null;

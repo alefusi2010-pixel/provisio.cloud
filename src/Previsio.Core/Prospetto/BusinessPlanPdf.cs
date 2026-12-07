@@ -37,7 +37,7 @@ public static class BusinessPlanPdf
         _ => Eur(v.Value)
     };
 
-    public static byte[] Genera(Piano p, DateTime generatoIl, string utente, TipoBusinessPlan tipo = TipoBusinessPlan.Economico, DestinatarioBp? dest = null)
+    public static byte[] Genera(Piano p, DateTime generatoIl, string utente, TipoBusinessPlan tipo = TipoBusinessPlan.Economico, DestinatarioBp? dest = null, CartaIntestata? carta = null)
     {
         var economico = tipo == TipoBusinessPlan.Economico;
         dest ??= DestinatarioBp.Interno;
@@ -58,12 +58,26 @@ public static class BusinessPlanPdf
         ps.LeftMargin = Unit.FromCentimeter(2); ps.RightMargin = Unit.FromCentimeter(2);
         ps.DifferentFirstPageHeaderFooter = true;
         sec.PageSetup = ps;
-        var h = sec.Headers.Primary.AddParagraph($"{p.azienda} · Business plan {nomeTipo} {p.anni[0]}–{p.anni[^1]} · " + (banca ? $"per {nomeBanca}" : $"scenario {p.scenario}"));
-        h.Style = "Piede";
-        var f = sec.Footers.Primary.AddParagraph();
-        f.Style = "Piede";
-        f.AddText(banca ? $"Documento riservato destinato a {nomeBanca} · pagina " : "Documento riservato · uso interno · generato da Previsio · pagina ");
-        f.AddPageField(); f.AddText(" di "); f.AddNumPagesField();
+        var titoloDoc = $"Business plan {nomeTipo} {p.anni[0]}–{p.anni[^1]} · " + (banca ? $"per {nomeBanca}" : $"scenario {p.scenario}");
+        var riservato = banca ? $"Documento riservato destinato a {nomeBanca}" : "Documento riservato · uso interno · generato da Previsio";
+        if (carta is null)
+        {
+            var h = sec.Headers.Primary.AddParagraph($"{p.azienda} · " + titoloDoc);
+            h.Style = "Piede";
+            var f = sec.Footers.Primary.AddParagraph();
+            f.Style = "Piede";
+            f.AddText(riservato + " · pagina ");
+            f.AddPageField(); f.AddText(" di "); f.AddNumPagesField();
+        }
+        else
+        {
+            // carta intestata su ogni pagina, copertina compresa: logo e società in alto, dati legali in basso
+            var sp = sec.PageSetup;
+            sp.TopMargin = Unit.FromCentimeter(4); sp.HeaderDistance = Unit.FromCentimeter(0.9);
+            sp.BottomMargin = Unit.FromCentimeter(2.4); sp.FooterDistance = Unit.FromCentimeter(0.8);
+            foreach (var hf in new[] { sec.Headers.Primary, sec.Headers.FirstPage }) Intestazione(hf, carta, titoloDoc);
+            foreach (var hf in new[] { sec.Footers.Primary, sec.Footers.FirstPage }) PiedeCarta(hf, carta, riservato);
+        }
 
         Copertina(sec, p, generatoIl, utente, nomeTipo, banca ? nomeBanca : null);
 
@@ -412,6 +426,42 @@ public static class BusinessPlanPdf
         pd.Font.Size = 7.5; pd.Font.Color = Grigio;
         var tb = doc.Styles.AddStyle("Tab", StyleNames.Normal);
         tb.Font.Size = 8.5; tb.ParagraphFormat.SpaceAfter = 0; tb.ParagraphFormat.LineSpacing = 1;
+    }
+
+    /// <summary>Intestazione della carta: logo a sinistra (alto al massimo 1,6 cm), ragione sociale, sede e contatti a destra, filetto blu sotto.</summary>
+    static void Intestazione(HeaderFooter hf, CartaIntestata c, string titoloDoc)
+    {
+        var t = hf.AddTable();
+        t.AddColumn(Unit.FromCentimeter(6)); t.AddColumn(Unit.FromCentimeter(11));
+        t.Borders.Bottom.Width = 1; t.Borders.Bottom.Color = Blu;
+        var r = t.AddRow(); r.VerticalAlignment = VerticalAlignment.Bottom; r.BottomPadding = Unit.FromCentimeter(0.15);
+        if (c.logo is { } logo && CartaIntestata.TipoImmagine(logo) is not null)
+        {
+            var img = r.Cells[0].AddParagraph().AddImage("base64:" + Convert.ToBase64String(logo));
+            img.LockAspectRatio = true; img.Height = Unit.FromCentimeter(1.6);
+        }
+        else
+        {
+            var nome = r.Cells[0].AddParagraph(c.ragioneSociale);
+            nome.Format.Font.Size = 14; nome.Format.Font.Bold = true; nome.Format.Font.Color = Blu;
+        }
+        var d = r.Cells[1];
+        d.Format.Alignment = ParagraphAlignment.Right;
+        var rs = d.AddParagraph(c.ragioneSociale); rs.Format.Font.Size = 10; rs.Format.Font.Bold = true; rs.Format.Font.Color = Inchiostro;
+        foreach (var riga in new[] { c.sede, c.contatti })
+            if (riga is not null) { var pr = d.AddParagraph(riga); pr.Format.Font.Size = 7.5; pr.Format.Font.Color = Grigio; }
+        var td = hf.AddParagraph(titoloDoc);
+        td.Format.Font.Size = 7.5; td.Format.Font.Color = Grigio; td.Format.Alignment = ParagraphAlignment.Right; td.Format.SpaceBefore = Unit.FromPoint(3);
+    }
+
+    static void PiedeCarta(HeaderFooter hf, CartaIntestata c, string riservato)
+    {
+        var l = hf.AddParagraph(c.datiLegali ?? c.ragioneSociale);
+        l.Format.Font.Size = 7; l.Format.Font.Color = Grigio; l.Format.Alignment = ParagraphAlignment.Center;
+        l.Format.Borders.Top.Width = 0.5; l.Format.Borders.Top.Color = Grigio; l.Format.Borders.DistanceFromTop = Unit.FromPoint(3);
+        var f = hf.AddParagraph();
+        f.Format.Font.Size = 7; f.Format.Font.Color = Grigio; f.Format.Alignment = ParagraphAlignment.Center;
+        f.AddText(riservato + " · pagina "); f.AddPageField(); f.AddText(" di "); f.AddNumPagesField();
     }
 
     static void Copertina(Section sec, Piano p, DateTime generatoIl, string utente, string nomeTipo, string? banca = null)

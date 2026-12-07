@@ -489,6 +489,13 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("rate mutui da IFM", rR.valori["RATA"][2027] == -80m && rR.valori["RATA"][2029] == -40m && rR.valori["RATA"][2030] == -44m, string.Join(" ", rR.valori["RATA"].Values));
     Verifica("pagina: sessione scaduta durante un salvataggio non perde le modifiche", html.Contains("throw pvScaduto()") && html.Contains("accesso-fatto.html")
         && File.Exists(Path.Combine(dir, "prospetto_finanziario", "accesso-fatto.html")));
+    // carta intestata: dati della società dai parametri di BERP, PDF con e senza logo
+    var cartaT = Previsio.Core.Prospetto.CartaIntestata.Da("{\"ragioneSociale\":\"Prova S.p.A.\",\"indirizzo\":\"Via Uno 1\",\"cap\":\"00100\",\"comune\":\"Roma\",\"provincia\":\"RM\",\"partitaIVA\":\"01234567890\",\"codiceFiscale\":\"01234567890\",\"reaUfficio\":\"RM\",\"reaNumero\":\"123\",\"capitaleSociale\":120000,\"pec\":\"p@pec.it\"}", null);
+    Verifica("carta intestata: dati legali", cartaT.ragioneSociale == "Prova S.p.A." && cartaT.sede == "Via Uno 1, 00100 Roma (RM)"
+        && cartaT.datiLegali == "Sede legale Via Uno 1, 00100 Roma (RM) · P.IVA 01234567890 · REA RM-123 · Capitale sociale € 120.000" && cartaT.contatti == "PEC p@pec.it", cartaT.datiLegali);
+    Verifica("carta intestata: senza parametri", Previsio.Core.Prospetto.CartaIntestata.Da(null, null).ragioneSociale == "Active Network S.p.A."
+        && Previsio.Core.Prospetto.CartaIntestata.TipoImmagine([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]) == "png" && Previsio.Core.Prospetto.CartaIntestata.TipoImmagine("GIF89a"u8) is null);
+    Verifica("carta intestata: PDF", Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova", Previsio.Core.Prospetto.TipoBusinessPlan.Finanziario, null, cartaT).Length > 5000);
     Verifica("pagina: rate mutui da IFM", html.Contains("rateMutui[y]") && html.Contains("d.rateMutui"));
     Verifica("pagina: scoperto di c/c", html.Contains("id=\"fido0\"") && html.Contains("fidoCC"));
     // mutui da IFM: interessi + quota capitale = rate, il debito scende della quota capitale

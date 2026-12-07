@@ -211,6 +211,7 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
       <label class="small mut">Indirizzi email (separati da virgola) <input id="bpEmail" type="text" inputmode="email" autocomplete="email" placeholder="nome@esempio.it"></label>
       <label class="small mut">Messaggio (facoltativo) <textarea id="bpMsg" rows="3" maxlength="2000"></textarea></label>
     </div>
+    <p class="small mut" id="bpCarta">Carta intestata: …</p>
     <div class="bp-az">
       <button type="button" id="bpAnteprima" hidden>Anteprima per la banca</button>
       <button type="button" id="bpAnnulla">Annulla</button>
@@ -422,7 +423,7 @@ async function fromApi(){
   salvato=JSON.stringify(st);dirty=false;hist=[];$('undo').disabled=true;
   $('save').hidden=!puoScrivere;$('nuovo').hidden=!puoScrivere;$('save').textContent='Salva';
   $('chi').textContent=d.utente+(puoScrivere?'':' · sola lettura')+' · scenario "'+d.scenario.nome+'"'+(d.scenario.aggiornatoDa?', salvato da '+d.scenario.aggiornatoDa:'');
-  $('vuoto').hidden=voci.length>0;$('carica').hidden=!d.admin;
+  $('vuoto').hidden=voci.length>0;$('carica').hidden=!d.admin;isAdmin=!!d.admin;
   const l=await getJson(API+'/scenari');
   $('scen').innerHTML=l.map(x=>`<option value="${esc(x.id)}"${x.id===scenarioId?' selected':''}>${esc(x.nome)}</option>`).join('');
 }
@@ -459,8 +460,18 @@ async function businessPlan(b){
   for(const [id,v] of [['bpOpInt','interni'],['bpOpBan','banca']]){const l=$(id),off=!postaOk||!puoScrivere;l.classList.toggle('off',off);l.querySelector('input').disabled=off}
   $('bpPosta').hidden=postaOk||!puoScrivere;
   if(document.querySelector('input[name=bpDest]:checked').disabled)document.querySelector('input[name=bpDest][value=vedi]').checked=true;
-  bpAggiorna();$('bpDlg').showModal();
+  bpAggiorna();bpCarta();$('bpDlg').showModal();
 }
+// Carta intestata: dati della società da Previsio (impostazioni BERP), logo caricato qui dall'amministratore
+let isAdmin=false;
+async function bpCarta(){const el=$('bpCarta');
+  try{const c=await getJson(API+'/carta-intestata');
+    el.innerHTML='Carta intestata: <b>'+esc(c.ragioneSociale)+'</b>'+(c.logo?' con logo':' <span class="dn">senza logo</span>')
+      +(isAdmin?' · <label style="cursor:pointer;text-decoration:underline">'+(c.logo?'cambia logo':'carica logo')+'<input type="file" id="bpLogo" accept="image/png,image/jpeg" hidden></label>':'')
+      +(c.datiLegali?'':' · <span class="dn">mancano sede e dati legali nelle impostazioni azienda</span>');
+    const f=$('bpLogo');if(f)f.onchange=async()=>{const x=f.files[0];if(!x)return;
+      try{await getJson(API+'/carta-intestata/logo',{method:'PUT',headers:{'Content-Type':x.type||'application/octet-stream','X-Nome-File':encodeURIComponent(x.name)},body:x});toast('Logo salvato');bpCarta()}catch(e){toast(e.message)}}
+  }catch(e){el.textContent=''}}
 $('bpAnnulla').onclick=()=>$('bpDlg').close();
 $('bpAnteprima').onclick=async()=>{const banca=$('bpBanca').value.trim();if(!banca){toast('Scrivi il nome della banca');$('bpBanca').focus();return}
   const w=window.open('about:blank','_blank');try{const {blob}=await bpPdf('banca',banca);bpApri(w,blob)}catch(e){if(w)w.close();toast(e.message)}};
