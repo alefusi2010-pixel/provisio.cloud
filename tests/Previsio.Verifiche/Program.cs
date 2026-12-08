@@ -512,6 +512,17 @@ Console.WriteLine("Prospetto finanziario");
         && bpM.contoEconomico.Zip(bp.contoEconomico).All(z => z.First.valori.SequenceEqual(z.Second.valori)) && bpM.colonne[0] == "2026 base");
     var q = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macro.ToDictionary(x => x.Key, x => (decimal?)x.Value));
     Verifica("bilancio manuale: quadratura", q.utile == 50m && q.attivo == 1000m && q.differenza == 0m, q.ToString());
+    // fatture da emettere / da ricevere: righe proprie nello stato patrimoniale, il bilancio quadra e il circolante cambia
+    var macroF = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    macroF["SPA.CFE"] = 120m; macroF["SPP.DFR"] = 70m; macroF["SPA.C.IV"] = (macroF.GetValueOrDefault("SPA.C.IV") ?? 0m) - 50m;
+    var qF = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macroF);
+    var bpF = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroF, "valori inseriti a mano"), new(sc, voci, ip, sz));
+    decimal[] SpF(string v) => bpF.statoPatrimoniale.First(x => x.voce == v).valori;
+    Verifica("fatture da emettere e da ricevere: quadratura e righe proprie", qF.differenza == 0m && SpF("Crediti per fatture da emettere")[0] == 120m
+        && SpF("Debiti per fatture da ricevere")[0] == 70m && SpF("Crediti per fatture da emettere")[1] > 0m
+        && SpF("Totale attivo").Zip(SpF("Totale passivo e netto")).All(z => Math.Abs(z.First - z.Second) < 0.01m)
+        && Previsio.Core.Prospetto.BilancioPartenza.Macro.Any(m => m.codice == "SPA.CFE") && Previsio.Core.Prospetto.BilancioPartenza.Macro.Any(m => m.codice == "SPP.DFR"),
+        $"{qF} {string.Join(" ", SpF("Totale attivo"))} / {string.Join(" ", SpF("Totale passivo e netto"))}");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));

@@ -18,6 +18,9 @@ public sealed record StatoBilancio(int anno, string fonte, string? note, IReadOn
 /// </summary>
 public static class BilancioPartenza
 {
+    /// <summary>Righe separate del bilancio di partenza (codici che non iniziano con quelli CEE, così non si sommano a crediti e debiti verso fornitori).</summary>
+    public const string FattureDaEmettere = "SPA.CFE", FattureDaRicevere = "SPP.DFR";
+
     public static readonly IReadOnlyList<MacroBilancio> Macro =
     [
         new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1),
@@ -36,7 +39,8 @@ public static class BilancioPartenza
         new("SPA.B.II", "SPA", "Immobilizzazioni materiali", 1),
         new("SPA.B.III", "SPA", "Immobilizzazioni finanziarie", 1),
         new("SPA.C.I", "SPA", "Rimanenze", 1),
-        new("SPA.C.II", "SPA", "Crediti (clienti, tributari, altri)", 1, "compresi crediti verso soci"),
+        new("SPA.C.II", "SPA", "Crediti (clienti, tributari, altri)", 1, "compresi crediti verso soci, senza le fatture da emettere"),
+        new(FattureDaEmettere, "SPA", "Crediti per fatture da emettere", 1, "ricavi dell'anno non ancora fatturati: si incassano l'anno dopo con i tempi dei clienti"),
         new("SPA.C.III", "SPA", "Attività finanziarie non immobilizzate", 1),
         new("SPA.C.IV", "SPA", "Disponibilità liquide", 1),
         new("SPA.D", "SPA", "Ratei e risconti attivi", 1),
@@ -44,7 +48,8 @@ public static class BilancioPartenza
         new("SPP.B", "SPP", "Fondi per rischi e oneri", 1),
         new("SPP.C", "SPP", "Trattamento di fine rapporto", 1),
         new("SPP.D.4", "SPP", "Debiti finanziari (banche, soci, altri finanziatori)", 1),
-        new("SPP.D.7", "SPP", "Debiti verso fornitori", 1),
+        new("SPP.D.7", "SPP", "Debiti verso fornitori", 1, "senza le fatture da ricevere"),
+        new(FattureDaRicevere, "SPP", "Debiti per fatture da ricevere", 1, "costi dell'anno non ancora fatturati dai fornitori: si pagano l'anno dopo con i tempi dei fornitori"),
         new("SPP.D.12", "SPP", "Altri debiti (tributari, previdenziali, altri)", 1),
         new("SPP.E", "SPP", "Ratei e risconti passivi", 1),
     ];
@@ -84,6 +89,8 @@ public static class BilancioPartenza
             ["SPP.D.7"] = S(v, "SPP.D.7"),
             ["SPP.D.12"] = S(v, "SPP.D") - debFin - S(v, "SPP.D.7"),
             ["SPP.E"] = S(v, "SPP.E"),
+            [FattureDaEmettere] = S(v, FattureDaEmettere),   // la contabilità le tiene dentro crediti e debiti verso fornitori
+            [FattureDaRicevere] = S(v, FattureDaRicevere),
         };
         return Macro.ToDictionary(m => m.codice, m => Math.Round(natura[m.codice] * m.segno, 2));
     }

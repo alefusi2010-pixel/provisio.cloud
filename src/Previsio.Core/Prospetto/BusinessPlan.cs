@@ -137,6 +137,7 @@ public static class BusinessPlan
 
         // stato patrimoniale di partenza
         var immob = Riga(); var immobFin = Riga(); var rimanenze = Riga(); var crediti = Riga(); var attFin = Riga(); var liquidita = Riga(); var ratei = Riga();
+        var fattEmettere = Riga(); var fattRicevere = Riga();
         var capitaleRiserve = Riga(); var utile = Riga(); var fondi = Riga(); var tfr = Riga(); var debFornitori = Riga(); var debAltri = Riga(); var rateiP = Riga();
         immob[0] = S(v, "SPA.B.I") + S(v, "SPA.B.II");
         immobFin[0] = S(v, "SPA.B.III");
@@ -151,6 +152,8 @@ public static class BusinessPlan
         tfr[0] = S(v, "SPP.C");
         debFornitori[0] = S(v, "SPP.D.7");
         debAltri[0] = S(v, "SPP.D") - debitiFin[0] - debFornitori[0];
+        fattEmettere[0] = S(v, BilancioPartenza.FattureDaEmettere);
+        fattRicevere[0] = S(v, BilancioPartenza.FattureDaRicevere);
         rateiP[0] = S(v, "SPP.E");
 
         var rimborsi = Riga(); var nuoviFin = Riga(); var dividendi = Riga(); var alienazioni = Riga(); var titoli = Riga();
@@ -198,6 +201,7 @@ public static class BusinessPlan
             immobFin[k] = immobFin[0];
             rimanenze[k] = rimanenze[0] * Indice(x => Voci(Acquisti, x), a);
             crediti[k] = crediti[0] * iInc;
+            fattEmettere[k] = fattEmettere[0] * iInc;   // come i crediti verso clienti: incassate l'anno dopo, si rinnovano con i ricavi
             attFin[k] = Math.Max(attFin[k - 1] - titoli[k], 0);
             // liquidità: calcolata più sotto con il rendiconto finanziario (metodo indiretto)
             ratei[k] = ratei[0];
@@ -205,6 +209,7 @@ public static class BusinessPlan
             fondi[k] = fondi[0];
             tfr[k] = tfr[0] * Indice(x => Voci(Personale, x), a);
             debFornitori[k] = debFornitori[0] * Indice(x => Voci(Acquisti, x) + Voci(Servizi, x), a);
+            fattRicevere[k] = fattRicevere[0] * Indice(x => Voci(Acquisti, x) + Voci(Servizi, x), a);   // come i debiti verso fornitori
             debAltri[k] = debAltri[0] * iInc;
             rateiP[k] = rateiP[0];
         }
@@ -215,7 +220,8 @@ public static class BusinessPlan
         {
             rfUtile[k] = utile[k];
             rfAmm[k] = -ammortamenti[k];
-            rfCcn[k] = -(crediti[k] - crediti[k - 1]) - (rimanenze[k] - rimanenze[k - 1]) + (debFornitori[k] - debFornitori[k - 1]) + (debAltri[k] - debAltri[k - 1]) + (tfr[k] - tfr[k - 1]);
+            rfCcn[k] = -(crediti[k] - crediti[k - 1]) - (fattEmettere[k] - fattEmettere[k - 1]) - (rimanenze[k] - rimanenze[k - 1])
+                + (debFornitori[k] - debFornitori[k - 1]) + (fattRicevere[k] - fattRicevere[k - 1]) + (debAltri[k] - debAltri[k - 1]) + (tfr[k] - tfr[k - 1]);
             rfInv[k] = -investimenti[k];
             rfDis[k] = alienazioni[k] + (attFin[k - 1] - attFin[k]);
             rfFin[k] = debitiFin[k] - debitiFin[k - 1];
@@ -250,9 +256,9 @@ public static class BusinessPlan
             new("Utile (perdita) dell'esercizio", utile, totale: true, evidenza: true),
         };
 
-        var totAttivo = Somma(immob, immobFin, rimanenze, crediti, attFin, liquidita, ratei);
+        var totAttivo = Somma(immob, immobFin, rimanenze, crediti, fattEmettere, attFin, liquidita, ratei);
         var pn = Somma(capitaleRiserve, utile);
-        var passiviNoQuad = Somma(pn, fondi, tfr, debitiFin, debFornitori, debAltri, rateiP);
+        var passiviNoQuad = Somma(pn, fondi, tfr, debitiFin, debFornitori, fattRicevere, debAltri, rateiP);
         var quadratura = Riga();
         for (var i = 0; i < n; i++) quadratura[i] = totAttivo[0] - passiviNoQuad[0];   // squadratura della contabilità, riportata uguale
         var totPassivo = Somma(passiviNoQuad, quadratura);
@@ -262,6 +268,7 @@ public static class BusinessPlan
             new("Immobilizzazioni finanziarie", immobFin),
             new("Rimanenze", rimanenze),
             new("Crediti (clienti, tributari, altri)", crediti),
+            new("Crediti per fatture da emettere", fattEmettere),
             new("Attività finanziarie non immobilizzate", attFin),
             new("Disponibilità liquide", liquidita, evidenza: true),
             new("Ratei e risconti attivi", ratei),
@@ -273,6 +280,7 @@ public static class BusinessPlan
             new("Trattamento di fine rapporto", tfr),
             new("Debiti finanziari (banche, soci, altri finanziatori)", debitiFin, evidenza: true),
             new("Debiti verso fornitori", debFornitori),
+            new("Debiti per fatture da ricevere", fattRicevere),
             new("Altri debiti (tributari, previdenziali, altri)", debAltri),
             new("Ratei e risconti passivi", rateiP),
             new($"Squadratura della contabilità {bil.anno}", quadratura),
@@ -335,9 +343,9 @@ public static class BusinessPlan
         for (var i = 0; i < n; i++)
         {
             var quotaBreve = i + 1 < n ? rimborsi[i + 1] : rimborsi[i];
-            var passBreve = debFornitori[i] + debAltri[i] + rateiP[i] + quotaBreve;
-            var attBreve = rimanenze[i] + crediti[i] + attFin[i] + liquidita[i] + ratei[i];
-            var debitiTot = fondi[i] + tfr[i] + debitiFin[i] + debFornitori[i] + debAltri[i] + rateiP[i];
+            var passBreve = debFornitori[i] + fattRicevere[i] + debAltri[i] + rateiP[i] + quotaBreve;
+            var attBreve = rimanenze[i] + crediti[i] + fattEmettere[i] + attFin[i] + liquidita[i] + ratei[i];
+            var debitiTot = fondi[i] + tfr[i] + debitiFin[i] + debFornitori[i] + fattRicevere[i] + debAltri[i] + rateiP[i];
             var oneri = i == 0 ? -interessiBase : -oneriFin[i];
             var dscr = indicatori[10].valori[i];
             rating.Add(Merito(col[i], totAttivo[i], attBreve - passBreve, capitaleRiserve[i], ebit[i], pn[i], debitiTot, ebitda[i], pfn[i], oneri, dscr));
@@ -451,8 +459,9 @@ public static class BusinessPlan
     /// </summary>
     public static Piano ConPrecedente(Piano piano, Piano precedente)
     {
+        // righe abbinate per nome: l'esercizio aggiunto può non avere tutte le righe del piano
         List<RigaPiano> U(IReadOnlyList<RigaPiano> a, IReadOnlyList<RigaPiano> b) =>
-            a.Select((r, i) => r with { valori = [b[i].valori[0], .. r.valori] }).ToList();
+            a.Select((r, i) => r with { valori = [(b.FirstOrDefault(x => x.voce == r.voce) ?? (i < b.Count ? b[i] : null))?.valori[0] ?? 0m, .. r.valori] }).ToList();
         var ind = piano.indicatori.Select((x, i) => x with { valori = [precedente.indicatori[i].valori[0], .. x.valori] }).ToList();
         // crescita dei ricavi del primo consuntivo di piano sull'esercizio aggiunto
         var ric = piano.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0];
