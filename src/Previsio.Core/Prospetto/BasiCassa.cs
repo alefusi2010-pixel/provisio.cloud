@@ -15,7 +15,7 @@ public sealed record SalvaBasi(List<CollegamentoVoce>? collegamenti);
 /// Basi dell'anno prima del prospetto (es. 2026) per le voci ricorrenti, IVA inclusa, a partire dal bilancio di partenza (IVA esclusa).
 /// Per ogni macrocategoria: importo × (1 + IVA della voce) × quota della voce, dove la quota è il peso del valore di origine
 /// (valoreBase) tra le voci collegate alla stessa macrocategoria (parti uguali se sono tutte zero). Segno: incassi +, uscite −.
-/// Voci senza macrocategoria: importo2026 se c'è, altrimenti valoreBase. Macrocategoria senza valore nel bilancio: valoreBase.
+/// L'importo inserito a mano (importo2026, IVA inclusa) ha sempre la precedenza; senza importo vale il bilancio, senza bilancio valoreBase.
 /// </summary>
 public static class BasiCassa
 {
@@ -46,15 +46,15 @@ public static class BasiCassa
         {
             var c = col.GetValueOrDefault(v.codice);
             var iva = c?.aliquotaIva ?? 0m;
-            if (c?.macro is { } m && bilancio?.GetValueOrDefault(m) is decimal importo)
+            if (c?.importo2026 is decimal man)
+                esito.Add(new BaseVoce(v.codice, man * Segno(v), "manuale", c.macro, iva, null));
+            else if (c?.macro is { } m && bilancio?.GetValueOrDefault(m) is decimal importo)
             {
                 var gruppo = ric.Where(x => col.GetValueOrDefault(x.codice)?.macro == m).ToList();
                 var pesi = gruppo.Sum(x => Math.Abs(x.valoreBase));
                 var quota = pesi == 0 ? 1m / gruppo.Count : Math.Abs(v.valoreBase) / pesi;
                 esito.Add(new BaseVoce(v.codice, Math.Round(importo * (1 + iva / 100m) * quota * Segno(v), 2), "bilancio", m, iva, quota));
             }
-            else if (c?.macro is null && c?.importo2026 is decimal man)
-                esito.Add(new BaseVoce(v.codice, man * Segno(v), "manuale", null, iva, null));
             else
                 esito.Add(new BaseVoce(v.codice, v.valoreBase, "origine", c?.macro, iva, null));
         }
@@ -64,7 +64,7 @@ public static class BasiCassa
     public static string? Valida(SalvaBasi req, IReadOnlyList<Voce> voci)
     {
         var codici = voci.Where(v => v.tipo == ProspettoFinanziario.Ricorrente).Select(v => v.codice).ToHashSet();
-        var macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE").Select(m => m.codice).ToHashSet();
+        var macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE" && m.segno != 0).Select(m => m.codice).ToHashSet();
         foreach (var c in req.collegamenti ?? [])
         {
             if (!codici.Contains(c.codice)) return $"Voce sconosciuta o non ricorrente: {c.codice}.";

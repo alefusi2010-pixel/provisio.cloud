@@ -59,6 +59,7 @@ public static class BusinessPlan
     static readonly string[] Godimento = ["LEASING"];
     static readonly string[] Personale = ["STIP"];
     static readonly string[] Investimenti = ["INFRA", "INV"];
+    const string RiduzioneImposte = ProspettoFinanziario.RiduzioneImposte;
     const decimal AliquotaStandard = 0.279m;   // IRES 24% + IRAP 3,9%
     const int AnniAmmortamento = 5;
 
@@ -124,7 +125,9 @@ public static class BusinessPlan
         rettifiche[0] = S(v, "CE.D");
         imposte[0] = S(v, "CE.E");
         var ebtBase = ricavi[0] + altriRicavi[0] + acquisti[0] + servizi[0] + godimento[0] + personale[0] + oneriDiversi[0] + ammortamenti[0] + finanziari[0] + rettifiche[0];
-        var aliquota = ebtBase > 0 && imposte[0] < 0 ? Math.Clamp(-imposte[0] / ebtBase, 0.20m, 0.45m) : AliquotaStandard;
+        // aliquota effettiva dell'anno di partenza al lordo della riduzione delle imposte (30% se le imposte sono quelle proposte)
+        var riduzioneBase = S(v, BilancioPartenza.RiduzioneImposte);
+        var aliquota = ebtBase > 0 && imposte[0] - riduzioneBase < 0 ? Math.Clamp((riduzioneBase - imposte[0]) / ebtBase, 0.20m, 0.45m) : AliquotaStandard;
         if (ricavi[0] == 0) avvisi.Add($"Il bilancio {bil.anno} della contabilità non ha ricavi: il conto economico di piano parte da zero. Controllare che l'anno sia completo e raccordato allo schema CEE.");
 
         var debitiFin = Riga(); var oneriFin = Riga();
@@ -190,7 +193,7 @@ public static class BusinessPlan
             finanziari[k] = proventiFin + interessiMutui + interessiBreve;
 
             var ebt = ricavi[k] + altriRicavi[k] + acquisti[k] + servizi[k] + godimento[k] + personale[k] + oneriDiversi[k] + ammortamenti[k] + finanziari[k] + rettifiche[k];
-            imposte[k] = ebt > 0 ? -ebt * aliquota : 0;
+            imposte[k] = Math.Min((ebt > 0 ? -ebt * aliquota : 0) + Math.Max(VoceP(RiduzioneImposte, a), 0), 0);   // riduzione imposte del cruscotto, in euro
             utile[k] = ebt + imposte[k];
 
             // stato patrimoniale
@@ -410,7 +413,7 @@ public static class BusinessPlan
                 : interessiBreveBase != 0
                 ? $"Oneri finanziari: interessi su c/c e su anticipi SBF dalle voci del prospetto; interessi dei mutui = interessi {bil.anno} meno quelli su c/c e SBF, proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate dei mutui (interessi inclusi) meno gli interessi dei mutui. Competenze e commissioni bancarie sono tra i servizi. I nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto."
                 : "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate (\"Rata + comm. + comp.\") meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
-            $"Imposte: aliquota effettiva del {bil.anno} ({P(aliquota)}), applicata solo agli anni in utile.",
+            $"Imposte: aliquota effettiva del {bil.anno} al lordo della riduzione ({P(aliquota)}), applicata solo agli anni in utile, meno la riga «Riduzione imposte» del prospetto.",
             "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
             (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };

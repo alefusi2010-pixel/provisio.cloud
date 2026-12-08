@@ -50,6 +50,11 @@ public static class ProspettoFinanziario
     public const string InteressiCC = "INT_CC";
     /// <summary>Rate dei mutui: negli anni in cui IFM ha il piano dei finanziamenti valgono le rate di IFM, in ogni scenario.</summary>
     public const string RateMutui = "RATA";
+    /// <summary>Riduzione delle imposte in euro per anno (uscite operative, positivo = minori imposte): nel business plan si toglie dalle imposte.</summary>
+    public const string RiduzioneImposte = "RIDIMP";
+    /// <summary>Leasing: sempre in % dalla base dell'anno prima, gli importi fissi non valgono (scelta di paolo).</summary>
+    public const string Leasing = "LEASING";
+    public static bool SoloPercentuale(string codice) => codice == Leasing;
     static readonly string[] Sezioni = [Incassi, Uscite, Straordinari];
     static readonly string[] Tipi = [Aggregato, Ricorrente, Puntuale];
 
@@ -59,6 +64,7 @@ public static class ProspettoFinanziario
     /// × (1 + (% voce + % sezione) / 100). Anni dopo: importoManuale se c'è; voce puntuale senza importo = 0;
     /// voce ricorrente = anno prima × (1 + (% voce + % sezione) / 100). Le voci aggregate sommano le figlie.
     /// Cassa fine = cassa inizio + incassi + uscite operative + straordinari; la cassa inizio è la cassa fine dell'anno prima.
+    /// Leasing (SoloPercentuale): gli importi fissi non valgono, sempre % dalla base.
     /// Rate dei mutui: negli anni presenti in rateMutui la voce RATA vale −rateMutui (piano di IFM), prima di ogni ipotesi.
     /// Scoperto (fidoCC > 0): la voce INT_CC senza importo fisso vale il valore calcolato × utilizzo, con
     /// utilizzo = 1 − (cassa inizio anno − cassa iniziale) / fidoCC, tra 0 e 1 (nell'anno base lo scoperto è usato per intero).
@@ -83,7 +89,7 @@ public static class ProspettoFinanziario
                 ip.TryGetValue((v.codice, anno), out var h);
                 decimal x;
                 if (v.codice == RateMutui && d.rateMutui is { } rm && rm.TryGetValue(anno, out var daIfm)) x = -daIfm;
-                else if (h?.importoManuale is decimal man) x = man;
+                else if (h?.importoManuale is decimal man && !SoloPercentuale(v.codice)) x = man;
                 else if (v.tipo == Puntuale) x = k == 0 ? v.valoreBase : 0m;
                 else
                 {
@@ -191,7 +197,8 @@ public static class ProspettoFinanziario
                ON t.scenarioId = s.scenarioId AND t.voceId = s.voceId AND t.anno = s.anno
             WHEN MATCHED THEN UPDATE SET variazionePct = @variazionePct, importoManuale = @importoManuale
             WHEN NOT MATCHED THEN INSERT (scenarioId, voceId, anno, variazionePct, importoManuale) VALUES (s.scenarioId, s.voceId, s.anno, @variazionePct, @importoManuale);",
-            (req.ipotesi ?? []).Where(i => i.variazionePct is not null || i.importoManuale is not null)
+            (req.ipotesi ?? []).Select(i => SoloPercentuale(i.codice) ? i with { importoManuale = null } : i)
+                .Where(i => i.variazionePct is not null || i.importoManuale is not null)
                 .Select(i => new { scenarioId, i.codice, i.anno, i.variazionePct, i.importoManuale }), tx);
         await c.ExecuteAsync(@"
             MERGE prospetto.IpotesiSezioni AS t

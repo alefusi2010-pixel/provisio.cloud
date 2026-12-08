@@ -174,7 +174,7 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
 </details></div></div>
 <div class="band" style="padding-top:0" id="bas" hidden><div class="wrap"><details class="apri">
   <summary><h2 id="basTit">Base 2026 delle voci di cassa</h2><span class="small mut">Da dove parte il primo anno di ogni voce ricorrente</span></summary>
-  <p class="mut small">Il 2027 di ogni voce ricorrente parte dalla base 2026 e cresce con la % 2027. La base viene dal bilancio di partenza (IVA esclusa) più l'IVA della voce: l'importo della macrocategoria si divide tra le voci collegate in proporzione al loro valore di origine. Le voci senza macrocategoria usano l'importo 2026 che scrivi qui (IVA inclusa, positivo) o, se manca, il valore di origine.</p>
+  <p class="mut small">Il 2027 di ogni voce ricorrente parte dalla base 2026 e cresce con la % 2027. La base è l'importo 2026 che scrivi qui (IVA inclusa, positivo), che ha sempre la precedenza. Se lo lasci vuoto, la base viene dal bilancio di partenza (IVA esclusa) più l'IVA della voce: l'importo della macrocategoria si divide tra le voci collegate in proporzione al loro valore di origine. Senza macrocategoria si usa il valore di origine.</p>
   <div class="bar-tools"><div class="g"><span class="small mut" id="basFonte"></span></div>
     <div class="g"><button id="basSalva" class="primario" hidden>Salva collegamenti</button></div></div>
   <div class="scroll"><table id="basTab"></table></div>
@@ -246,6 +246,7 @@ function push(){hist.push(JSON.stringify(st));if(hist.length>50)hist.shift();$('
 // Motore di calcolo (identico a ProspettoCalculator.cs)
 // base dell'anno prima (bilancio di partenza + IVA, o importo inserito, o valore di origine): da qui cresce il primo anno
 function baseDi(v){return v.base??v.b}
+const SOLO_PCT=new Set(['LEASING']); // sempre in % dalla base 2026 (= ProspettoFinanziario.SoloPercentuale)
 function calc(){
   const val={};
   const leaves=voci.filter(v=>v.t!=='agg');
@@ -254,7 +255,7 @@ function calc(){
       const ip=st.ip[k(v.c,y)]||{};
       let x;
       if(v.c==='RATA'&&rateMutui[y]!=null) x=-rateMutui[y]; // rate dei mutui dal piano finanziamenti di IFM
-      else if(ip.man!=null&&ip.man!=='') x=+ip.man;
+      else if(ip.man!=null&&ip.man!==''&&!SOLO_PCT.has(v.c)) x=+ip.man;
       else if(v.t==='punt') x=i===0?v.b:0;
       else{const g=st.gl[k(v.s,y)]||0;x=(i===0?baseDi(v):val[k(v.c,YEARS[i-1])])*(1+((+ip.pct||0)+(+g))/100)}
       val[k(v.c,y)]=x;
@@ -322,9 +323,9 @@ function renderComp(R){
 function cellInput(v,y){
   if(v.c==='RATA'&&rateMutui[y]!=null) return `<span class="small mut" title="Somma delle rate dell'anno nel piano finanziamenti di IFM: si aggiorna da sola quando cambi il piano in IFM">da IFM</span>`;
   const ip=st.ip[k(v.c,y)]||{};
-  const manual=v.t==='punt'||(ip.man!=null&&ip.man!=='');
+  const manual=v.t==='punt'||(ip.man!=null&&ip.man!==''&&!SOLO_PCT.has(v.c));
   if(manual) return (v.t==='punt'?'':`<button class="mode" data-mode="${v.c}|${y}" title="Torna alla percentuale">%</button>`)+`<input class="n amt${ip.man!=null&&ip.man!==''?' set':''}" id="m-${v.c}-${y}" data-man="${v.c}|${y}" inputmode="decimal" value="${ip.man??(v.t==='punt'&&y===YEARS[0]?Math.round(v.b):'')}" placeholder="0" aria-label="${esc(v.n)} importo ${y}">`;
-  return `<button class="mode" data-mode="${v.c}|${y}" title="Fissa un importo">€</button><input class="n${ip.pct?' set':''}" id="p-${v.c}-${y}" data-pct="${v.c}|${y}" inputmode="decimal" value="${ip.pct??''}" placeholder="0 %" aria-label="${esc(v.n)} variazione % ${y}">`;
+  return (SOLO_PCT.has(v.c)?'':`<button class="mode" data-mode="${v.c}|${y}" title="Fissa un importo">€</button>`)+`<input class="n${ip.pct?' set':''}" id="p-${v.c}-${y}" data-pct="${v.c}|${y}" inputmode="decimal" value="${ip.pct??''}" placeholder="0 %" aria-label="${esc(v.n)} variazione % ${y}">`;
 }
 function renderTable(R){
   const BASEY=YEARS[0]-1, ORIG={bilancio:'dal bilancio',manuale:'inserita',origine:'valore di origine'};
@@ -417,7 +418,7 @@ async function fromApi(){
   voci=d.voci.map(v=>({c:v.codice,n:v.nome,s:v.sezione,t:v.tipo,p:v.padre||undefined,b:v.valoreBase,base:bb[v.codice]?.importo,bo:bb[v.codice]?.origine,bm:bb[v.codice]?.macro,biva:bb[v.codice]?.aliquotaIva,f:(v.formulaOrigine||'').replace(/^=/,''),warn:v.daVerificare}));
   st=blank();st.cassa0=cassaIniziale;st.fido=fidoCC;
   for(const i of d.ipotesi){
-    const o={};if(i.variazionePct!=null)o.pct=i.variazionePct;if(i.importoManuale!=null)o.man=i.importoManuale;st.ip[k(i.codice,i.anno)]=o}
+    const o={};if(i.variazionePct!=null)o.pct=i.variazionePct;if(i.importoManuale!=null&&!SOLO_PCT.has(i.codice))o.man=i.importoManuale;if(o.pct==null&&o.man==null)continue;st.ip[k(i.codice,i.anno)]=o}
   for(const g of d.sezioni)if(g.variazionePct!=null)st.gl[k(g.sezione,g.anno)]=g.variazionePct;
   salvato=JSON.stringify(st);dirty=false;hist=[];$('undo').disabled=true;
   $('save').hidden=!puoScrivere;$('nuovo').hidden=!puoScrivere;$('save').textContent='Salva';
@@ -622,7 +623,11 @@ const parse=t=>{t=String(t).trim().replace(/\s|€/g,'');if(!t)return null;if(/,
 const NOMI={CE:'Conto economico',SPA:'Stato patrimoniale · attivo',SPP:'Stato patrimoniale · passivo e netto'};
 let B=null,val={},sporco=false;
 function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2400)}
-function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=val[m.codice]||0;if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else pas+=v}pas+=ut;return{ut,att,pas,diff:att-pas}}
+// imposte proposte (riga vuota): 30% del risultato prima delle imposte (0 se in perdita) meno la riduzione, mai sotto zero (= BilancioPartenza.ImposteProposte)
+function impProp(){if(!B.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&val[m.codice]!=null))return null;let rai=0;for(const m of B.macro)if(m.prospetto==='CE'&&m.segno!==0&&m.codice!=='CE.E.20')rai+=(val[m.codice]||0)*m.segno;
+  return Math.round(Math.max(Math.max(rai,0)*0.30-(val['CE.RID']||0),0)*100)/100}
+const vq=c=>c==='CE.E.20'&&val[c]==null?(impProp()||0):(val[c]||0);
+function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else pas+=v}pas+=ut;return{ut,att,pas,diff:att-pas}}
 function render(){
   const rif=B.contabilita||B.precedente, ro=!B.scrittura;
   $('bilTit').textContent='Bilancio di partenza '+B.anno;
@@ -634,7 +639,7 @@ function render(){
   for(const m of B.macro){
     if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="3"><b>${NOMI[sez]}</b></td></tr>`}
     const v=val[m.codice];
-    h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td><td><input class="n amt${v!=null?' set':''}" data-bil="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="0" aria-label="${esc(m.nome)} ${B.anno}"${ro?' disabled':''}></td>${rif?`<td class="mut">${eur(rif.valori[m.codice])}</td>`:''}</tr>`;
+    h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td><td><input class="n amt${v!=null?' set':''}" data-bil="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${m.codice==='CE.E.20'&&v==null&&impProp()!=null?fmt.format(impProp())+' (30%)':'0'}" aria-label="${esc(m.nome)} ${B.anno}"${ro?' disabled':''}></td>${rif?`<td class="mut">${eur(rif.valori[m.codice])}</td>`:''}</tr>`;
   }
   $('bilTab').innerHTML=h+'</tbody>';
   quadra();
@@ -649,7 +654,8 @@ async function carica(){
   B=await r.json();val={};for(const m of B.macro)val[m.codice]=B.stato.valori[m.codice];$('bilNote').value=B.stato.note||'';sporco=false;render();
 }
 $('bilTab').addEventListener('change',e=>{const el=e.target.closest('[data-bil]');if(!el)return;const n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
-  val[el.dataset.bil]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);quadra();$('bilSalva').textContent='Salva bilancio di partenza *'});
+  val[el.dataset.bil]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);
+  const ei=document.querySelector('[data-bil="CE.E.20"]');if(ei){const p=impProp();ei.placeholder=val['CE.E.20']==null&&p!=null?fmt.format(p)+' (30%)':'0'}quadra();$('bilSalva').textContent='Salva bilancio di partenza *'});
 $('bilNote').addEventListener('input',()=>{sporco=true;$('bilSalva').textContent='Salva bilancio di partenza *'});
 document.querySelectorAll('input[name=bilFonte]').forEach(r=>r.addEventListener('change',()=>{B.stato.fonte=r.value;sporco=true;render()}));
 $('bilCopia').onclick=()=>{const rif=B.contabilita||B.precedente;if(!rif)return;
@@ -679,13 +685,13 @@ function render(){
   $('basFonte').textContent='Bilancio '+D.anno+': '+FONTE[D.fonte]+(D.proposti?' · collegamenti proposti, non ancora salvati':'');
   $('basSalva').hidden=ro;$('basSalva').textContent='Salva collegamenti'+(sporco?' *':'');
   const opz=sel=>'<option value="">— importo inserito —</option>'+D.macro.map(m=>`<option value="${m.codice}"${m.codice===sel?' selected':''}>${esc(m.nome)}</option>`).join('');
-  let h=`<thead><tr><th style="text-align:left">Voce</th><th style="text-align:left">Macrocategoria ${D.anno}</th><th>IVA %</th><th>Importo ${D.anno} inserito</th><th>Base ${D.anno}</th></tr></thead><tbody>`,sez=null;
+  let h=`<thead><tr><th style="text-align:left">Voce</th><th style="text-align:left">Macrocategoria ${D.anno}</th><th>IVA %</th><th>Importo ${D.anno} inserito<br><span class="small mut">ha la precedenza</span></th><th>Base ${D.anno}</th></tr></thead><tbody>`,sez=null;
   for(const v of D.voci){
     if(v.sezione!==sez){sez=v.sezione;h+=`<tr><td colspan="5"><b>${{INC:'Incassi',USC:'Uscite operative',STR:'Gestione straordinaria'}[sez]}</b></td></tr>`}
     const c=col[v.codice]||{},b=bb[v.codice];
     h+=`<tr><td>${v.padre?'· ':''}${esc(v.nome)}</td><td><select data-bm="${v.codice}"${ro?' disabled':''}>${opz(c.macro)}</select></td>
       <td><input class="n" data-biva="${v.codice}" inputmode="decimal" value="${c.aliquotaIva??''}" placeholder="0"${ro?' disabled':''} aria-label="IVA ${esc(v.nome)}"></td>
-      <td><input class="n amt" data-bimp="${v.codice}" inputmode="decimal" value="${c.importo2026==null?'':eur(c.importo2026)}" placeholder="—"${ro||c.macro?' disabled':''} aria-label="Importo ${D.anno} ${esc(v.nome)}"></td>
+      <td><input class="n amt" data-bimp="${v.codice}" inputmode="decimal" value="${c.importo2026==null?'':eur(c.importo2026)}" placeholder="${c.macro?'dal bilancio':'—'}"${ro?' disabled':''} aria-label="Importo ${D.anno} ${esc(v.nome)}"></td>
       <td>${b?eur(b.importo):''}<br><span class="small mut">${b?{bilancio:'dal bilancio'+(b.quota!=null&&b.quota<1?' ('+(b.quota*100).toLocaleString('it-IT',{maximumFractionDigits:1})+'%)':''),manuale:'inserita',origine:'valore di origine'}[b.origine]:''}</span></td></tr>`;
   }
   $('basTab').innerHTML=h+'</tbody>';
