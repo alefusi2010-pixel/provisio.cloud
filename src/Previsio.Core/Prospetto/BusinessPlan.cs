@@ -427,13 +427,13 @@ public static class BusinessPlan
     // classe equivalente dello score EM di Altman (Z'' + 3,25), per fasce senza +/-
     static readonly (decimal da, string classe)[] FasceAltman = [(8.15m, "AAA"), (7.0m, "AA"), (6.4m, "A"), (5.65m, "BBB"), (4.75m, "BB"), (3.75m, "B"), (decimal.MinValue, "CCC o inferiore")];
     // ordine di grandezza della probabilità di default a un anno per classe (medie storiche delle agenzie, arrotondate)
-    static readonly Dictionary<string, string> PdClasse = new()
+    internal static readonly Dictionary<string, string> PdClasse = new()
     {
         ["AAA"] = "< 0,01%", ["AA"] = "≈ 0,02%", ["A"] = "≈ 0,05%", ["A o superiore"] = "≤ 0,05%", ["BBB"] = "≈ 0,15%", ["BB"] = "≈ 0,6%", ["B"] = "≈ 3%", ["CCC o inferiore"] = "> 20%", ["n.d."] = "n.d."
     };
 
     /// <summary>Punteggio 1 (migliore) – 5 per soglia: soglie crescenti (valore sotto la soglia i → punteggio i+1).</summary>
-    static int Punti(decimal x, params decimal[] soglie) { for (var i = 0; i < soglie.Length; i++) if (x < soglie[i]) return i + 1; return soglie.Length + 1; }
+    internal static int Punti(decimal x, params decimal[] soglie) { for (var i = 0; i < soglie.Length; i++) if (x < soglie[i]) return i + 1; return soglie.Length + 1; }
 
     /// <summary>Stime del merito creditizio di una colonna. ccn = attivo a breve − passivo a breve; riserve = capitale e riserve senza l'utile dell'anno.</summary>
     public static RatingAnno Merito(string colonna, decimal totAttivo, decimal ccn, decimal riserve, decimal ebit, decimal pn, decimal debitiTot,
