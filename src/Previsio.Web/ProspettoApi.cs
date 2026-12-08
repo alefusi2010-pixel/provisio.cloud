@@ -146,6 +146,25 @@ public static class ProspettoApi
             return Results.Json(new { anno });
         }).RequireAuthorization(Accesso.Scrittura);
 
+        // analisi di rating sul bilancio di partenza (anche valori non salvati): Altman, griglia bancaria, Codice della crisi, indici (stime)
+        api.MapPost("/rating", async (RichiestaRating req, Db db) =>
+        {
+            var d = await DatiAsync(db, null);
+            var anno = (d?.scenario.annoBase ?? 2027) - 1;
+            var valori = req.valori ?? (await BilancioPartenza.LeggiAsync(db, anno)).valori.ToDictionary(x => x.Key, x => x.Value);
+            var codici = BilancioPartenza.Macro.Select(m => m.codice).ToHashSet();
+            if (valori.Keys.Any(k => !codici.Contains(k)) || valori.Values.Any(v => v is { } x && Math.Abs(x) >= 1_000_000_000_000m)) return Errore("Valori del bilancio non validi.");
+            var rate = await MutuiIfm.RatePerAnnoAsync(db);
+            var mutui = await MutuiIfm.LeggiAsync(db);
+            decimal B(string c) => d?.basi?.GetValueOrDefault(c) ?? 0m;
+            var dati = new DatiRating(rate.TryGetValue(anno, out var ra) && ra > 0 ? ra : null,
+                mutui.TryGetValue(anno + 1, out var mu) ? mu.capitale : null,
+                Math.Abs(B(P.InteressiCC) + B("INT_SBF")), d?.fidoCC ?? 0m);
+            var r = AnalisiRating.Calcola(anno, valori, req.settore, dati);
+            return Results.Json(new { r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze,
+                settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settoreScelto = req.settore is { } sc && AnalisiRating.Settori.ContainsKey(sc) ? sc : AnalisiRating.SettorePredefinito });
+        });
+
         // collegamento con IFM: voci di IFM abbinate a voci del prospetto, importi annui del prospetto ripartiti sui mesi di IFM
         api.MapGet("/ifm", async (Db db, IDatiIfm dati, HttpContext ctx) =>
         {

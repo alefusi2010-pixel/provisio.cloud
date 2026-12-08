@@ -543,6 +543,15 @@ Console.WriteLine("Prospetto finanziario");
         && Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macroI).utile == raiI - impI, $"rai {raiI} imposte {impI} utile {bilI.risultato}");
     macroI["CE.E.20"] = 7m;
     Verifica("imposte inserite a mano restano", Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroI, "x").risultato == raiI - 7m);
+    // analisi di rating sul bilancio di partenza: modelli e indici, stime
+    var ar = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, macro.ToDictionary(x => x.Key, x => (decimal?)x.Value), null, new(120m, 50m, 10m, 0m));
+    Verifica("analisi rating: Altman Z'' e Z', griglia, Codice della crisi, indici", ar.modelli.Count == 4 && ar.indici.Any(i => i.nome == "Z''-score" && i.valore is not null)
+        && ar.indici.Any(i => i.nome == "Z'-score" && i.valore is not null) && ar.indici.Count(i => i.gruppo == "Codice della crisi") == 7
+        && ar.indici.Any(i => i.nome.StartsWith("DSCR") && i.valore is not null) && ar.settore.StartsWith("Servizi alle imprese")
+        && ar.avvertenze.Any(a => a.Contains("non sono rating ufficiali")), string.Join(" | ", ar.modelli.Select(m => $"{m.nome}: {m.giudizio} {m.classe}")));
+    var arNeg = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, new Dictionary<string, decimal?> { ["CE.A.1"] = 100m, ["CE.B.7"] = 300m, ["SPA.C.IV"] = 10m, ["SPP.A.I"] = 5m, ["SPP.D.7"] = 205m }, "manifattura", new(null, null, 0m, 0m));
+    Verifica("analisi rating: patrimonio netto negativo = allerta del Codice della crisi", arNeg.modelli.Any(m => m.nome.StartsWith("Codice della crisi") && m.esito == "critico" && m.giudizio.Contains("patrimonio netto")));
+    Verifica("pagina: pulsante analisi di rating sopra il bilancio di partenza", html.IndexOf("id=\"ratVai\"") is > 0 and var ir && ir < html.IndexOf("id=\"bil\"") && html.Contains("'/api/prospetto/rating'"));
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));

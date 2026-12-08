@@ -28,7 +28,7 @@ p{margin:0}.mut{color:var(--mut)}.small{font-size:13px}
 .kpi{padding:6px 12px;border-left:1px solid var(--rule)}
 .kpi b{display:block;font-size:clamp(18px,2.2vw,26px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .kpi span{font-size:13px;color:var(--mut);white-space:nowrap}
-.up{color:var(--grn)}.dn{color:var(--red)}
+.up{color:var(--grn)}.dn{color:var(--red)}.rt-buono{color:var(--grn);font-weight:600}.rt-critico{color:var(--red);font-weight:600}.rt-attenzione{color:#b26a00;font-weight:600}
 .grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;margin-top:20px}
 .fig{position:relative;min-height:360px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 svg text{font:13px Figtree,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
@@ -132,6 +132,17 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
   <div class="scroll"><table id="tab"></table></div>
   <div class="note" id="notes"></div>
   <details><summary>Formule del foglio Excel di origine (2027)</summary><div class="scroll" style="border:0"><table id="src"></table></div></details>
+</div></div>
+<div class="band" style="padding-top:0" id="rat"><div class="wrap">
+  <div class="bar-tools"><div class="g"><span class="small mut">Stime di merito creditizio sul bilancio di partenza qui sotto (anche con i valori non ancora salvati)</span></div>
+    <div class="g"><button id="ratVai" class="primario">Analisi di rating</button></div></div>
+  <div id="ratBox" hidden>
+    <div class="bar-tools"><div class="g"><label class="small">Settore per le soglie del Codice della crisi <select id="ratSet"></select></label></div>
+      <div class="g"><button id="ratChiudi">Chiudi</button></div></div>
+    <div class="scroll"><table id="ratMod"></table></div>
+    <div class="scroll"><table id="ratInd"></table></div>
+    <div class="small mut" id="ratNote"></div>
+  </div>
 </div></div>
 <div class="band" style="padding-top:0" id="bil"><div class="wrap">
   <h2 id="bilTit">Bilancio di partenza</h2>
@@ -668,7 +679,36 @@ $('bilSalva').onclick=async()=>{
     if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
     await carica();toast('Bilancio di partenza salvato: ricarico il prospetto');setTimeout(()=>location.reload(),700)}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
+window.pvBil={valori:()=>B?Object.fromEntries(B.macro.map(m=>[m.codice,val[m.codice]??null])):null};
 carica().catch(()=>{$('bil').hidden=true});
+}
+{
+// Analisi di rating sul bilancio di partenza (stime): Altman Z'' e Z', griglia bancaria, Codice della crisi, indici di bilancio
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(v,d)=>new Intl.NumberFormat('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+const fv=(v,f)=>v==null?'n.d.':f==='%'?num(v*100,1)+'%':f==='x'?num(v,2)+'x':f==='€'?num(Math.round(v),0)+' €':num(v,2);
+const ES={buono:'buono',attenzione:'attenzione',critico:'critico','n.d.':'n.d.'};
+let settore=null;
+async function analizza(){
+  const body={valori:window.pvBil?.valori()||null,settore};
+  const r=await fetch('/api/prospetto/rating',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  const d=await r.json();settore=d.settoreScelto;
+  $('ratSet').innerHTML=d.settori.map(x=>`<option value="${x.codice}"${x.codice===d.settoreScelto?' selected':''}>${esc(x.nome)}</option>`).join('');
+  $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">Analisi di rating ${d.anno} (stime)</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
+    d.modelli.map(m=>`<tr><td>${esc(m.nome)}</td><td class="rt-${m.esito==='n.d.'?'':m.esito}" style="text-align:left">${esc(m.giudizio)}</td><td>${esc(m.classe)}</td><td>${esc(m.pd)}</td></tr>`).join('')+'</tbody>';
+  let h=`<thead><tr><th style="text-align:left">Indice</th><th>Valore</th><th style="text-align:left">Soglie</th><th>Giudizio</th></tr></thead><tbody>`,g=null;
+  for(const i of d.indici){if(i.gruppo!==g){g=i.gruppo;h+=`<tr><td colspan="4"><b>${esc(g)}</b></td></tr>`}
+    h+=`<tr><td>${esc(i.nome)}<br><span class="small mut">${esc(i.spiegazione)}</span></td><td>${fv(i.valore,i.formato)}</td><td class="small" style="text-align:left">${esc(i.soglia)}</td><td class="rt-${i.esito==='n.d.'?'':i.esito}">${ES[i.esito]||esc(i.esito)}</td></tr>`}
+  $('ratInd').innerHTML=h+'</tbody>';
+  $('ratNote').innerHTML=[...d.ipotesi,...d.avvertenze].map(x=>`<p>${esc(x)}</p>`).join('');
+  $('ratBox').hidden=false;
+}
+const vai=()=>analizza().catch(e=>{const t=$('toast');t.textContent=e.message;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2400)});
+$('ratVai').onclick=vai;
+$('ratSet').onchange=()=>{settore=$('ratSet').value;vai()};
+$('ratChiudi').onclick=()=>{$('ratBox').hidden=true};
 }
 {
 // Base 2026 delle voci di cassa: macrocategoria del bilancio di partenza + IVA, o importo inserito
