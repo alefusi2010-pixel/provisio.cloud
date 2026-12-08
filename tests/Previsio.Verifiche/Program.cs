@@ -499,6 +499,16 @@ Console.WriteLine("Prospetto finanziario");
         && mu[2027].residuoFine == 12000m - mu[2027].capitale && mu[2028].residuoFine < mu[2027].residuoFine && mu[2027].interessi > 0, string.Join(" ", mu.Select(x => $"{x.Key}:{x.Value}")));
     var bpMu = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, vociB, ip, []), mu);
     Verifica("mutui IFM: il business plan usa interessi e quota capitale del piano", bpMu.ipotesi.Any(x => x.Contains("IFM")), string.Join(" | ", bpMu.ipotesi));
+    // riduzione imposte del cruscotto (RIDIMP, euro per anno): si toglie dalle imposte del business plan
+    var vociRid = voci.Append(new(9, "RIDIMP", "Riduzione imposte", "USC", "punt", null, 45, 0m, null, false)).ToList();
+    var bpR = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bil, new(sc, vociRid, ip.Append(new("RIDIMP", 2027, null, 4m)).ToList(), sz));
+    var impB = bp.contoEconomico.First(x => x.voce == "Imposte sul reddito").valori; var impR = bpR.contoEconomico.First(x => x.voce == "Imposte sul reddito").valori;
+    Verifica("riduzione imposte: imposte 2027 più basse dell'importo inserito", impB[1] < 0 && impR[1] == Math.Min(impB[1] + 4m, 0m) && impR[2] == impB[2], $"{impB[1]} → {impR[1]}");
+    var vociL = voci.Append(new(10, "LEASING", "Leasing", "USC", "ric", null, 46, -100m, null, false)).ToList();
+    var rL = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, vociL, [new("LEASING", 2027, 10m, null), new("LEASING", 2028, null, -999m)], [],
+        new Dictionary<string, decimal> { ["LEASING"] = -200m }));
+    Verifica("leasing: sempre in % dalla base 2026, importi fissi ignorati", rL.valori["LEASING"][2027] == -220m && rL.valori["LEASING"][2028] == -220m
+        && html.Contains("SOLO_PCT=new Set(['LEASING'])"), $"{rL.valori["LEASING"][2027]} {rL.valori["LEASING"][2028]}");
     Verifica("punti di forza: solo affermazioni vere", Previsio.Core.Prospetto.BusinessPlan.PuntiDiForza(bp).All(f => f.Length > 10));
     Verifica("posta: indirizzi validati", Previsio.Web.Posta.Indirizzi("a@b.it, c@d.com") is { Count: 2 } && Previsio.Web.Posta.Indirizzi("non valido") is null && Previsio.Web.Posta.Indirizzi("") is null);
     Verifica("pagina: scelta del destinatario del business plan", html.Contains("id=\"bpDlg\"") && html.Contains("value=\"banca\"") && html.Contains("/business-plan/invia"));
@@ -523,6 +533,16 @@ Console.WriteLine("Prospetto finanziario");
         && SpF("Totale attivo").Zip(SpF("Totale passivo e netto")).All(z => Math.Abs(z.First - z.Second) < 0.01m)
         && Previsio.Core.Prospetto.BilancioPartenza.Macro.Any(m => m.codice == "SPA.CFE") && Previsio.Core.Prospetto.BilancioPartenza.Macro.Any(m => m.codice == "SPP.DFR"),
         $"{qF} {string.Join(" ", SpF("Totale attivo"))} / {string.Join(" ", SpF("Totale passivo e netto"))}");
+    // imposte proposte: 30% del risultato prima delle imposte meno la riduzione (riga imposte vuota)
+    var macroI = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    macroI["CE.E.20"] = null; macroI["CE.RID"] = 5m;
+    var raiI = 50m + macro["CE.E.20"];
+    var impI = Previsio.Core.Prospetto.BilancioPartenza.ImposteProposte(macroI);
+    var bilI = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroI, "valori inseriti a mano");
+    Verifica("imposte proposte: 30% del risultato prima delle imposte meno la riduzione", impI == Math.Round(raiI * 0.30m - 5m, 2) && bilI.risultato == raiI - impI
+        && Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macroI).utile == raiI - impI, $"rai {raiI} imposte {impI} utile {bilI.risultato}");
+    macroI["CE.E.20"] = 7m;
+    Verifica("imposte inserite a mano restano", Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroI, "x").risultato == raiI - 7m);
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
@@ -552,6 +572,11 @@ Console.WriteLine("Prospetto finanziario");
     var basiN = Previsio.Core.Prospetto.BasiCassa.Calcola(voci, [new("A1", null, null, 300m), new("C", "CE.B.7", 22m, null)], new Dictionary<string, decimal?> { ["CE.B.7"] = null });
     Verifica("base 2026: importo inserito o valore di origine", basiN.First(b => b.codice == "A1").importo == 300m && basiN.First(b => b.codice == "C").origine == "origine"
         && basiN.First(b => b.codice == "A2").importo == 400m);
+    var basiM = Previsio.Core.Prospetto.BasiCassa.Calcola(voci,
+        [new("A1", "CE.A.1", 22m, 900m), new("A2", "CE.A.1", 22m, null), new("C", "CE.B.7", 22m, null)],
+        new Dictionary<string, decimal?> { ["CE.A.1"] = 1000m, ["CE.B.7"] = 500m });
+    Verifica("base 2026: l'importo inserito ha la precedenza sul bilancio", basiM.First(b => b.codice == "A1").importo == 900m && basiM.First(b => b.codice == "A1").origine == "manuale"
+        && basiM.First(b => b.codice == "A2").importo == 488m, string.Join(" ", basiM.Select(b => $"{b.codice}:{b.importo}:{b.origine}")));
     var ip27 = ip.Append(new("A1", 2027, 10m, null)).ToList();
     var r27 = Previsio.Core.Prospetto.ProspettoFinanziario.Calcola(new(sc, voci, ip27, [new("USC", 2027, 5m)], basiC.ToDictionary(b => b.codice, b => b.importo)));
     Verifica("primo anno = base × (1 + % voce + % sezione)", r27.valori["A1"][2027] == 732m * 1.10m && r27.valori["A2"][2027] == 488m && r27.valori["C"][2027] == -610m * 1.05m

@@ -21,6 +21,12 @@ public static class BilancioPartenza
     /// <summary>Righe separate del bilancio di partenza (codici che non iniziano con quelli CEE, così non si sommano a crediti e debiti verso fornitori).</summary>
     public const string FattureDaEmettere = "SPA.CFE", FattureDaRicevere = "SPP.DFR";
 
+    /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
+    public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
+
+    /// <summary>Aliquota delle imposte proposte quando la riga imposte è vuota: 30% del risultato prima delle imposte, meno la riduzione.</summary>
+    public const decimal AliquotaImposte = 0.30m;
+
     public static readonly IReadOnlyList<MacroBilancio> Macro =
     [
         new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1),
@@ -34,7 +40,8 @@ public static class BilancioPartenza
         new("CE.C.16", "CE", "Proventi finanziari", 1),
         new("CE.C.17", "CE", "Interessi e altri oneri finanziari", -1),
         new("CE.D", "CE", "Rettifiche di valore di attività finanziarie", 1, "negativo se svalutazione"),
-        new("CE.E.20", "CE", "Imposte sul reddito", -1),
+        new(RiduzioneImposte, "CE", "Riduzione imposte", 0, "in euro: si toglie dalle imposte"),
+        new(Imposte, "CE", "Imposte sul reddito", -1, "se vuota: 30% del risultato prima delle imposte meno la riduzione"),
         new("SPA.B.I", "SPA", "Immobilizzazioni immateriali", 1),
         new("SPA.B.II", "SPA", "Immobilizzazioni materiali", 1),
         new("SPA.B.III", "SPA", "Immobilizzazioni finanziarie", 1),
@@ -91,23 +98,44 @@ public static class BilancioPartenza
             ["SPP.E"] = S(v, "SPP.E"),
             [FattureDaEmettere] = S(v, FattureDaEmettere),   // la contabilità le tiene dentro crediti e debiti verso fornitori
             [FattureDaRicevere] = S(v, FattureDaRicevere),
+            [RiduzioneImposte] = S(v, RiduzioneImposte),   // c'è solo nei valori inseriti a mano
         };
-        return Macro.ToDictionary(m => m.codice, m => Math.Round(natura[m.codice] * m.segno, 2));
+        return Macro.ToDictionary(m => m.codice, m => Math.Round(natura[m.codice] * (m.segno == 0 ? 1 : m.segno), 2));
     }
 
     /// <summary>Dalle macrocategorie inserite (costi positivi) al bilancio di partenza nel formato CEE del business plan.</summary>
     public static BilancioBase Voci(int anno, IReadOnlyDictionary<string, decimal?> valori, string fonte)
     {
+        valori = Completa(valori);
         var voci = new Dictionary<string, decimal>();
-        foreach (var m in Macro) voci[m.codice] = (valori.GetValueOrDefault(m.codice) ?? 0m) * m.segno;
-        var risultato = Macro.Where(m => m.prospetto == "CE").Sum(m => voci[m.codice]);
+        foreach (var m in Macro) voci[m.codice] = (valori.GetValueOrDefault(m.codice) ?? 0m) * (m.segno == 0 ? 1 : m.segno);
+        var risultato = Macro.Where(m => m.prospetto == "CE" && m.segno != 0).Sum(m => voci[m.codice]);
         voci["SPP.A.IX"] = risultato;
         return new BilancioBase(anno, voci, risultato, fonte);
+    }
+
+    /// <summary>Imposte proposte: 30% del risultato prima delle imposte (0 se in perdita) meno la riduzione, mai sotto zero.</summary>
+    public static decimal ImposteProposte(IReadOnlyDictionary<string, decimal?> valori)
+    {
+        var rai = Macro.Where(m => m.prospetto == "CE" && m.segno != 0 && m.codice != Imposte).Sum(m => (valori.GetValueOrDefault(m.codice) ?? 0m) * m.segno);
+        var riduzione = valori.GetValueOrDefault(RiduzioneImposte) ?? 0m;
+        return Math.Round(Math.Max(Math.Max(rai, 0m) * AliquotaImposte - riduzione, 0m), 2);
+    }
+
+    /// <summary>Con la riga imposte vuota (e qualche valore del conto economico inserito) mette le imposte proposte; altrimenti lascia i valori come sono.</summary>
+    public static IReadOnlyDictionary<string, decimal?> Completa(IReadOnlyDictionary<string, decimal?> valori)
+    {
+        if (valori.GetValueOrDefault(Imposte) is not null) return valori;
+        if (!Macro.Any(m => m.prospetto == "CE" && m.segno != 0 && valori.GetValueOrDefault(m.codice) is not null)) return valori;
+        var d = valori.ToDictionary(x => x.Key, x => x.Value);
+        d[Imposte] = ImposteProposte(valori);
+        return d;
     }
 
     /// <summary>Utile, totale attivo, totale passivo e netto e differenza, per il controllo nella pagina e nelle verifiche.</summary>
     public static (decimal utile, decimal attivo, decimal passivo, decimal differenza) Quadratura(IReadOnlyDictionary<string, decimal?> valori)
     {
+        valori = Completa(valori);
         decimal V(MacroBilancio m) => valori.GetValueOrDefault(m.codice) ?? 0m;
         var utile = Macro.Where(m => m.prospetto == "CE").Sum(m => V(m) * m.segno);
         var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V);
