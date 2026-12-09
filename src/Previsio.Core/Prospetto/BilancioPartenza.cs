@@ -28,7 +28,11 @@ public static class BilancioPartenza
     /// <summary>Differenziale dei ratei e risconti attivi (fine anno − fine anno prima): sposta il risultato senza muovere la cassa.
     /// Codice sotto «CE.A.5.» (altri ricavi) di proposito: entra nel valore della produzione dell'anno di partenza, non negli anni di piano.</summary>
     public const string DifferenzialeRatei = "CE.A.5.DRR";
-    public static readonly string[] NonCollegabili = [DifferenzialeFde, DifferenzialeRatei];
+
+    /// <summary>Differenziale dei ratei e risconti passivi (fine anno − fine anno prima): costo senza uscita di cassa, positivo se aumentano.
+    /// Codice sotto «CE.B.14.» (oneri diversi) di proposito: entra nei costi dell'anno di partenza, non negli anni di piano.</summary>
+    public const string DifferenzialeRateiPassivi = "CE.B.14.DRP";
+    public static readonly string[] NonCollegabili = [DifferenzialeFde, DifferenzialeRatei, DifferenzialeRateiPassivi];
 
     /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
     public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
@@ -55,6 +59,7 @@ public static class BilancioPartenza
         new("CE.B.9", "CE", "Personale", -1),
         new("CE.B.10", "CE", "Ammortamenti e svalutazioni", -1),
         new("CE.B.14", "CE", "Oneri diversi di gestione", -1, "e accantonamenti"),
+        new(DifferenzialeRateiPassivi, "CE", "Differenziali tra ratei e risconti passivi di quest'anno e dell'anno precedente", -1, "ratei e risconti passivi a fine anno meno quelli a fine anno prima: positivo se aumentati, riduce il risultato senza muovere la cassa; negativo se sono calati"),
         new("CE.C.16", "CE", "Proventi finanziari", 1),
         new("CE.C.17", "CE", "Interessi e altri oneri finanziari", -1),
         new("CE.D", "CE", "Rettifiche di valore di attività finanziarie", 1, "negativo se svalutazione"),
@@ -102,7 +107,8 @@ public static class BilancioPartenza
             ["CE.B.8"] = S(v, "CE.B.8"),
             ["CE.B.9"] = S(v, "CE.B.9"),
             ["CE.B.10"] = S(v, "CE.B.10"),
-            ["CE.B.14"] = S(v, "CE.B") - S(v, "CE.B.6") - S(v, "CE.B.11") - S(v, "CE.B.7") - S(v, "CE.B.8") - S(v, "CE.B.9") - S(v, "CE.B.10"),
+            ["CE.B.14"] = S(v, "CE.B") - S(v, "CE.B.6") - S(v, "CE.B.11") - S(v, "CE.B.7") - S(v, "CE.B.8") - S(v, "CE.B.9") - S(v, "CE.B.10") - S(v, DifferenzialeRateiPassivi),
+            [DifferenzialeRateiPassivi] = S(v, DifferenzialeRateiPassivi),   // c'è solo nei valori inseriti a mano
             ["CE.C.16"] = S(v, "CE.C") - S(v, "CE.C.17"),
             ["CE.C.17"] = S(v, "CE.C.17"),
             ["CE.D"] = S(v, "CE.D"),

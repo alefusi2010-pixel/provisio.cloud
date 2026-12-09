@@ -596,6 +596,16 @@ Console.WriteLine("Prospetto finanziario");
     var altriR = bpR2.contoEconomico.First(x => x.voce.StartsWith("Altri ricavi")).valori; var altriB = bp.contoEconomico.First(x => x.voce.StartsWith("Altri ricavi")).valori;
     Verifica("differenziale ratei e risconti attivi: risultato di partenza sì, anni di piano no", bilR.risultato == bil.risultato + 12m && altriR[0] == altriB[0] + 12m
         && altriR[1] == altriB[1] && rtR["CE.A.5.DRR"] == 12m && rtR["CE.A.5"] == macro["CE.A.5"], $"{altriR[0]} {altriR[1]} / {altriB[0]} {altriB[1]}");
+    // differenziale dei ratei e risconti passivi: costo dell'anno di partenza, non degli anni di piano né della cassa
+    var macroP = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    macroP["CE.B.14.DRP"] = 7m;
+    var bilP = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroP, "x");
+    var bpP = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bilP, new(sc, voci, ip, sz));
+    var rtP = Previsio.Core.Prospetto.BilancioPartenza.DaContabilita(bilP.voci, bilP.risultato);
+    var oneriP = bpP.contoEconomico.First(x => x.voce.StartsWith("Oneri diversi")).valori; var oneriB = bp.contoEconomico.First(x => x.voce.StartsWith("Oneri diversi")).valori;
+    Verifica("differenziale ratei e risconti passivi: costo di partenza sì, anni di piano no", bilP.risultato == bil.risultato - 7m && oneriP[0] == oneriB[0] - 7m
+        && oneriP[1] == oneriB[1] && rtP["CE.B.14.DRP"] == 7m && rtP["CE.B.14"] == macro["CE.B.14"]
+        && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.B.14.DRP", 1m)])) is null, $"{oneriP[0]} {oneriP[1]} / {oneriB[0]} {oneriB[1]}");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
