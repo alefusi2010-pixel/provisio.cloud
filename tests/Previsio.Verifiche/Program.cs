@@ -576,6 +576,17 @@ Console.WriteLine("Prospetto finanziario");
         && SpS("Totale attivo").Zip(SpS("Totale passivo e netto")).All(z => Math.Abs(z.First - z.Second) < 0.01m), $"{qS} / {q}");
     var arS = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, macroS, null, new(null, null, 0m, 999999m));
     Verifica("debiti divisi: il rating usa debiti a breve inseriti invece della stima", arS.ipotesi.Any(i => i.Contains("debiti bancari a breve e quota a breve dei mutui inseriti")));
+    // differenziale delle fatture da emettere: si aggiunge ai ricavi (utile, business plan, rating), non alla base di cassa
+    var macroD = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    macroD["CE.A.1.DFE"] = 30m; macroD["SPA.CFE"] = 30m;
+    var bilD = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroD, "x");
+    var bpD = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bilD, new(sc, voci, ip, sz));
+    var basiD = Previsio.Core.Prospetto.BasiCassa.Calcola(voci, [new("A1", "CE.A.1", 0m, null), new("A2", "CE.A.1", 0m, null)], macroD);
+    var rtD = Previsio.Core.Prospetto.BilancioPartenza.DaContabilita(bilD.voci, bilD.risultato);
+    Verifica("differenziale fatture da emettere: nei ricavi e nell'utile, non nella base di cassa", bilD.risultato == bil.risultato + 30m
+        && bpD.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0] == macro["CE.A.1"] + 30m
+        && basiD.Where(b => b.codice is "A1" or "A2").Sum(b => b.importo) == macro["CE.A.1"] && rtD["CE.A.1"] == macro["CE.A.1"] && rtD["CE.A.1.DFE"] == 30m,
+        $"{bilD.risultato} {basiD.Sum(b => b.importo)} {rtD["CE.A.1"]}");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));

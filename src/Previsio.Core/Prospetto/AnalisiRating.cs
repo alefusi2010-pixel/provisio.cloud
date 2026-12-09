@@ -46,7 +46,7 @@ public static class AnalisiRating
         var s = Settori[set];
 
         // conto economico
-        var ricavi = V("CE.A.1");
+        var ricavi = V("CE.A.1") + V(BilancioPartenza.DifferenzialeFde);   // fatturato + differenziale delle fatture da emettere
         var valoreProd = ricavi + V("CE.A.5");
         var ebitda = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.9") - V("CE.B.14");
         var ammortamenti = V("CE.B.10");
