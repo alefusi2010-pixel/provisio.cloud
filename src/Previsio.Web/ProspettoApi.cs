@@ -432,7 +432,7 @@ public static class ProspettoApi
         ArchivioRating.Impronta((await BilancioPartenza.LeggiAsync(db, anno)).valori, await BasiSalvateAsync(db));
 
     /// <summary>Analisi di rating sui valori dati, con rate e quota capitale dei mutui da IFM, interessi c/c e SBF della base e scoperto dello scenario predefinito.</summary>
-    static async Task<(AnalisiRatingRisultato r, string settore)> RatingAsync(Db db, int anno, IReadOnlyDictionary<string, decimal?> valori, string? settore)
+    internal static async Task<(AnalisiRatingRisultato r, string settore)> RatingAsync(Db db, int anno, IReadOnlyDictionary<string, decimal?> valori, string? settore)
     {
         var d = await DatiAsync(db, null);
         var rate = await MutuiIfm.RatePerAnnoAsync(db);
@@ -445,7 +445,7 @@ public static class ProspettoApi
         return (AnalisiRating.Calcola(anno, valori, sc, dati), sc);
     }
 
-    static object RatingJson(AnalisiRatingRisultato r, string settore) => new
+    internal static object RatingJson(AnalisiRatingRisultato r, string settore) => new
     {
         r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze,
         settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settoreScelto = settore
@@ -476,7 +476,7 @@ public static class ProspettoApi
 
     public const string FonteManuale = "valori inseriti a mano nel cruscotto, in attesa del bilancio definitivo della contabilità";
 
-    static async Task<(Dictionary<string, decimal> voci, decimal risultato)?> ContabilitaAsync(Db db, int anno)
+    internal static async Task<(Dictionary<string, decimal> voci, decimal risultato)?> ContabilitaAsync(Db db, int anno)
     {
         var (voci, risultato, _) = await Berp.BerpContabilita.VociCeeAsync(db, anno);
         return voci.Where(v => v.Key == "CE.A.1" || v.Key.StartsWith("CE.A.1.")).Sum(v => v.Value) != 0 ? (voci, risultato) : null;

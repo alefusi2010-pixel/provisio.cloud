@@ -609,6 +609,13 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
+    // pagina CFO: solo il 2025, valori validati come il bilancio di partenza, pulsante di esportazione nel prospetto
+    var htmlCfo = File.ReadAllText(Path.Combine(dir, "cfo", "index.html"));
+    Verifica("pagina CFO: bilancio 2025, Simula rating, esportazione dal prospetto", Previsio.Core.Prospetto.Cfo.Anno == 2025
+        && htmlCfo.Contains("'/api/cfo'") && htmlCfo.Contains("Simula rating") && html.Contains("Esporta previsionale a CFO") && html.Contains("/cfo/esporta"));
+    Verifica("pagina CFO: valori validati", Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["XX"] = 1m }, null)) is not null
+        && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, "inventato")) is not null
+        && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, null)) is null);
     // collegamento IFM: le voci di IFM abbinate prendono il totale annuo del prospetto e tengono la stagionalità
     var mesiIfm = new List<Previsio.Core.Prospetto.RigaMensileIfm>
     {
