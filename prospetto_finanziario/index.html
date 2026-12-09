@@ -142,7 +142,13 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
     <div class="scroll"><table id="ratMod"></table></div>
     <div class="scroll"><table id="ratInd"></table></div>
     <div class="small mut" id="ratNote"></div>
+    <div class="bar-tools" id="ratArchBar" hidden><div class="g"><label class="small">Descrizione <input id="ratDesc" maxlength="120" placeholder="facoltativa, es. ipotesi prudente" style="min-width:260px"></label></div>
+      <div class="g"><button id="ratArch" class="primario">Salva nell'archivio</button></div></div>
   </div>
+  <details class="apri" id="ratArchD"><summary><h2 style="font-size:1rem">Archivio ipotesi di bilancio e rating</h2><span class="small mut" id="ratArchN"></span></summary>
+    <p class="mut small">Ogni ipotesi salvata conserva il bilancio di partenza inserito a mano, gli importi della Base 2026 e la sua analisi di rating. «Richiama» la rimette nel bilancio di partenza e nella Base 2026: tutto il cruscotto si ricalcola da lì. Lo stato di prima, se non è già in archivio, si salva da solo. Nulla si cancella.</p>
+    <div class="scroll"><table id="ratArchTab"></table></div>
+  </details>
 </div></div>
 <div class="band" style="padding-top:0" id="bil"><div class="wrap">
   <h2 id="bilTit">Bilancio di partenza</h2>
@@ -662,7 +668,7 @@ function quadra(){
 }
 async function carica(){
   const r=await fetch(API,{credentials:'same-origin'});if(!r.ok){$('bil').hidden=true;return}
-  B=await r.json();val={};for(const m of B.macro)val[m.codice]=B.stato.valori[m.codice];$('bilNote').value=B.stato.note||'';sporco=false;render();
+  B=await r.json();val={};for(const m of B.macro)val[m.codice]=B.stato.valori[m.codice];$('bilNote').value=B.stato.note||'';sporco=false;render();window.pvArch&&window.pvArch();
 }
 $('bilTab').addEventListener('change',e=>{const el=e.target.closest('[data-bil]');if(!el)return;const n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
   val[el.dataset.bil]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);
@@ -679,7 +685,7 @@ $('bilSalva').onclick=async()=>{
     if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
     await carica();toast('Bilancio di partenza salvato: ricarico il prospetto');setTimeout(()=>location.reload(),700)}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
-window.pvBil={valori:()=>B?Object.fromEntries(B.macro.map(m=>[m.codice,val[m.codice]??null])):null};
+window.pvBil={valori:()=>B?Object.fromEntries(B.macro.map(m=>[m.codice,val[m.codice]??null])):null,scrittura:()=>!!B?.scrittura,sporco:()=>sporco,pulisci:()=>{sporco=false}};
 carica().catch(()=>{$('bil').hidden=true});
 }
 {
@@ -690,22 +696,53 @@ const num=(v,d)=>new Intl.NumberFormat('it-IT',{minimumFractionDigits:d,maximumF
 const fv=(v,f)=>v==null?'n.d.':f==='%'?num(v*100,1)+'%':f==='x'?num(v,2)+'x':f==='€'?num(Math.round(v),0)+' €':num(v,2);
 const ES={buono:'buono',attenzione:'attenzione',critico:'critico','n.d.':'n.d.'};
 let settore=null;
-async function analizza(){
-  const body={valori:window.pvBil?.valori()||null,settore};
-  const r=await fetch('/api/prospetto/rating',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function api(url,metodo,body){
+  const r=await fetch(url,{method:metodo||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
-  const d=await r.json();settore=d.settoreScelto;
-  $('ratSet').innerHTML=d.settori.map(x=>`<option value="${x.codice}"${x.codice===d.settoreScelto?' selected':''}>${esc(x.nome)}</option>`).join('');
-  $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">Analisi di rating ${d.anno} (stime)</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
+  return r.json()}
+let settori=null;
+async function analizza(){
+  const d=await api('/api/prospetto/rating','POST',{valori:window.pvBil?.valori()||null,settore});
+  settore=d.settoreScelto;settori=d.settori;mostra(d,null);
+  $('ratArchBar').hidden=!window.pvBil?.scrittura();
+}
+// d = risultato dell'analisi (nuovo o dall'archivio); titolo = nome dell'ipotesi archiviata
+function mostra(d,titolo){
+  if(settori)$('ratSet').innerHTML=settori.map(x=>`<option value="${x.codice}"${x.codice===settore?' selected':''}>${esc(x.nome)}</option>`).join('');
+  $('ratSet').disabled=!!titolo;$('ratArchBar').hidden=true;
+  $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">${titolo?'Archivio · '+esc(titolo):'Analisi di rating '+d.anno+' (stime)'}</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
     d.modelli.map(m=>`<tr><td>${esc(m.nome)}</td><td class="rt-${m.esito==='n.d.'?'':m.esito}" style="text-align:left">${esc(m.giudizio)}</td><td>${esc(m.classe)}</td><td>${esc(m.pd)}</td></tr>`).join('')+'</tbody>';
   let h=`<thead><tr><th style="text-align:left">Indice</th><th>Valore</th><th style="text-align:left">Soglie</th><th>Giudizio</th></tr></thead><tbody>`,g=null;
   for(const i of d.indici){if(i.gruppo!==g){g=i.gruppo;h+=`<tr><td colspan="4"><b>${esc(g)}</b></td></tr>`}
     h+=`<tr><td>${esc(i.nome)}<br><span class="small mut">${esc(i.spiegazione)}</span></td><td>${fv(i.valore,i.formato)}</td><td class="small" style="text-align:left">${esc(i.soglia)}</td><td class="rt-${i.esito==='n.d.'?'':i.esito}">${ES[i.esito]||esc(i.esito)}</td></tr>`}
   $('ratInd').innerHTML=h+'</tbody>';
-  $('ratNote').innerHTML=[...d.ipotesi,...d.avvertenze].map(x=>`<p>${esc(x)}</p>`).join('');
+  $('ratNote').innerHTML=(titolo?[`Settore delle soglie: ${d.settore}.`]:[]).concat(d.ipotesi,d.avvertenze).map(x=>`<p>${esc(x)}</p>`).join('');
   $('ratBox').hidden=false;
 }
-const vai=()=>analizza().catch(e=>{const t=$('toast');t.textContent=e.message;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2400)});
+const fd=t=>t?new Date(t.endsWith('Z')?t:t+'Z').toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'}):'';
+async function archivio(){
+  let d;try{d=await api('/api/prospetto/rating/archivio')}catch(e){$('ratArchD').hidden=true;return}
+  const w=!!window.pvBil?.scrittura();
+  $('ratArchN').textContent=d.voci.length?d.voci.length+(d.voci.length===1?' ipotesi salvata':' ipotesi salvate'):'nessuna ipotesi salvata';
+  $('ratArchTab').innerHTML=d.voci.length?`<thead><tr><th style="text-align:left">Ipotesi</th><th>Griglia</th><th style="text-align:left">Codice della crisi</th><th>Salvata</th><th></th></tr></thead><tbody>`+
+    d.voci.map(v=>`<tr><td><b>${esc(v.nome)}</b>${v.inUso?' <span class="up small"><b>· in uso ora</b></span>':''}${v.automatico?' <span class="small mut">(automatica)</span>':''}${v.ultimoRipristino?`<br><span class="small mut">ultimo richiamo ${fd(v.ultimoRipristino)}</span>`:''}</td>
+      <td>${esc(v.classeGriglia||'')}</td><td class="small" style="text-align:left">${esc(v.esitoCrisi||'')}</td><td class="small">${fd(v.creatoIl)}<br>${esc(v.creatoDa||'')}</td>
+      <td style="white-space:nowrap"><button data-vedi="${v.id}">Vedi rating</button>${w?` <button data-richiama="${v.id}"${v.inUso?' disabled':''}>Richiama</button>`:''}</td></tr>`).join('')+'</tbody>':'';
+}
+$('ratArchTab').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  try{
+    if(b.dataset.vedi){const a=await api('/api/prospetto/rating/archivio/'+b.dataset.vedi);settore=a.settore||settore;mostra(a.rating,a.nome);$('ratBox').scrollIntoView({behavior:'smooth'});return}
+    if(b.dataset.richiama){
+      if(window.pvBil?.sporco()&&!confirm('Nel bilancio di partenza ci sono modifiche non salvate: andranno perse. Continuare?'))return;
+      if(!confirm('Richiamare questa ipotesi? Il bilancio di partenza e la Base 2026 tornano come erano quando è stata salvata e il cruscotto si ricalcola.'))return;
+      await api('/api/prospetto/rating/archivio/'+b.dataset.richiama+'/ripristina','POST',{});
+      window.pvBil.pulisci();toast2('Ipotesi richiamata: ricarico il prospetto');setTimeout(()=>location.reload(),700)}
+  }catch(err){toast2(err.message)}});
+$('ratArch').onclick=async()=>{try{const r=await api('/api/prospetto/rating/archivio','POST',{valori:window.pvBil?.valori()||null,settore,descrizione:$('ratDesc').value});
+  $('ratDesc').value='';$('ratArchBar').hidden=true;toast2('Ipotesi salvata nell\'archivio');$('ratArchD').open=true;await archivio()}catch(e){toast2(e.message)}};
+function toast2(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast2.t);toast2.t=setTimeout(()=>t.style.opacity=0,2400)}
+window.pvArch=archivio;archivio();
+const vai=()=>analizza().catch(e=>toast2(e.message));
 $('ratVai').onclick=vai;
 $('ratSet').onchange=()=>{settore=$('ratSet').value;vai()};
 $('ratChiudi').onclick=()=>{$('ratBox').hidden=true};

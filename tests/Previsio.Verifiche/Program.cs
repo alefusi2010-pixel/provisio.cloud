@@ -552,6 +552,17 @@ Console.WriteLine("Prospetto finanziario");
     var arNeg = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, new Dictionary<string, decimal?> { ["CE.A.1"] = 100m, ["CE.B.7"] = 300m, ["SPA.C.IV"] = 10m, ["SPP.A.I"] = 5m, ["SPP.D.7"] = 205m }, "manifattura", new(null, null, 0m, 0m));
     Verifica("analisi rating: patrimonio netto negativo = allerta del Codice della crisi", arNeg.modelli.Any(m => m.nome.StartsWith("Codice della crisi") && m.esito == "critico" && m.giudizio.Contains("patrimonio netto")));
     Verifica("pagina: pulsante analisi di rating sopra il bilancio di partenza", html.IndexOf("id=\"ratVai\"") is > 0 and var ir && ir < html.IndexOf("id=\"bil\"") && html.Contains("'/api/prospetto/rating'"));
+    // archivio delle ipotesi di bilancio con rating: nome con lo score di Altman, confronto dei valori per «in uso»
+    Verifica("archivio rating: il nome contiene lo score di Altman", Previsio.Core.Prospetto.ArchivioRating.Nome(2026, 3.59m, "A", "prudente", new DateTime(2026, 12, 9, 10, 5, 0))
+        == "Altman Z'' 3,59 (A) · bilancio 2026 · prudente · 09/12/2026 10:05");
+    var arImpA = Previsio.Core.Prospetto.ArchivioRating.Impronta(new Dictionary<string, decimal?> { ["CE.B.7"] = 5m, ["CE.A.1"] = 10m, ["CE.D"] = null },
+        [new("X", null, null, 3m), new("A", "CE.A.1", 22m, null)]);
+    var arImpB = Previsio.Core.Prospetto.ArchivioRating.Impronta(new Dictionary<string, decimal?> { ["CE.A.1"] = 10.00m, ["CE.B.7"] = 5m }, [new("X", "CE.B.7", 0m, 3m)]);
+    Verifica("archivio rating: stessi valori = stessa impronta, valori diversi no", arImpA == arImpB
+        && arImpA != Previsio.Core.Prospetto.ArchivioRating.Impronta(new Dictionary<string, decimal?> { ["CE.A.1"] = 11m, ["CE.B.7"] = 5m }, [new("X", null, null, 3m)]));
+    Verifica("archivio rating: bilancio vuoto o codici sconosciuti rifiutati", Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["CE.A.1"] = null }, null, null)) is not null
+        && Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["XX"] = 1m }, null, null)) is not null && Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["CE.A.1"] = 1m }, null, "x")) is null);
+    Verifica("pagina: archivio ipotesi con vedi e richiama", html.Contains("'/api/prospetto/rating/archivio'") && html.Contains("/ripristina'") && html.Contains("id=\"ratArchTab\""));
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
