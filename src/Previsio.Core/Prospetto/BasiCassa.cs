@@ -64,7 +64,7 @@ public static class BasiCassa
     public static string? Valida(SalvaBasi req, IReadOnlyList<Voce> voci)
     {
         var codici = voci.Where(v => v.tipo == ProspettoFinanziario.Ricorrente).Select(v => v.codice).ToHashSet();
-        var macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE" && m.segno != 0 && m.codice != BilancioPartenza.DifferenzialeFde).Select(m => m.codice).ToHashSet();
+        var macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE" && m.segno != 0 && !BilancioPartenza.NonCollegabili.Contains(m.codice)).Select(m => m.codice).ToHashSet();
         foreach (var c in req.collegamenti ?? [])
         {
             if (!codici.Contains(c.codice)) return $"Voce sconosciuta o non ricorrente: {c.codice}.";

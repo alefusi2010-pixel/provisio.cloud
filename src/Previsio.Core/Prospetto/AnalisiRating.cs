@@ -47,8 +47,8 @@ public static class AnalisiRating
 
         // conto economico
         var ricavi = V("CE.A.1") + V(BilancioPartenza.DifferenzialeFde);   // fatturato + differenziale delle fatture da emettere
-        var valoreProd = ricavi + V("CE.A.5");
-        var ebitda = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.9") - V("CE.B.14");
+        var valoreProd = ricavi + V("CE.A.5") + V(BilancioPartenza.DifferenzialeRatei);
+        var ebitda = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.9") - V("CE.B.14") - V(BilancioPartenza.DifferenzialeRateiPassivi);
         var ammortamenti = V("CE.B.10");
         var ebit = ebitda - ammortamenti;
         var oneri = V("CE.C.17");
