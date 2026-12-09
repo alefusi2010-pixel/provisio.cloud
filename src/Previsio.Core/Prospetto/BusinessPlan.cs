@@ -51,6 +51,12 @@ public sealed record Piano(
 /// </summary>
 public static class BusinessPlan
 {
+    /// <summary>Quota dell'utile distribuita come dividendo (scelta di paolo): il patrimonio netto trattiene il resto (90%).</summary>
+    public const decimal QuotaDividendi = 0.10m;
+
+    /// <summary>Dividendo sull'utile dell'anno: 10% se in utile, niente se in perdita.</summary>
+    public static decimal Dividendo(decimal utile) => utile > 0 ? Math.Round(utile * QuotaDividendi, 2) : 0m;
+
     // voci del prospetto che guidano le righe del conto economico
     static readonly string[] Acquisti = ["FO", "FOHW"];
     static readonly string[] Servizi = ["SPEDIZ", "BP", "PU", "GESTIONE", "AMM", "COMM"];   // COMM = competenze e commissioni bancarie (B.7)
@@ -160,6 +166,9 @@ public static class BusinessPlan
         fattEmettere[0] = S(v, BilancioPartenza.FattureDaEmettere);
         fattRicevere[0] = S(v, BilancioPartenza.FattureDaRicevere);
         rateiP[0] = S(v, "SPP.E");
+        // dividendi (scelta di paolo): il 10% dell'utile va ai soci e si paga l'anno dopo, il patrimonio netto trattiene il 90%
+        var debDividendi = Riga();
+        debDividendi[0] = Dividendo(utile[0]);
 
         var rimborsi = Riga(); var nuoviFin = Riga(); var dividendi = Riga(); var alienazioni = Riga(); var titoli = Riga();
         var ammInvestimenti = 0m; var investCumulati = 0m;
@@ -197,9 +206,10 @@ public static class BusinessPlan
             var ebt = ricavi[k] + altriRicavi[k] + acquisti[k] + servizi[k] + godimento[k] + personale[k] + oneriDiversi[k] + ammortamenti[k] + finanziari[k] + rettifiche[k];
             imposte[k] = Math.Min((ebt > 0 ? -ebt * aliquota : 0) + Math.Max(VoceP(RiduzioneImposte, a), 0), 0);   // riduzione imposte del cruscotto, in euro
             utile[k] = ebt + imposte[k];
+            debDividendi[k] = Dividendo(utile[k]);
 
             // stato patrimoniale
-            dividendi[k] = VoceP("DIVID", a);
+            dividendi[k] = -debDividendi[k - 1];   // pagati nell'anno: il 10% dell'utile dell'anno prima (la voce DIVID del prospetto di cassa non entra qui)
             alienazioni[k] = VoceP("ALIEN", a);
             titoli[k] = VoceP("TITOLI", a);
             immob[k] = Math.Max(immob[k - 1] + investimenti[k] + ammortamenti[k] - alienazioni[k], 0);
@@ -210,7 +220,7 @@ public static class BusinessPlan
             attFin[k] = Math.Max(attFin[k - 1] - titoli[k], 0);
             // liquidità: calcolata più sotto con il rendiconto finanziario (metodo indiretto)
             ratei[k] = ratei[0];
-            capitaleRiserve[k] = capitaleRiserve[k - 1] + utile[k - 1] + dividendi[k];
+            capitaleRiserve[k] = capitaleRiserve[k - 1] + utile[k - 1] - debDividendi[k - 1];   // resta il 90% dell'utile
             fondi[k] = fondi[0];
             tfr[k] = tfr[0] * Indice(x => Voci(Personale, x), a);
             debFornitori[k] = debFornitori[0] * Indice(x => Voci(Acquisti, x) + Voci(Servizi, x), a);
@@ -262,8 +272,9 @@ public static class BusinessPlan
         };
 
         var totAttivo = Somma(immob, immobFin, rimanenze, crediti, fattEmettere, attFin, liquidita, ratei);
-        var pn = Somma(capitaleRiserve, utile);
-        var passiviNoQuad = Somma(pn, fondi, tfr, debitiFin, debFornitori, fattRicevere, debAltri, rateiP);
+        var utileDividendi = debDividendi.Select(x => -x).ToArray();
+        var pn = Somma(capitaleRiserve, utile, utileDividendi);
+        var passiviNoQuad = Somma(pn, fondi, tfr, debitiFin, debFornitori, fattRicevere, debAltri, debDividendi, rateiP);
         var quadratura = Riga();
         for (var i = 0; i < n; i++) quadratura[i] = totAttivo[0] - passiviNoQuad[0];   // squadratura della contabilità, riportata uguale
         var totPassivo = Somma(passiviNoQuad, quadratura);
@@ -280,6 +291,7 @@ public static class BusinessPlan
             new("Totale attivo", totAttivo, totale: true),
             new("Capitale e riserve", capitaleRiserve),
             new("Utile (perdita) dell'esercizio", utile),
+            new("Utile destinato a dividendi (10%)", utileDividendi),
             new("Patrimonio netto", pn, totale: true, evidenza: true),
             new("Fondi per rischi e oneri", fondi),
             new("Trattamento di fine rapporto", tfr),
@@ -287,6 +299,7 @@ public static class BusinessPlan
             new("Debiti verso fornitori", debFornitori),
             new("Debiti per fatture da ricevere", fattRicevere),
             new("Altri debiti (tributari, previdenziali, altri)", debAltri),
+            new("Debiti verso soci per dividendi (pagati l'anno dopo)", debDividendi),
             new("Ratei e risconti passivi", rateiP),
             new($"Squadratura della contabilità {bil.anno}", quadratura),
             new("Totale passivo e netto", totPassivo, totale: true),
@@ -348,9 +361,9 @@ public static class BusinessPlan
         for (var i = 0; i < n; i++)
         {
             var quotaBreve = i + 1 < n ? rimborsi[i + 1] : rimborsi[i];
-            var passBreve = debFornitori[i] + fattRicevere[i] + debAltri[i] + rateiP[i] + quotaBreve;
+            var passBreve = debFornitori[i] + fattRicevere[i] + debAltri[i] + debDividendi[i] + rateiP[i] + quotaBreve;
             var attBreve = rimanenze[i] + crediti[i] + fattEmettere[i] + attFin[i] + liquidita[i] + ratei[i];
-            var debitiTot = fondi[i] + tfr[i] + debitiFin[i] + debFornitori[i] + fattRicevere[i] + debAltri[i] + rateiP[i];
+            var debitiTot = fondi[i] + tfr[i] + debitiFin[i] + debFornitori[i] + fattRicevere[i] + debAltri[i] + debDividendi[i] + rateiP[i];
             var oneri = i == 0 ? -interessiBase : -oneriFin[i];
             var dscr = indicatori[10].valori[i];
             rating.Add(Merito(col[i], totAttivo[i], attBreve - passBreve, capitaleRiserve[i], ebit[i], pn[i], debitiTot, ebitda[i], pfn[i], oneri, dscr));
@@ -416,7 +429,7 @@ public static class BusinessPlan
                 ? $"Oneri finanziari: interessi su c/c e su anticipi SBF dalle voci del prospetto; interessi dei mutui = interessi {bil.anno} meno quelli su c/c e SBF, proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate dei mutui (interessi inclusi) meno gli interessi dei mutui. Competenze e commissioni bancarie sono tra i servizi. I nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto."
                 : "Oneri finanziari: interessi " + bil.anno + " proporzionali al debito finanziario residuo. La quota capitale rimborsata è la voce delle rate (\"Rata + comm. + comp.\") meno gli interessi; i nuovi finanziamenti e le chiusure seguono le voci straordinarie del prospetto.",
             $"Imposte: aliquota effettiva del {bil.anno} al lordo della riduzione ({P(aliquota)}), applicata solo agli anni in utile, meno la riga «Riduzione imposte» del prospetto.",
-            "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto cresce con l'utile e cala con i dividendi.",
+            "Stato patrimoniale: crediti e altri debiti seguono gli incassi, debiti verso fornitori e rimanenze seguono gli acquisti, il TFR segue il personale; il patrimonio netto trattiene il 90% dell'utile: il 10% va a dividendo, resta tra i debiti verso soci e si paga l'anno dopo.",
             (primo - 1 > bil.anno ? $"{(primo - 1 == bil.anno + 1 ? $"Il {primo - 1}" : $"Il periodo {bil.anno + 1}–{primo - 1}")} non è modellato separatamente: il primo anno di piano parte direttamente dal bilancio {bil.anno}, quindi la crescita di quel periodo non compare. Si può inserire a mano il bilancio {primo - 1} nel cruscotto. " : $"Il primo anno di piano ({primo}) parte dal bilancio {bil.anno}. ") + $"La liquidità del piano si ricava dal rendiconto finanziario (utile, ammortamenti, circolante, investimenti, finanziamenti, dividendi), così lo stato patrimoniale quadra; il confronto con la cassa del prospetto è nella sezione dei flussi.",
         };
 

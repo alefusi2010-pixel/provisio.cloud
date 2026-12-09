@@ -451,6 +451,18 @@ Console.WriteLine("Prospetto finanziario");
         string.Join(" ", Enumerable.Range(0, bp.colonne.Count).Select(c => Sp("Totale attivo", c) - Sp("Totale passivo e netto", c))));
     Verifica("business plan: liquidità del rendiconto = stato patrimoniale",
         Enumerable.Range(1, bp.colonne.Count - 1).All(c => bp.rendiconto.First(x => x.voce == "Liquidità di fine periodo").valori[c] == Sp("Disponibilità liquide", c)));
+    // dividendi: il patrimonio netto trattiene il 90% dell'utile, il 10% è un debito verso soci pagato l'anno dopo
+    decimal UtileBp(int c) => bp.contoEconomico.First(x => x.voce.StartsWith("Utile (perdita)")).valori[c];
+    Verifica("business plan: patrimonio netto con il 90% dell'utile, dividendo pagato l'anno dopo",
+        Enumerable.Range(0, bp.colonne.Count).All(c => Sp("Patrimonio netto", c) == Sp("Capitale e riserve", c) + UtileBp(c) - Previsio.Core.Prospetto.BusinessPlan.Dividendo(UtileBp(c))
+            && Sp("Debiti verso soci per dividendi (pagati l'anno dopo)", c) == Previsio.Core.Prospetto.BusinessPlan.Dividendo(UtileBp(c)))
+        && Sp("Capitale e riserve", 1) == Sp("Capitale e riserve", 0) + UtileBp(0) * 0.9m
+        && bp.rendiconto.First(x => x.voce == "Dividendi").valori[1] == -UtileBp(0) * 0.1m && Previsio.Core.Prospetto.BusinessPlan.Dividendo(-5m) == 0m,
+        $"{Sp("Patrimonio netto", 1)} {Sp("Capitale e riserve", 1)} {UtileBp(0)}");
+    var rDiv = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, new Dictionary<string, decimal?> { ["CE.A.1"] = 1000m, ["CE.B.7"] = 800m, ["CE.E.20"] = 0m, ["SPP.A.I"] = 500m, ["SPA.C.IV"] = 700m, ["SPP.D.7"] = 0m },
+        null, new(null, null, 0m, 0m));
+    Verifica("rating: patrimonio netto con il 90% dell'utile", rDiv.indici.First(i => i.nome == "Patrimonio netto").valore == 500m + 200m * 0.9m,
+        rDiv.indici.First(i => i.nome == "Patrimonio netto").valore?.ToString());
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
     var pdf = Previsio.Core.Prospetto.BusinessPlanPdf.Genera(bp, new DateTime(2026, 1, 1), "prova");
     Verifica("business plan economico: PDF generato", pdf.Length > 5000 && System.Text.Encoding.ASCII.GetString(pdf, 0, 5) == "%PDF-", pdf.Length.ToString());
