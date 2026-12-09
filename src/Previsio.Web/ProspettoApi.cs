@@ -435,10 +435,9 @@ public static class ProspettoApi
     internal static async Task<(AnalisiRatingRisultato r, string settore)> RatingAsync(Db db, int anno, IReadOnlyDictionary<string, decimal?> valori, string? settore)
     {
         var d = await DatiAsync(db, null);
-        var rate = await MutuiIfm.RatePerAnnoAsync(db);
         var mutui = await MutuiIfm.LeggiAsync(db);
         decimal B(string c) => d?.basi?.GetValueOrDefault(c) ?? 0m;
-        var dati = new DatiRating(rate.TryGetValue(anno, out var ra) && ra > 0 ? ra : null,
+        var dati = new DatiRating(mutui.TryGetValue(anno, out var ma) && ma.capitale > 0 ? ma.capitale : null,
             mutui.TryGetValue(anno + 1, out var mu) ? mu.capitale : null,
             Math.Abs(B(P.InteressiCC) + B("INT_SBF")), d?.fidoCC ?? 0m);
         var sc = settore is not null && AnalisiRating.Settori.ContainsKey(settore) ? settore : AnalisiRating.SettorePredefinito;

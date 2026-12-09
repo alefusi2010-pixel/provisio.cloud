@@ -461,6 +461,17 @@ Console.WriteLine("Prospetto finanziario");
         $"{Sp("Patrimonio netto", 1)} {Sp("Capitale e riserve", 1)} {UtileBp(0)}");
     var rDiv = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, new Dictionary<string, decimal?> { ["CE.A.1"] = 1000m, ["CE.B.7"] = 800m, ["CE.E.20"] = 0m, ["SPP.A.I"] = 500m, ["SPA.C.IV"] = 700m, ["SPP.D.7"] = 0m },
         null, new(null, null, 0m, 0m));
+    // DSCR: servizio del debito = quota capitale + oneri finanziari; senza quota capitale non si calcola (con i soli interessi sarebbe gonfiato)
+    var vDs = new Dictionary<string, decimal?> { ["CE.A.1"] = 1000m, ["CE.B.7"] = 700m, ["CE.C.17"] = 20m, ["CE.E.20"] = 30m, ["SPP.A.I"] = 300m, ["SPP.D.4"] = 400m, ["SPA.C.IV"] = 500m, ["SPP.C"] = 100m };
+    decimal? Ds(Previsio.Core.Prospetto.AnalisiRatingRisultato r) => r.indici.First(i => i.gruppo == "Codice della crisi" && i.nome.StartsWith("DSCR")).valore;
+    var dsSenza = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vDs, null, new(null, null, 120m, 0m));
+    var dsIfm = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vDs, null, new(80m, null, 120m, 0m));
+    var vDsQ = new Dictionary<string, decimal?>(vDs) { ["SPP.FQB"] = 130m };
+    var dsQ = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vDsQ, null, new(null, 50m, 120m, 0m));
+    Verifica("rating: DSCR = (EBITDA − imposte) / (quota capitale + oneri), n.d. senza quota capitale",
+        Ds(dsSenza) is null && Ds(dsIfm) == (300m - 30m) / (80m + 20m) && Ds(dsQ) == (300m - 30m) / (130m + 20m), $"{Ds(dsSenza)} {Ds(dsIfm)} {Ds(dsQ)}");
+    Verifica("rating: PN / debiti del Codice della crisi senza TFR e fondi",
+        dsIfm.indici.First(i => i.nome == "Patrimonio netto / debiti totali").valore == dsIfm.indici.First(i => i.nome == "Patrimonio netto").valore / (400m + 25m));   // mutui + dividendo (10% di 250)
     Verifica("rating: patrimonio netto con il 90% dell'utile", rDiv.indici.First(i => i.nome == "Patrimonio netto").valore == 500m + 200m * 0.9m,
         rDiv.indici.First(i => i.nome == "Patrimonio netto").valore?.ToString());
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
