@@ -149,21 +149,59 @@ public static class ProspettoApi
         // analisi di rating sul bilancio di partenza (anche valori non salvati): Altman, griglia bancaria, Codice della crisi, indici (stime)
         api.MapPost("/rating", async (RichiestaRating req, Db db) =>
         {
-            var d = await DatiAsync(db, null);
-            var anno = (d?.scenario.annoBase ?? 2027) - 1;
+            var anno = await AnnoBilancioAsync(db);
             var valori = req.valori ?? (await BilancioPartenza.LeggiAsync(db, anno)).valori.ToDictionary(x => x.Key, x => x.Value);
-            var codici = BilancioPartenza.Macro.Select(m => m.codice).ToHashSet();
-            if (valori.Keys.Any(k => !codici.Contains(k)) || valori.Values.Any(v => v is { } x && Math.Abs(x) >= 1_000_000_000_000m)) return Errore("Valori del bilancio non validi.");
-            var rate = await MutuiIfm.RatePerAnnoAsync(db);
-            var mutui = await MutuiIfm.LeggiAsync(db);
-            decimal B(string c) => d?.basi?.GetValueOrDefault(c) ?? 0m;
-            var dati = new DatiRating(rate.TryGetValue(anno, out var ra) && ra > 0 ? ra : null,
-                mutui.TryGetValue(anno + 1, out var mu) ? mu.capitale : null,
-                Math.Abs(B(P.InteressiCC) + B("INT_SBF")), d?.fidoCC ?? 0m);
-            var r = AnalisiRating.Calcola(anno, valori, req.settore, dati);
-            return Results.Json(new { r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze,
-                settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settoreScelto = req.settore is { } sc && AnalisiRating.Settori.ContainsKey(sc) ? sc : AnalisiRating.SettorePredefinito });
+            if (ArchivioRating.Valida(new SalvaArchivio(valori, null, null)) is { } err && !err.StartsWith("Il bilancio è vuoto")) return Errore("Valori del bilancio non validi.");
+            var (r, settore) = await RatingAsync(db, anno, valori, req.settore);
+            return Results.Json(RatingJson(r, settore));
         });
+
+        // archivio delle ipotesi di bilancio di partenza con la loro analisi di rating (nulla si cancella)
+        api.MapGet("/rating/archivio", async (Db db) =>
+        {
+            var anno = await AnnoBilancioAsync(db);
+            var impronta = await ImprontaCorrenteAsync(db, anno);
+            return Results.Json(new { anno, voci = await ArchivioRating.ElencoAsync(db, anno, impronta) });
+        });
+        api.MapGet("/rating/archivio/{id:int}", async (int id, Db db) =>
+            await ArchivioRating.LeggiAsync(db, id) is { } a ? Results.Json(a) : Errore("Ipotesi non trovata nell'archivio.", 404));
+        api.MapPost("/rating/archivio", async (SalvaArchivio req, Db db, HttpContext ctx) =>
+        {
+            if (ArchivioRating.Valida(req) is { } err) return Errore(err);
+            var anno = await AnnoBilancioAsync(db);
+            var (r, settore) = await RatingAsync(db, anno, req.valori!, req.settore);
+            var basi = await BasiSalvateAsync(db);
+            var id = await ArchivioRating.SalvaAsync(db, anno, req.valori!, null, req.descrizione, r, settore, basi, false, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "prospetto-archivio-rating", $"salvata ipotesi {id} del bilancio {anno}");
+            return Results.Json(new { id });
+        }).RequireAuthorization(Accesso.Scrittura);
+        // richiamo: l'ipotesi torna nel bilancio di partenza (fonte manuale) e nella Base 2026; lo stato di prima, se non è già in archivio, si archivia da solo
+        api.MapPost("/rating/archivio/{id:int}/ripristina", async (int id, Db db, HttpContext ctx) =>
+        {
+            if (await ArchivioRating.LeggiAsync(db, id) is not { } a) return Errore("Ipotesi non trovata nell'archivio.", 404);
+            var anno = await AnnoBilancioAsync(db);
+            if (a.anno != anno) return Errore($"L'ipotesi è del bilancio {a.anno}, il prospetto ora parte dal {anno}.");
+            var utente = Accesso.Utente(ctx);
+            var stato = await BilancioPartenza.LeggiAsync(db, anno);
+            var basiOra = await BasiSalvateAsync(db);
+            var impOra = ArchivioRating.Impronta(stato.valori, basiOra);
+            if (stato.valori.Values.Any(v => v is not null) && !(await ArchivioRating.ElencoAsync(db, anno, impOra)).Any(v => v.inUso))
+            {
+                var (rOra, sOra) = await RatingAsync(db, anno, stato.valori, a.settore);
+                await ArchivioRating.SalvaAsync(db, anno, stato.valori, null, "salvata in automatico prima di un richiamo", rOra, sOra, basiOra, true, utente);
+            }
+            await BilancioPartenza.SalvaAsync(db, anno, new SalvaBilancio("manuale", stato.note,
+                BilancioPartenza.Macro.Select(m => new ValoreManuale(m.codice, a.valori.GetValueOrDefault(m.codice))).ToList()), utente);
+            if (a.basi is { } bs && await P.LeggiAsync(db, null) is { } d)
+            {
+                var ric = d.voci.Where(v => v.tipo == P.Ricorrente).Select(v => v.codice).ToHashSet();
+                var req = new SalvaBasi(bs.Where(b => ric.Contains(b.codice)).ToList());
+                if (BasiCassa.Valida(req, d.voci) is null) await BasiCassa.SalvaAsync(db, req, utente);
+            }
+            await ArchivioRating.RegistraRipristinoAsync(db, id, utente);
+            await Accesso.Registro(db, utente, "prospetto-archivio-rating", $"richiamata ipotesi {id} nel bilancio {anno}");
+            return Results.Json(new { id, anno });
+        }).RequireAuthorization(Accesso.Scrittura);
 
         // collegamento con IFM: voci di IFM abbinate a voci del prospetto, importi annui del prospetto ripartiti sui mesi di IFM
         api.MapGet("/ifm", async (Db db, IDatiIfm dati, HttpContext ctx) =>
@@ -382,6 +420,36 @@ public static class ProspettoApi
         return (new BusinessPlanPronto(pdf, nome, nt, $"{d.scenario.annoBase}–{d.scenario.annoFine}", d.scenario.nome,
             $"{nt}, {(perBanca ? "banca " + banca!.Trim() : "interno")}, scenario {d.scenario.id}, bilancio {bil.anno}"), null);
     }
+
+    static async Task<int> AnnoBilancioAsync(Db db) =>
+        ((await P.ScenariAsync(db)).OrderByDescending(s => s.predefinito).FirstOrDefault()?.annoBase ?? 2027) - 1;
+
+    /// <summary>Collegamenti effettivi della Base 2026 (salvati o proposti), per l'archivio.</summary>
+    static async Task<List<CollegamentoVoce>?> BasiSalvateAsync(Db db) =>
+        await P.LeggiAsync(db, null) is { } d ? BasiCassa.Effettivi(d.voci, await BasiCassa.LeggiAsync(db)) : null;
+
+    static async Task<string> ImprontaCorrenteAsync(Db db, int anno) =>
+        ArchivioRating.Impronta((await BilancioPartenza.LeggiAsync(db, anno)).valori, await BasiSalvateAsync(db));
+
+    /// <summary>Analisi di rating sui valori dati, con rate e quota capitale dei mutui da IFM, interessi c/c e SBF della base e scoperto dello scenario predefinito.</summary>
+    static async Task<(AnalisiRatingRisultato r, string settore)> RatingAsync(Db db, int anno, IReadOnlyDictionary<string, decimal?> valori, string? settore)
+    {
+        var d = await DatiAsync(db, null);
+        var rate = await MutuiIfm.RatePerAnnoAsync(db);
+        var mutui = await MutuiIfm.LeggiAsync(db);
+        decimal B(string c) => d?.basi?.GetValueOrDefault(c) ?? 0m;
+        var dati = new DatiRating(rate.TryGetValue(anno, out var ra) && ra > 0 ? ra : null,
+            mutui.TryGetValue(anno + 1, out var mu) ? mu.capitale : null,
+            Math.Abs(B(P.InteressiCC) + B("INT_SBF")), d?.fidoCC ?? 0m);
+        var sc = settore is not null && AnalisiRating.Settori.ContainsKey(settore) ? settore : AnalisiRating.SettorePredefinito;
+        return (AnalisiRating.Calcola(anno, valori, sc, dati), sc);
+    }
+
+    static object RatingJson(AnalisiRatingRisultato r, string settore) => new
+    {
+        r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze,
+        settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settoreScelto = settore
+    };
 
     /// <summary>Dati dello scenario con le basi dell'anno prima del prospetto (bilancio di partenza + IVA) per le voci ricorrenti.</summary>
     public static async Task<DatiProspetto?> DatiAsync(Db db, int? scenarioId)
