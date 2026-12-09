@@ -34,6 +34,11 @@ thead th{font-size:13px;color:var(--mut);font-weight:600}
 input.n{font:16px Figtree,system-ui,sans-serif;width:9em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
 .note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
+.dim{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:4px 0 18px;border-top:2px solid var(--ink)}
+.dim>div{padding:10px 12px;border-left:1px solid var(--rule)}.dim>div:first-child{border-left:0}
+.dim b{display:block;font-size:clamp(18px,2.2vw,26px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim span{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
@@ -56,6 +61,7 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
 <div class="band" style="padding-top:0" id="ratBox" hidden><div class="wrap">
   <div class="bar-tools"><div class="g"><h2 id="ratTit">Rating (stime)</h2></div>
     <div class="g"><label class="small">Settore per le soglie del Codice della crisi <select id="set"></select></label></div></div>
+  <div class="dim" id="ratDim" aria-label="Macro dimensioni del conto economico"></div>
   <div class="scroll"><table id="ratMod"></table></div>
   <div class="scroll" style="margin-top:14px"><table id="ratInd"></table></div>
   <div class="small mut" id="ratNote" style="margin-top:10px"></div>
@@ -119,6 +125,7 @@ async function carica(){
 $('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(+b.dataset.rat).catch(x=>toast(x.message))});
 async function simula(a){
   annoRat=a;const d=await api(API+'/rating/'+a,'POST',corpo(a));settore=d.settoreScelto;$('ratTit').textContent='Rating '+a+' (stime)';
+  $('ratDim').innerHTML=(d.dimensioni||[]).map(x=>`<div title="${esc(x.spiegazione)}"><span>${esc(x.nome)}</span><b class="${x.valore<0?'dn':''}">${eur(x.valore)}</b><span>${x.suRicavi==null?'':num(x.suRicavi*100,1)+'% dei ricavi'}</span></div>`).join('');
   $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">Modello</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
     d.modelli.map(m=>`<tr><td>${esc(m.nome)}</td><td class="rt-${m.esito==='n.d.'?'':m.esito}" style="text-align:left">${esc(m.giudizio)}</td><td>${esc(m.classe)}</td><td>${esc(m.pd)}</td></tr>`).join('')+'</tbody>';
   let h=`<thead><tr><th style="text-align:left">Indice</th><th>Valore</th><th style="text-align:left">Soglie</th><th>Giudizio</th></tr></thead><tbody>`,g=null;
