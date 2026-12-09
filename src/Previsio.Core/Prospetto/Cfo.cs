@@ -15,8 +15,10 @@ public sealed record SalvaCfo(Dictionary<string, decimal?>? valori, string? sett
 /// </summary>
 public static class Cfo
 {
-    /// <summary>Anno del bilancio della pagina CFO (scelta di paolo: solo il 2025).</summary>
+    /// <summary>Anno che l'esportazione dal prospetto precompila (2025).</summary>
     public const int Anno = 2025;
+    /// <summary>Anni della pagina CFO, uno per colonna, ognuno con il suo «Rating» (scelta di paolo: 2025 e 2026).</summary>
+    public static readonly int[] Anni = [2025, 2026];
     public const string Esportazione = "esportazione", Salvataggio = "cfo";
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
