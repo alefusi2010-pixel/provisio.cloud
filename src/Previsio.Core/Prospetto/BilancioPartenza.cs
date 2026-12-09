@@ -25,6 +25,11 @@ public static class BilancioPartenza
     /// Il codice inizia con «CE.A.1.» di proposito: le somme per prefisso lo contano nei ricavi; le basi di cassa usano solo «CE.A.1» (fatturato).</summary>
     public const string DifferenzialeFde = "CE.A.1.DFE";
 
+    /// <summary>Differenziale dei ratei e risconti attivi (fine anno − fine anno prima): sposta il risultato senza muovere la cassa.
+    /// Codice sotto «CE.A.5.» (altri ricavi) di proposito: entra nel valore della produzione dell'anno di partenza, non negli anni di piano.</summary>
+    public const string DifferenzialeRatei = "CE.A.5.DRR";
+    public static readonly string[] NonCollegabili = [DifferenzialeFde, DifferenzialeRatei];
+
     /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
     public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
 
@@ -43,6 +48,7 @@ public static class BilancioPartenza
         new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1, "fatturato dell'anno: le fatture da emettere entrano con la riga sotto"),
         new(DifferenzialeFde, "CE", "Differenziali tra fatture da emettere di quest'anno e dell'anno precedente", 1, "fatture da emettere a fine anno meno quelle a fine anno prima: negativo se sono calate"),
         new("CE.A.5", "CE", "Altri ricavi e proventi", 1, "comprese variazioni di lavori in corso e incrementi di immobilizzazioni"),
+        new(DifferenzialeRatei, "CE", "Differenziali tra ratei e risconti attivi di quest'anno e dell'anno precedente", 1, "ratei e risconti attivi a fine anno meno quelli a fine anno prima: aumentano il risultato senza muovere la cassa, negativo se sono calati"),
         new("CE.B.6", "CE", "Materie prime, sussidiarie, di consumo e merci", -1, "al netto della variazione delle rimanenze"),
         new("CE.B.7", "CE", "Servizi", -1),
         new("CE.B.8", "CE", "Godimento di beni di terzi", -1, "leasing e noleggi"),
@@ -89,7 +95,8 @@ public static class BilancioPartenza
         {
             ["CE.A.1"] = S(v, "CE.A.1") - S(v, DifferenzialeFde),
             [DifferenzialeFde] = S(v, DifferenzialeFde),   // c'è solo nei valori inseriti a mano
-            ["CE.A.5"] = S(v, "CE.A") - S(v, "CE.A.1"),
+            ["CE.A.5"] = S(v, "CE.A") - S(v, "CE.A.1") - S(v, DifferenzialeRatei),
+            [DifferenzialeRatei] = S(v, DifferenzialeRatei),   // c'è solo nei valori inseriti a mano
             ["CE.B.6"] = S(v, "CE.B.6") + S(v, "CE.B.11"),
             ["CE.B.7"] = S(v, "CE.B.7"),
             ["CE.B.8"] = S(v, "CE.B.8"),

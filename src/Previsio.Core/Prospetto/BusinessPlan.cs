@@ -168,7 +168,7 @@ public static class BusinessPlan
             var a = anni[k - 1];
             var iInc = Indice(Incassi, a);
             ricavi[k] = ricavi[0] * iInc;
-            altriRicavi[k] = altriRicavi[0];
+            altriRicavi[k] = altriRicavi[0] - S(v, BilancioPartenza.DifferenzialeRatei);   // il differenziale dei ratei vale solo per l'anno di partenza
             acquisti[k] = acquisti[0] * Indice(x => Voci(Acquisti, x), a);
             servizi[k] = servizi[0] * Indice(x => Voci(Servizi, x), a);
             godimento[k] = godimento[0] * Indice(x => Voci(Godimento, x), a);

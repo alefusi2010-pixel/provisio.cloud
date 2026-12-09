@@ -587,6 +587,15 @@ Console.WriteLine("Prospetto finanziario");
         && bpD.contoEconomico.First(x => x.voce.StartsWith("Ricavi delle")).valori[0] == macro["CE.A.1"] + 30m
         && basiD.Where(b => b.codice is "A1" or "A2").Sum(b => b.importo) == macro["CE.A.1"] && rtD["CE.A.1"] == macro["CE.A.1"] && rtD["CE.A.1.DFE"] == 30m,
         $"{bilD.risultato} {basiD.Sum(b => b.importo)} {rtD["CE.A.1"]}");
+    // differenziale dei ratei e risconti attivi: nel risultato dell'anno di partenza, non negli anni di piano né nella cassa
+    var macroR = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    macroR["CE.A.5.DRR"] = 12m;
+    var bilR = Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroR, "x");
+    var bpR2 = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", bilR, new(sc, voci, ip, sz));
+    var rtR = Previsio.Core.Prospetto.BilancioPartenza.DaContabilita(bilR.voci, bilR.risultato);
+    var altriR = bpR2.contoEconomico.First(x => x.voce.StartsWith("Altri ricavi")).valori; var altriB = bp.contoEconomico.First(x => x.voce.StartsWith("Altri ricavi")).valori;
+    Verifica("differenziale ratei e risconti attivi: risultato di partenza sì, anni di piano no", bilR.risultato == bil.risultato + 12m && altriR[0] == altriB[0] + 12m
+        && altriR[1] == altriB[1] && rtR["CE.A.5.DRR"] == 12m && rtR["CE.A.5"] == macro["CE.A.5"], $"{altriR[0]} {altriR[1]} / {altriB[0]} {altriB[1]}");
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
