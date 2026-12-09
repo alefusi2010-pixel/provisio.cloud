@@ -79,6 +79,14 @@ public static class AnalisiRating
             : Math.Min((dati.quotaCapitaleAnnoDopo ?? 0m) + dati.fidoCC, debitiFin);
         var passBreve = V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V(BilancioPartenza.TributariBreve) + credTrib + V("SPP.D.12") + V("SPP.E") + finBreve + dividendo;
         var ccn = attBreve - passBreve;
+        // composizione di attivo e passivo a breve, riga per riga, per poter controllare l'indice di liquidità
+        string Parti(params (string nome, decimal v)[] p) => string.Join(" + ", p.Where(x => x.v != 0).Select(x => $"{x.nome} {x.v.ToString("N0", It)}"));
+        var dettAtt = Parti(("rimanenze", V("SPA.C.I")), ("crediti", V("SPA.C.II")), ("crediti tributari tolti", credTrib), ("fatture da emettere", V(BilancioPartenza.FattureDaEmettere)),
+            ("attività finanziarie", V("SPA.C.III")), ("liquidità", V("SPA.C.IV")), ("ratei e risconti attivi", V("SPA.D")));
+        var dettPas = Parti(("fornitori", V("SPP.D.7")), ("fatture da ricevere", V(BilancioPartenza.FattureDaRicevere)), ("tributari a breve", V(BilancioPartenza.TributariBreve)),
+            ("crediti tributari compensati", credTrib), ("altri debiti", V("SPP.D.12")), ("ratei e risconti passivi", V("SPP.E")),
+            (finDivisi ? "banche a breve e quota a breve dei mutui" : "debiti finanziari a breve stimati (quota capitale IFM dell'anno dopo + scoperto di c/c)", finBreve),
+            ("dividendi da pagare (10% dell'utile)", dividendo));
         var cashFlow = utile + ammortamenti;
         // DSCR = (EBITDA − imposte) / servizio del debito dell'anno = quota capitale rimborsata + oneri finanziari del bilancio.
         // Quota capitale: piano di IFM per l'anno; altrimenti la quota a breve dei mutui inserita (quella dell'anno dopo, come stima); altrimenti IFM dell'anno dopo.
@@ -146,7 +154,7 @@ public static class AnalisiRating
             "Il CNDCEC lo chiede a 6 mesi su flussi previsionali: qui è una stima annua sul bilancio."));
         indici.Add(new("Codice della crisi", "Oneri finanziari / ricavi", ofR, "%", $"allerta da {P(s.of)}", EsS(sOf), "Sostenibilità degli oneri finanziari."));
         indici.Add(new("Codice della crisi", "Patrimonio netto / debiti totali", pnD, "%", $"allerta fino a {P(s.pn)}", EsS(sPn), "Adeguatezza patrimoniale: debiti senza fondi rischi e TFR, come chiede il CNDCEC."));
-        indici.Add(new("Codice della crisi", "Attivo a breve / passivo a breve", liqR, "%", $"allerta fino a {P(s.liq)}", EsS(sLiq), "Liquidità a breve termine."));
+        indici.Add(new("Codice della crisi", "Attivo a breve / passivo a breve", liqR, "%", $"allerta fino a {P(s.liq)}", EsS(sLiq), "Liquidità a breve termine: composizione nell'indice di liquidità corrente, più sotto."));
         indici.Add(new("Codice della crisi", "Cash flow / attivo", cfA, "%", $"allerta fino a {P(s.cf)}", EsS(sCf), "Ritorno liquido dell'attivo (utile + ammortamenti)."));
         indici.Add(new("Codice della crisi", "Debiti tributari e previdenziali / attivo", tribA, "%", $"allerta da {P(s.trib)}", EsS(sTrib),
             tribDivisi ? "Debiti tributari (a breve e oltre) più gli altri debiti, che comprendono i previdenziali: per eccesso." : "Indebitamento verso fisco ed enti previdenziali: qui con tutti gli «altri debiti», quindi per eccesso."));
@@ -171,7 +179,7 @@ public static class AnalisiRating
         indici.Add(new("Indici di bilancio", "Autonomia finanziaria (PN / attivo)", Div(pn, attivo), "%", "buona sopra 30%",
             pn <= 0 ? "critico" : Div(pn, attivo) >= 0.3m ? "buono" : Div(pn, attivo) >= 0.15m ? "attenzione" : "critico", "Quota dell'attivo coperta da mezzi propri."));
         indici.Add(new("Indici di bilancio", "Indice di liquidità corrente", liqR, "x", "buono sopra 1,2", liqR is null ? "n.d." : liqR >= 1.2m ? "buono" : liqR >= 1m ? "attenzione" : "critico",
-            "Attivo a breve / passivo a breve."));
+            $"Attivo a breve {attBreve.ToString("N0", It)} € = {dettAtt}. Passivo a breve {passBreve.ToString("N0", It)} € = {dettPas}."));
         var acid = Div(attBreve - V("SPA.C.I"), passBreve);
         indici.Add(new("Indici di bilancio", "Indice di liquidità immediata (acid test)", acid, "x", "buono sopra 1", acid is null ? "n.d." : acid >= 1m ? "buono" : acid >= 0.7m ? "attenzione" : "critico",
             "Attivo a breve senza rimanenze / passivo a breve."));
