@@ -256,7 +256,7 @@ public static class ProspettoApi
             return Results.Json(new
             {
                 anno = annoBil, fonte = fonteBil,
-                macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE" && m.segno != 0),
+                macro = BilancioPartenza.Macro.Where(m => m.prospetto == "CE" && m.segno != 0 && m.codice != BilancioPartenza.DifferenzialeFde),
                 collegamenti = BasiCassa.Effettivi(d.voci, salvati), proposti = salvati.Count == 0,
                 basi, voci = d.voci.Where(v => v.tipo == P.Ricorrente).Select(v => new { v.codice, v.nome, v.sezione, v.padre, v.valoreBase }),
                 scrittura = ctx.User.IsInRole("ADMIN") || ctx.User.IsInRole("CONTABILE")

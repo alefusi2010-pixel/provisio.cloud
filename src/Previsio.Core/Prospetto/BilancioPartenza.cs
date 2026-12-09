@@ -21,6 +21,10 @@ public static class BilancioPartenza
     /// <summary>Righe separate del bilancio di partenza (codici che non iniziano con quelli CEE, così non si sommano a crediti e debiti verso fornitori).</summary>
     public const string FattureDaEmettere = "SPA.CFE", FattureDaRicevere = "SPP.DFR";
 
+    /// <summary>Differenziale delle fatture da emettere (fine anno − fine anno prima): ricavo di competenza che si aggiunge al fatturato.
+    /// Il codice inizia con «CE.A.1.» di proposito: le somme per prefisso lo contano nei ricavi; le basi di cassa usano solo «CE.A.1» (fatturato).</summary>
+    public const string DifferenzialeFde = "CE.A.1.DFE";
+
     /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
     public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
 
@@ -36,7 +40,8 @@ public static class BilancioPartenza
 
     public static readonly IReadOnlyList<MacroBilancio> Macro =
     [
-        new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1),
+        new("CE.A.1", "CE", "Ricavi delle vendite e delle prestazioni", 1, "fatturato dell'anno: le fatture da emettere entrano con la riga sotto"),
+        new(DifferenzialeFde, "CE", "Differenziali tra fatture da emettere di quest'anno e dell'anno precedente", 1, "fatture da emettere a fine anno meno quelle a fine anno prima: negativo se sono calate"),
         new("CE.A.5", "CE", "Altri ricavi e proventi", 1, "comprese variazioni di lavori in corso e incrementi di immobilizzazioni"),
         new("CE.B.6", "CE", "Materie prime, sussidiarie, di consumo e merci", -1, "al netto della variazione delle rimanenze"),
         new("CE.B.7", "CE", "Servizi", -1),
@@ -82,7 +87,8 @@ public static class BilancioPartenza
         var debFin = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
         var natura = new Dictionary<string, decimal>
         {
-            ["CE.A.1"] = S(v, "CE.A.1"),
+            ["CE.A.1"] = S(v, "CE.A.1") - S(v, DifferenzialeFde),
+            [DifferenzialeFde] = S(v, DifferenzialeFde),   // c'è solo nei valori inseriti a mano
             ["CE.A.5"] = S(v, "CE.A") - S(v, "CE.A.1"),
             ["CE.B.6"] = S(v, "CE.B.6") + S(v, "CE.B.11"),
             ["CE.B.7"] = S(v, "CE.B.7"),
