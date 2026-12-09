@@ -67,26 +67,29 @@ public static class CfoApi
 
         api.MapGet("", async (Db db, HttpContext ctx) =>
         {
-            var b = await Cfo.UltimoAsync(db, Cfo.Anno);
+            var bilanci = new Dictionary<string, BilancioCfo?>();
+            foreach (var a in Cfo.Anni) bilanci[a.ToString()] = await Cfo.UltimoAsync(db, a);
             return Results.Json(new
             {
-                anno = Cfo.Anno, macro = BilancioPartenza.Macro, bilancio = b, utente = Accesso.Utente(ctx),
+                anni = Cfo.Anni, macro = BilancioPartenza.Macro, bilanci, utente = Accesso.Utente(ctx),
                 settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settorePredefinito = AnalisiRating.SettorePredefinito
             });
         });
 
-        api.MapPut("", async (SalvaCfo req, Db db, HttpContext ctx) =>
+        api.MapPut("/{anno:int}", async (int anno, SalvaCfo req, Db db, HttpContext ctx) =>
         {
+            if (!Cfo.Anni.Contains(anno)) return Errore("Anno non previsto nella pagina CFO.");
             if (Cfo.Valida(req) is { } err) return Errore(err);
-            await Cfo.SalvaAsync(db, Cfo.Anno, Cfo.Salvataggio, req.valori!, req.settore, Accesso.Utente(ctx));
-            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-bilancio", $"{Cfo.Anno}: {req.valori!.Count(v => v.Value is not null)} valori");
-            return Results.Json(new { anno = Cfo.Anno });
+            await Cfo.SalvaAsync(db, anno, Cfo.Salvataggio, req.valori!, req.settore, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-bilancio", $"{anno}: {req.valori!.Count(v => v.Value is not null)} valori");
+            return Results.Json(new { anno });
         });
 
-        api.MapPost("/rating", async (SalvaCfo req, Db db) =>
+        api.MapPost("/rating/{anno:int}", async (int anno, SalvaCfo req, Db db) =>
         {
+            if (!Cfo.Anni.Contains(anno)) return Errore("Anno non previsto nella pagina CFO.");
             if (Cfo.Valida(req) is { } err) return Errore(err);
-            var (r, settore) = await ProspettoApi.RatingAsync(db, Cfo.Anno, req.valori!, req.settore);
+            var (r, settore) = await ProspettoApi.RatingAsync(db, anno, req.valori!, req.settore);
             return Results.Json(ProspettoApi.RatingJson(r, settore));
         });
     }

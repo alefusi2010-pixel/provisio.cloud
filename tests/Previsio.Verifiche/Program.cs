@@ -634,8 +634,9 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));
     // pagina CFO: solo il 2025, valori validati come il bilancio di partenza, pulsante di esportazione nel prospetto
     var htmlCfo = File.ReadAllText(Path.Combine(dir, "cfo", "index.html"));
-    Verifica("pagina CFO: bilancio 2025, Simula rating, esportazione dal prospetto", Previsio.Core.Prospetto.Cfo.Anno == 2025
-        && htmlCfo.Contains("'/api/cfo'") && htmlCfo.Contains("Simula rating") && html.Contains("Esporta previsionale a CFO") && html.Contains("/cfo/esporta"));
+    Verifica("pagina CFO: bilanci 2025 e 2026, pulsanti Rating per anno, esportazione dal prospetto", Previsio.Core.Prospetto.Cfo.Anno == 2025
+        && Previsio.Core.Prospetto.Cfo.Anni.SequenceEqual(new[] { 2025, 2026 })
+        && htmlCfo.Contains("'/api/cfo'") && htmlCfo.Contains("Rating ${a}") && htmlCfo.Contains("API+'/rating/'+a") && html.Contains("Esporta previsionale a CFO") && html.Contains("/cfo/esporta"));
     Verifica("pagina CFO: valori validati", Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["XX"] = 1m }, null)) is not null
         && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, "inventato")) is not null
         && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, null)) is null);
