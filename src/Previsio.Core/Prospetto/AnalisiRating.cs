@@ -60,10 +60,11 @@ public static class AnalisiRating
         var credTrib = Math.Min(V(BilancioPartenza.CreditiTributari), 0m);   // crediti tributari fruibili a breve, negativi: si tolgono da attivo e debiti
         var attivo = BilancioPartenza.Macro.Where(m => m.prospetto == "SPA").Sum(m => V(m.codice)) + credTrib;
         var riserve = V("SPP.A.I");
-        var pn = riserve + utile;
+        var dividendo = BusinessPlan.Dividendo(utile);   // il 10% dell'utile va a dividendo: debito verso soci, il patrimonio netto trattiene il 90%
+        var pn = riserve + utile - dividendo;
         var debitiFin = V("SPP.D.4") + BilancioPartenza.DebitiFinanziariDivisi.Sum(V);
         var tributari = V(BilancioPartenza.TributariBreve) + V(BilancioPartenza.TributariLungo);
-        var debitiTot = V("SPP.B") + V("SPP.C") + debitiFin + V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + tributari + credTrib + V("SPP.D.12") + V("SPP.E");
+        var debitiTot = V("SPP.B") + V("SPP.C") + debitiFin + V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + tributari + credTrib + V("SPP.D.12") + V("SPP.E") + dividendo;
         var liquidita = V("SPA.C.IV") + V("SPA.C.III");
         var pfn = debitiFin - liquidita;
         var attBreve = V("SPA.C.I") + V("SPA.C.II") + credTrib + V(BilancioPartenza.FattureDaEmettere) + V("SPA.C.III") + V("SPA.C.IV") + V("SPA.D");
@@ -71,7 +72,7 @@ public static class AnalisiRating
         var finDivisi = val.GetValueOrDefault(BilancioPartenza.BancheBreve) is not null || val.GetValueOrDefault(BilancioPartenza.QuotaMutuiBreve) is not null;
         var finBreve = finDivisi ? V(BilancioPartenza.BancheBreve) + V(BilancioPartenza.QuotaMutuiBreve)
             : Math.Min((dati.quotaCapitaleAnnoDopo ?? 0m) + dati.fidoCC, debitiFin);
-        var passBreve = V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V(BilancioPartenza.TributariBreve) + credTrib + V("SPP.D.12") + V("SPP.E") + finBreve;
+        var passBreve = V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V(BilancioPartenza.TributariBreve) + credTrib + V("SPP.D.12") + V("SPP.E") + finBreve + dividendo;
         var ccn = attBreve - passBreve;
         var cashFlow = utile + ammortamenti;
         var servizio = (dati.rateMutui ?? 0m) + dati.interessiBreve;
@@ -161,6 +162,7 @@ public static class AnalisiRating
             "Attivo a breve senza rimanenze / passivo a breve."));
         indici.Add(new("Indici di bilancio", "Posizione finanziaria netta", pfn, "€", "", pfn <= 0 ? "buono" : "attenzione", "Debiti finanziari meno liquidità e attività finanziarie a breve."));
 
+        if (dividendo > 0) ipotesi.Add($"Patrimonio netto con il 90% dell'utile: il 10% ({dividendo.ToString("N0", It)} €) va a dividendo ed è contato tra i debiti a breve verso i soci.");
         ipotesi.Add($"Calcolo sul bilancio {anno} della sezione qui sotto, anche con i valori non ancora salvati. Imposte: {(valoriInseriti.GetValueOrDefault(BilancioPartenza.Imposte) is null ? "proposte (30% del risultato prima delle imposte meno la riduzione)" : "inserite")}.");
         ipotesi.Add(finDivisi
             ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve meno i crediti tributari fruibili a breve, altri debiti, ratei, debiti bancari a breve e quota a breve dei mutui inseriti."
