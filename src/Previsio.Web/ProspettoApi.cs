@@ -446,7 +446,7 @@ public static class ProspettoApi
 
     internal static object RatingJson(AnalisiRatingRisultato r, string settore) => new
     {
-        r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze,
+        r.anno, r.settore, r.modelli, r.indici, r.ipotesi, r.avvertenze, r.dimensioni,
         settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settoreScelto = settore
     };
 

@@ -7,7 +7,10 @@ public sealed record IndiceRating(string gruppo, string nome, decimal? valore, s
 public sealed record ModelloRating(string nome, string giudizio, string classe, string pd, string esito);
 
 public sealed record AnalisiRatingRisultato(int anno, string settore, IReadOnlyList<ModelloRating> modelli, IReadOnlyList<IndiceRating> indici,
-    IReadOnlyList<string> ipotesi, IReadOnlyList<string> avvertenze);
+    IReadOnlyList<string> ipotesi, IReadOnlyList<string> avvertenze, IReadOnlyList<DimensioneCE>? dimensioni = null);
+
+/// <summary>Macro dimensione del conto economico (valore aggiunto, EBITDA, EBIT, utile ante e post imposte) con la sua incidenza sui ricavi.</summary>
+public sealed record DimensioneCE(string nome, decimal valore, decimal? suRicavi, string spiegazione);
 
 /// <summary>Richiesta dalla pagina: valori del bilancio di partenza (anche non salvati) e settore per le soglie del Codice della crisi.</summary>
 public sealed record RichiestaRating(Dictionary<string, decimal?>? valori, string? settore);
@@ -49,7 +52,8 @@ public static class AnalisiRating
         // conto economico
         var ricavi = V("CE.A.1") + V(BilancioPartenza.DifferenzialeFde);   // fatturato + differenziale delle fatture da emettere
         var valoreProd = ricavi + V("CE.A.5") + V(BilancioPartenza.DifferenzialeRatei);
-        var ebitda = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.9") - V("CE.B.14") - V(BilancioPartenza.DifferenzialeRateiPassivi);
+        var valoreAggiunto = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.14") - V(BilancioPartenza.DifferenzialeRateiPassivi);
+        var ebitda = valoreAggiunto - V("CE.B.9");
         var ammortamenti = V("CE.B.10");
         var ebit = ebitda - ammortamenti;
         var oneri = V("CE.C.17");
@@ -185,7 +189,16 @@ public static class AnalisiRating
             : $"DSCR: (EBITDA − imposte) / (quota capitale + oneri finanziari). Quota capitale: {fonteQuota}; oneri finanziari: {(oneri > 0 ? "quelli del bilancio" : "interessi su c/c e SBF della base del prospetto")}.");
         ipotesi.Add("Altman: le riserve comprendono anche il capitale sociale (il bilancio inserito non li divide), quindi la componente «utili trattenuti» è stimata per eccesso.");
         avvertenze.Add("Sono stime calcolate sui dati inseriti con modelli pubblici: non sono rating ufficiali di banche o agenzie e non li sostituiscono.");
-        return new AnalisiRatingRisultato(anno, s.nome, modelli, indici, ipotesi, avvertenze);
+        decimal? SuRicavi(decimal x) => ricavi == 0 ? null : x / ricavi;
+        var dimensioni = new List<DimensioneCE>
+        {
+            new("Valore aggiunto", valoreAggiunto, SuRicavi(valoreAggiunto), "Valore della produzione meno acquisti, servizi, godimento di beni di terzi e oneri diversi."),
+            new("EBITDA", ebitda, SuRicavi(ebitda), "Valore aggiunto meno il costo del personale."),
+            new("EBIT", ebit, SuRicavi(ebit), "EBITDA meno ammortamenti e svalutazioni."),
+            new("Utile ante imposte", rai, SuRicavi(rai), "EBIT più proventi e meno oneri finanziari, più le rettifiche di valore."),
+            new("Utile netto", utile, SuRicavi(utile), $"Utile ante imposte meno le imposte{(valoriInseriti.GetValueOrDefault(BilancioPartenza.Imposte) is null ? " proposte (30% meno la riduzione)" : "")}."),
+        };
+        return new AnalisiRatingRisultato(anno, s.nome, modelli, indici, ipotesi, avvertenze, dimensioni);
     }
 
     static readonly System.Globalization.CultureInfo It = System.Globalization.CultureInfo.GetCultureInfo("it-IT");
