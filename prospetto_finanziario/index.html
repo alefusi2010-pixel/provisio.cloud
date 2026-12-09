@@ -644,7 +644,7 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTime
 function impProp(){if(!B.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&val[m.codice]!=null))return null;let rai=0;for(const m of B.macro)if(m.prospetto==='CE'&&m.segno!==0&&m.codice!=='CE.E.20')rai+=(val[m.codice]||0)*m.segno;
   return Math.round(Math.max(Math.max(rai,0)*0.30-(val['CE.RID']||0),0)*100)/100}
 const vq=c=>c==='CE.E.20'&&val[c]==null?(impProp()||0):(val[c]||0);
-function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else pas+=v}pas+=ut;return{ut,att,pas,diff:att-pas}}
+function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else{pas+=v;if(m.codice==='SPP.TCR')att+=v}}pas+=ut;return{ut,att,pas,diff:att-pas}} // crediti tributari (negativi) tolti anche dall'attivo
 function render(){
   const rif=B.contabilita||B.precedente, ro=!B.scrittura;
   $('bilTit').textContent='Bilancio di partenza '+B.anno;
@@ -670,7 +670,8 @@ async function carica(){
   const r=await fetch(API,{credentials:'same-origin'});if(!r.ok){$('bil').hidden=true;return}
   B=await r.json();val={};for(const m of B.macro)val[m.codice]=B.stato.valori[m.codice];$('bilNote').value=B.stato.note||'';sporco=false;render();window.pvArch&&window.pvArch();
 }
-$('bilTab').addEventListener('change',e=>{const el=e.target.closest('[data-bil]');if(!el)return;const n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
+$('bilTab').addEventListener('change',e=>{const el=e.target.closest('[data-bil]');if(!el)return;let n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
+  if(el.dataset.bil==='SPP.TCR'&&n>0)n=-n; // i crediti tributari fruibili a breve vanno con il segno meno
   val[el.dataset.bil]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);
   const ei=document.querySelector('[data-bil="CE.E.20"]');if(ei){const p=impProp();ei.placeholder=val['CE.E.20']==null&&p!=null?fmt.format(p)+' (30%)':'0'}quadra();$('bilSalva').textContent='Salva bilancio di partenza *'});
 $('bilNote').addEventListener('input',()=>{sporco=true;$('bilSalva').textContent='Salva bilancio di partenza *'});

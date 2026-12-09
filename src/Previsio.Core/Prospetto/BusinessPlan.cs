@@ -131,7 +131,9 @@ public static class BusinessPlan
         if (ricavi[0] == 0) avvisi.Add($"Il bilancio {bil.anno} della contabilità non ha ricavi: il conto economico di piano parte da zero. Controllare che l'anno sia completo e raccordato allo schema CEE.");
 
         var debitiFin = Riga(); var oneriFin = Riga();
-        debitiFin[0] = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
+        var debitiFinCee = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
+        debitiFin[0] = debitiFinCee + BilancioPartenza.DebitiFinanziariDivisi.Sum(c => S(v, c));
+        var creditiTributari = Math.Min(S(v, BilancioPartenza.CreditiTributari), 0m);   // negativi: si tolgono dai crediti e dai debiti
         var interessiBase = S(v, "CE.C.17");
         var proventiFin = finanziari[0] - interessiBase;
         // se il prospetto ha le voci degli interessi su c/c e SBF, la loro base esce dagli interessi del bilancio: il resto sono gli interessi dei mutui
@@ -145,7 +147,7 @@ public static class BusinessPlan
         immob[0] = S(v, "SPA.B.I") + S(v, "SPA.B.II");
         immobFin[0] = S(v, "SPA.B.III");
         rimanenze[0] = S(v, "SPA.C.I");
-        crediti[0] = S(v, "SPA.C.II") + S(v, "SPA.A");
+        crediti[0] = S(v, "SPA.C.II") + S(v, "SPA.A") + creditiTributari;
         attFin[0] = S(v, "SPA.C.III");
         liquidita[0] = S(v, "SPA.C.IV");
         ratei[0] = S(v, "SPA.D");
@@ -154,7 +156,7 @@ public static class BusinessPlan
         fondi[0] = S(v, "SPP.B");
         tfr[0] = S(v, "SPP.C");
         debFornitori[0] = S(v, "SPP.D.7");
-        debAltri[0] = S(v, "SPP.D") - debitiFin[0] - debFornitori[0];
+        debAltri[0] = S(v, "SPP.D") - debitiFinCee - debFornitori[0] + S(v, BilancioPartenza.TributariBreve) + S(v, BilancioPartenza.TributariLungo) + creditiTributari;
         fattEmettere[0] = S(v, BilancioPartenza.FattureDaEmettere);
         fattRicevere[0] = S(v, BilancioPartenza.FattureDaRicevere);
         rateiP[0] = S(v, "SPP.E");

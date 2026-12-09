@@ -24,6 +24,13 @@ public static class BilancioPartenza
     /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
     public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
 
+    /// <summary>Debiti finanziari divisi (bancari a breve, quota a breve dei mutui, mutui oltre 12 mesi) e debiti tributari divisi
+    /// (a breve, crediti tributari fruibili a breve con il segno meno, oltre l'esercizio). Codici fuori dallo schema CEE (non iniziano con «SPP.D.»).</summary>
+    public const string BancheBreve = "SPP.FBB", QuotaMutuiBreve = "SPP.FQB", MutuiLungo = "SPP.FML",
+        TributariBreve = "SPP.TRB", CreditiTributari = "SPP.TCR", TributariLungo = "SPP.TRL";
+    public static readonly string[] DebitiFinanziariDivisi = [BancheBreve, QuotaMutuiBreve, MutuiLungo];
+    public static readonly string[] TributariDivisi = [TributariBreve, CreditiTributari, TributariLungo];
+
     /// <summary>Aliquota delle imposte proposte quando la riga imposte è vuota: 30% del risultato prima delle imposte, meno la riduzione.</summary>
     public const decimal AliquotaImposte = 0.30m;
 
@@ -46,7 +53,7 @@ public static class BilancioPartenza
         new("SPA.B.II", "SPA", "Immobilizzazioni materiali", 1),
         new("SPA.B.III", "SPA", "Immobilizzazioni finanziarie", 1),
         new("SPA.C.I", "SPA", "Rimanenze", 1),
-        new("SPA.C.II", "SPA", "Crediti (clienti, tributari, altri)", 1, "compresi crediti verso soci, senza le fatture da emettere"),
+        new("SPA.C.II", "SPA", "Crediti (clienti, tributari, altri)", 1, "compresi crediti verso soci e tributari, senza le fatture da emettere: i crediti tributari fruibili a breve indicati nel passivo si tolgono da qui"),
         new(FattureDaEmettere, "SPA", "Crediti per fatture da emettere", 1, "ricavi dell'anno non ancora fatturati: si incassano l'anno dopo con i tempi dei clienti"),
         new("SPA.C.III", "SPA", "Attività finanziarie non immobilizzate", 1),
         new("SPA.C.IV", "SPA", "Disponibilità liquide", 1),
@@ -54,10 +61,16 @@ public static class BilancioPartenza
         new("SPP.A.I", "SPP", "Capitale e riserve (senza l'utile dell'esercizio)", 1, "l'utile dell'esercizio si ricava dal conto economico"),
         new("SPP.B", "SPP", "Fondi per rischi e oneri", 1),
         new("SPP.C", "SPP", "Trattamento di fine rapporto", 1),
-        new("SPP.D.4", "SPP", "Debiti finanziari (banche, soci, altri finanziatori)", 1),
+        new(BancheBreve, "SPP", "Debiti bancari a breve", 1, "scoperti di c/c, anticipi SBF e finanziamenti entro 12 mesi"),
+        new(QuotaMutuiBreve, "SPP", "Quota a breve dei mutui a medio/lungo", 1, "quota capitale che scade entro 12 mesi"),
+        new(MutuiLungo, "SPP", "Mutui e finanziamenti a medio/lungo", 1, "quota capitale oltre 12 mesi"),
+        new("SPP.D.4", "SPP", "Altri debiti finanziari (soci, altri finanziatori)", 1, "o il totale dei debiti finanziari, se non li dividi nelle tre righe sopra"),
         new("SPP.D.7", "SPP", "Debiti verso fornitori", 1, "senza le fatture da ricevere"),
         new(FattureDaRicevere, "SPP", "Debiti per fatture da ricevere", 1, "costi dell'anno non ancora fatturati dai fornitori: si pagano l'anno dopo con i tempi dei fornitori"),
-        new("SPP.D.12", "SPP", "Altri debiti (tributari, previdenziali, altri)", 1),
+        new(TributariBreve, "SPP", "Debiti tributari a breve", 1, "entro 12 mesi"),
+        new(CreditiTributari, "SPP", "Crediti tributari fruibili a breve", 1, "con il segno meno: si tolgono dai crediti dell'attivo"),
+        new(TributariLungo, "SPP", "Debiti tributari oltre l'esercizio", 1, "rateizzazioni oltre 12 mesi"),
+        new("SPP.D.12", "SPP", "Altri debiti (previdenziali, dipendenti, altri)", 1, "con i debiti tributari solo se non li dividi nelle righe sopra"),
         new("SPP.E", "SPP", "Ratei e risconti passivi", 1),
     ];
 
@@ -99,6 +112,8 @@ public static class BilancioPartenza
             [FattureDaEmettere] = S(v, FattureDaEmettere),   // la contabilità le tiene dentro crediti e debiti verso fornitori
             [FattureDaRicevere] = S(v, FattureDaRicevere),
             [RiduzioneImposte] = S(v, RiduzioneImposte),   // c'è solo nei valori inseriti a mano
+            [BancheBreve] = S(v, BancheBreve), [QuotaMutuiBreve] = S(v, QuotaMutuiBreve), [MutuiLungo] = S(v, MutuiLungo),
+            [TributariBreve] = S(v, TributariBreve), [CreditiTributari] = S(v, CreditiTributari), [TributariLungo] = S(v, TributariLungo),
         };
         return Macro.ToDictionary(m => m.codice, m => Math.Round(natura[m.codice] * (m.segno == 0 ? 1 : m.segno), 2));
     }
@@ -125,6 +140,8 @@ public static class BilancioPartenza
     /// <summary>Con la riga imposte vuota (e qualche valore del conto economico inserito) mette le imposte proposte; altrimenti lascia i valori come sono.</summary>
     public static IReadOnlyDictionary<string, decimal?> Completa(IReadOnlyDictionary<string, decimal?> valori)
     {
+        if (valori.GetValueOrDefault(CreditiTributari) is > 0m)   // i crediti tributari si scrivono con il segno meno: un valore positivo si gira
+            valori = new Dictionary<string, decimal?>(valori) { [CreditiTributari] = -valori[CreditiTributari] };
         if (valori.GetValueOrDefault(Imposte) is not null) return valori;
         if (!Macro.Any(m => m.prospetto == "CE" && m.segno != 0 && valori.GetValueOrDefault(m.codice) is not null)) return valori;
         var d = valori.ToDictionary(x => x.Key, x => x.Value);
@@ -138,7 +155,7 @@ public static class BilancioPartenza
         valori = Completa(valori);
         decimal V(MacroBilancio m) => valori.GetValueOrDefault(m.codice) ?? 0m;
         var utile = Macro.Where(m => m.prospetto == "CE").Sum(m => V(m) * m.segno);
-        var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V);
+        var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V) + V(Macro.First(m => m.codice == CreditiTributari));   // i crediti tributari (negativi) si tolgono dall'attivo
         var passivo = Macro.Where(m => m.prospetto == "SPP").Sum(V) + utile;
         return (utile, attivo, passivo, attivo - passivo);
     }
