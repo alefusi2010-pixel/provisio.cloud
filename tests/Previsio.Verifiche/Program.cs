@@ -563,6 +563,19 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("archivio rating: bilancio vuoto o codici sconosciuti rifiutati", Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["CE.A.1"] = null }, null, null)) is not null
         && Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["XX"] = 1m }, null, null)) is not null && Previsio.Core.Prospetto.ArchivioRating.Valida(new(new() { ["CE.A.1"] = 1m }, null, "x")) is null);
     Verifica("pagina: archivio ipotesi con vedi e richiama", html.Contains("'/api/prospetto/rating/archivio'") && html.Contains("/ripristina'") && html.Contains("id=\"ratArchTab\""));
+    // debiti finanziari e tributari divisi: crediti tributari fruibili a breve (negativi) tolti da attivo e debiti, bilancio in quadratura
+    var macroS = macro.ToDictionary(x => x.Key, x => (decimal?)x.Value);
+    var dfTot = macro["SPP.D.4"];
+    macroS["SPP.D.4"] = 0m; macroS["SPP.FBB"] = dfTot * 0.2m; macroS["SPP.FQB"] = dfTot * 0.1m; macroS["SPP.FML"] = dfTot * 0.7m;
+    macroS["SPP.TRB"] = 30m; macroS["SPP.TCR"] = 20m; macroS["SPP.TRL"] = 10m; macroS["SPA.C.II"] = (macroS["SPA.C.II"] ?? 0m) + 40m;   // positivo: si gira in negativo
+    var qS = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(macroS);
+    var bpS = Previsio.Core.Prospetto.BusinessPlan.Calcola("Azienda di prova", Previsio.Core.Prospetto.BilancioPartenza.Voci(2026, macroS, "x"), new(sc, voci, ip, sz));
+    decimal[] SpS(string v) => bpS.statoPatrimoniale.First(x => x.voce == v).valori;
+    Verifica("debiti divisi: quadratura, debiti finanziari sommati, crediti tributari tolti dall'attivo", qS.differenza == 0m && qS.attivo == q.attivo + 40m - 20m
+        && SpS("Debiti finanziari (banche, soci, altri finanziatori)")[0] == dfTot
+        && SpS("Totale attivo").Zip(SpS("Totale passivo e netto")).All(z => Math.Abs(z.First - z.Second) < 0.01m), $"{qS} / {q}");
+    var arS = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, macroS, null, new(null, null, 0m, 999999m));
+    Verifica("debiti divisi: il rating usa debiti a breve inseriti invece della stima", arS.ipotesi.Any(i => i.Contains("debiti bancari a breve e quota a breve dei mutui inseriti")));
     Verifica("bilancio manuale: macrocategoria sconosciuta rifiutata", Previsio.Core.Prospetto.BilancioPartenza.Valida(new(null, null, [new("XX", 1m)])) is not null
         && Previsio.Core.Prospetto.BilancioPartenza.Valida(new("manuale", null, [new("CE.A.1", 1m)])) is null);
     Verifica("pagina: sezione bilancio di partenza", html.Contains("id=\"bilTab\"") && html.Contains("'/api/prospetto/bilancio'"));

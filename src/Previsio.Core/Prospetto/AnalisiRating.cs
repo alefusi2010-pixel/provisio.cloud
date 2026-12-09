@@ -57,16 +57,21 @@ public static class AnalisiRating
         var utile = rai - imposte;
 
         // stato patrimoniale
-        var attivo = BilancioPartenza.Macro.Where(m => m.prospetto == "SPA").Sum(m => V(m.codice));
+        var credTrib = Math.Min(V(BilancioPartenza.CreditiTributari), 0m);   // crediti tributari fruibili a breve, negativi: si tolgono da attivo e debiti
+        var attivo = BilancioPartenza.Macro.Where(m => m.prospetto == "SPA").Sum(m => V(m.codice)) + credTrib;
         var riserve = V("SPP.A.I");
         var pn = riserve + utile;
-        var debitiFin = V("SPP.D.4");
-        var debitiTot = V("SPP.B") + V("SPP.C") + debitiFin + V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V("SPP.D.12") + V("SPP.E");
+        var debitiFin = V("SPP.D.4") + BilancioPartenza.DebitiFinanziariDivisi.Sum(V);
+        var tributari = V(BilancioPartenza.TributariBreve) + V(BilancioPartenza.TributariLungo);
+        var debitiTot = V("SPP.B") + V("SPP.C") + debitiFin + V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + tributari + credTrib + V("SPP.D.12") + V("SPP.E");
         var liquidita = V("SPA.C.IV") + V("SPA.C.III");
         var pfn = debitiFin - liquidita;
-        var attBreve = V("SPA.C.I") + V("SPA.C.II") + V(BilancioPartenza.FattureDaEmettere) + V("SPA.C.III") + V("SPA.C.IV") + V("SPA.D");
-        var finBreve = Math.Min((dati.quotaCapitaleAnnoDopo ?? 0m) + dati.fidoCC, debitiFin);
-        var passBreve = V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V("SPP.D.12") + V("SPP.E") + finBreve;
+        var attBreve = V("SPA.C.I") + V("SPA.C.II") + credTrib + V(BilancioPartenza.FattureDaEmettere) + V("SPA.C.III") + V("SPA.C.IV") + V("SPA.D");
+        // debiti finanziari a breve: quelli inseriti (banche a breve + quota a breve dei mutui), altrimenti stima da IFM e scoperto
+        var finDivisi = val.GetValueOrDefault(BilancioPartenza.BancheBreve) is not null || val.GetValueOrDefault(BilancioPartenza.QuotaMutuiBreve) is not null;
+        var finBreve = finDivisi ? V(BilancioPartenza.BancheBreve) + V(BilancioPartenza.QuotaMutuiBreve)
+            : Math.Min((dati.quotaCapitaleAnnoDopo ?? 0m) + dati.fidoCC, debitiFin);
+        var passBreve = V("SPP.D.7") + V(BilancioPartenza.FattureDaRicevere) + V(BilancioPartenza.TributariBreve) + credTrib + V("SPP.D.12") + V("SPP.E") + finBreve;
         var ccn = attBreve - passBreve;
         var cashFlow = utile + ammortamenti;
         var servizio = (dati.rateMutui ?? 0m) + dati.interessiBreve;
@@ -115,7 +120,8 @@ public static class AnalisiRating
 
         // ---- Codice della crisi (CNDCEC 2019): PN negativo, DSCR, poi i cinque indici di settore ----
         var ofR = Div(oneri, ricavi); var pnD = Div(pn, debitiTot); var liqR = Div(attBreve, passBreve); var cfA = Div(cashFlow, attivo);
-        var tribA = Div(V("SPP.D.12"), attivo);
+        var tribDivisi = BilancioPartenza.TributariDivisi.Any(c => val.GetValueOrDefault(c) is not null);
+        var tribA = Div(tribDivisi ? tributari + V("SPP.D.12") : V("SPP.D.12"), attivo);
         bool? Sup(decimal? x, decimal soglia, bool alto) => x is null ? null : alto ? x * 100 >= soglia : x * 100 <= soglia;
         var sOf = Sup(ofR, s.of, true); var sPn = Sup(pnD, s.pn, false); var sLiq = Sup(liqR, s.liq, false); var sCf = Sup(cfA, s.cf, false); var sTrib = Sup(tribA, s.trib, true);
         string EsS(bool? x) => x is null ? "n.d." : x.Value ? "critico" : "buono";
@@ -127,7 +133,7 @@ public static class AnalisiRating
         indici.Add(new("Codice della crisi", "Attivo a breve / passivo a breve", liqR, "%", $"allerta fino a {P(s.liq)}", EsS(sLiq), "Liquidità a breve termine."));
         indici.Add(new("Codice della crisi", "Cash flow / attivo", cfA, "%", $"allerta fino a {P(s.cf)}", EsS(sCf), "Ritorno liquido dell'attivo (utile + ammortamenti)."));
         indici.Add(new("Codice della crisi", "Debiti tributari e previdenziali / attivo", tribA, "%", $"allerta da {P(s.trib)}", EsS(sTrib),
-            "Indebitamento verso fisco ed enti previdenziali: qui con tutti gli «altri debiti», quindi per eccesso."));
+            tribDivisi ? "Debiti tributari (a breve e oltre) più gli altri debiti, che comprendono i previdenziali: per eccesso." : "Indebitamento verso fisco ed enti previdenziali: qui con tutti gli «altri debiti», quindi per eccesso."));
         var settoriali = new[] { sOf, sPn, sLiq, sCf, sTrib };
         string crisi, esC;
         if (pn < 0) { crisi = "allerta: patrimonio netto negativo"; esC = "critico"; }
@@ -156,9 +162,11 @@ public static class AnalisiRating
         indici.Add(new("Indici di bilancio", "Posizione finanziaria netta", pfn, "€", "", pfn <= 0 ? "buono" : "attenzione", "Debiti finanziari meno liquidità e attività finanziarie a breve."));
 
         ipotesi.Add($"Calcolo sul bilancio {anno} della sezione qui sotto, anche con i valori non ancora salvati. Imposte: {(valoriInseriti.GetValueOrDefault(BilancioPartenza.Imposte) is null ? "proposte (30% del risultato prima delle imposte meno la riduzione)" : "inserite")}.");
-        ipotesi.Add(dati.quotaCapitaleAnnoDopo is null
-            ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, altri debiti, ratei e lo scoperto di c/c; il piano dei mutui di IFM non ha la quota capitale dell'anno dopo."
-            : $"Passivo a breve: debiti verso fornitori, fatture da ricevere, altri debiti, ratei, quota capitale dei mutui {anno + 1} dal piano di IFM e scoperto di c/c.");
+        ipotesi.Add(finDivisi
+            ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve meno i crediti tributari fruibili a breve, altri debiti, ratei, debiti bancari a breve e quota a breve dei mutui inseriti."
+            : dati.quotaCapitaleAnnoDopo is null
+            ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve, altri debiti, ratei e lo scoperto di c/c; il piano dei mutui di IFM non ha la quota capitale dell'anno dopo."
+            : $"Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve, altri debiti, ratei, quota capitale dei mutui {anno + 1} dal piano di IFM e scoperto di c/c (i debiti bancari a breve non sono divisi).");
         ipotesi.Add(dati.rateMutui is null ? "DSCR: mancano le rate dei mutui dell'anno nel piano di IFM." : $"DSCR: rate dei mutui {anno} dal piano di IFM più interessi su c/c e SBF della base {anno} del prospetto.");
         avvertenze.Add("Sono stime calcolate sui dati inseriti con modelli pubblici: non sono rating ufficiali di banche o agenzie e non li sostituiscono.");
         return new AnalisiRatingRisultato(anno, s.nome, modelli, indici, ipotesi, avvertenze);
