@@ -74,9 +74,11 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(Accesso.Lettura, p => p.RequireAuthenticatedUser());
     o.AddPolicy(Accesso.Scrittura, p => p.RequireRole("ADMIN", "CONTABILE"));
     o.AddPolicy(Accesso.Admin, p => p.RequireRole("ADMIN"));
+    o.AddPolicy(CfoApi.Policy, p => p.RequireAssertion(c => CfoApi.EUtenteCfo(c.User) || c.User.IsInRole("ADMIN")));
 });
 
 var app = builder.Build();
+CfoApi.Configura(app.Configuration);
 
 // Dietro Cloudflare: il sito riceve http dal proxy, ma l'header X-Forwarded-Proto dice come è arrivato il visitatore.
 // Se è arrivato in https il sito lo sa (cookie Secure, link corretti); se è arrivato in http lo rimanda a https.
@@ -138,6 +140,24 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// Pagina CFO: solo dopo l'accesso. L'utente del CFO (Cfo:Utente) vede solo /cfo: le altre pagine lo riportano lì, le altre API rispondono 403.
+app.Use(async (ctx, next) =>
+{
+    var p = ctx.Request.Path;
+    if (p.StartsWithSegments(CfoApi.Url, StringComparison.OrdinalIgnoreCase) && ctx.User.Identity?.IsAuthenticated != true)
+    {
+        ctx.Response.Redirect("/accedi?ReturnUrl=" + Uri.EscapeDataString(CfoApi.Url + "/"));
+        return;
+    }
+    if (ctx.User.Identity?.IsAuthenticated == true && CfoApi.EUtenteCfo(ctx.User) && !CfoApi.PercorsoCfo(p))
+    {
+        if (p.StartsWithSegments("/api") || p.StartsWithSegments("/admin/api") || p.StartsWithSegments(RuffiniApi.Url + "/api")) ctx.Response.StatusCode = 403;
+        else ctx.Response.Redirect(CfoApi.Url + "/");
+        return;
+    }
+    await next();
+});
+
 // ---------------- Interfacce statiche ----------------
 var cartellaApp = new[]
 {
@@ -170,7 +190,7 @@ app.Use(async (ctx, next) =>
     if (ctx.Request.Path.StartsWithSegments("/ifm/data", StringComparison.OrdinalIgnoreCase)) { ctx.Response.StatusCode = 404; return; }
     await next();
 });
-foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp"), ("ruffini", RuffiniApi.Url), ("prospetto_finanziario", ProspettoApi.Url) })
+foreach (var (nome, url) in new[] { ("ifm", "/ifm"), ("berp", "/berp"), ("ruffini", RuffiniApi.Url), ("prospetto_finanziario", ProspettoApi.Url), ("cfo", CfoApi.Url) })
 {
     var dir = Cartella(nome);
     if (dir is null) continue;
@@ -212,5 +232,6 @@ RuffiniApi.Mappa(app);    // /RUFFINI/api/* diario di interrogazioni e verifiche
 IncassiApi.Mappa(app);    // /incassi e /api/incassi/*: simulazione dell'import degli incassi da CSV
 EsercizioStoricoApi.Mappa(app); // /importa-esercizio e /api/importa-esercizio: esercizi storici di Sysdat (solo ADMIN)
 ProspettoApi.Mappa(app);  // /api/prospetto/*: prospetto finanziario 2027–2030 (pagina su /prospetto_finanziario)
+CfoApi.Mappa(app);        // /api/cfo/*: pagina CFO (/cfo) con il bilancio 2025 e la simulazione del rating
 
 app.Run();

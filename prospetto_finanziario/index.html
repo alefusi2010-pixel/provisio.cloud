@@ -122,6 +122,7 @@ dialog#bpDlg::backdrop{background:rgb(0 0 0 / .45)}
       <button id="csv">Scarica CSV</button>
       <button id="bpf" class="primario" data-bp="finanziario" title="PDF: incassi, pagamenti, cassa, debiti e loro sostenibilità">Business plan finanziario</button>
       <button id="bpe" class="primario" data-bp="economico" title="PDF: conto economico, stato patrimoniale e indicatori dal bilancio di partenza">Business plan economico</button>
+      <button id="cfo" hidden title="Popola la pagina previsio.cloud/cfo con il bilancio 2025 e prepara l'accesso del CFO">Esporta previsionale a CFO</button>
       <select id="scen" aria-label="Scenario salvato"></select>
       <button id="nuovo" hidden>Nuovo scenario</button>
       <button id="save" hidden>Salva</button>
@@ -440,7 +441,7 @@ async function fromApi(){
   salvato=JSON.stringify(st);dirty=false;hist=[];$('undo').disabled=true;
   $('save').hidden=!puoScrivere;$('nuovo').hidden=!puoScrivere;$('save').textContent='Salva';
   $('chi').textContent=d.utente+(puoScrivere?'':' · sola lettura')+' · scenario "'+d.scenario.nome+'"'+(d.scenario.aggiornatoDa?', salvato da '+d.scenario.aggiornatoDa:'');
-  $('vuoto').hidden=voci.length>0;$('carica').hidden=!d.admin;
+  $('vuoto').hidden=voci.length>0;$('carica').hidden=!d.admin;$('cfo').hidden=!d.admin;
   const l=await getJson(API+'/scenari');
   $('scen').innerHTML=l.map(x=>`<option value="${esc(x.id)}"${x.id===scenarioId?' selected':''}>${esc(x.nome)}</option>`).join('');
 }
@@ -509,6 +510,14 @@ $('bpForm').onsubmit=async e=>{
     }
   }catch(err){if(w)w.close();toast(err.message)}finally{btn.disabled=false;btn.textContent=testo}
 };
+// esporta il previsionale nella pagina del CFO (/cfo): bilancio 2025 e accesso del CFO con la stessa password di chi esporta
+$('cfo').onclick=async()=>{
+  if(!confirm("Esporto il bilancio 2025 nella pagina del CFO (previsio.cloud/cfo).\nL'accesso del CFO avrà la tua stessa password.\nSe il CFO ha già inserito valori, restano nello storico ma la pagina mostrerà quelli esportati.\nProcedo?"))return;
+  const w=window.open('','_blank');if(w)w.opener=null; // aperta subito, al clic: dopo l'attesa il browser la bloccherebbe
+  try{const r=await fetch(API+'/cfo/esporta',{method:'POST',credentials:'same-origin'});
+    if(!r.ok){if(r.status===401)throw pvScaduto();let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+    const j=await r.json();toast('Previsionale esportato (valori 2025 da '+j.fonte+'). Accesso CFO: «'+j.utente+'», con la tua password');if(w)w.location.href=j.url;else location.href=j.url}
+  catch(e){if(w)w.close();toast(e.message)}};
 $('bpf').onclick=e=>businessPlan(e.currentTarget);$('bpe').onclick=e=>businessPlan(e.currentTarget);
 $('scen').onchange=()=>{if(dirty&&!confirm('Ci sono modifiche non salvate. Cambiare scenario?')){$('scen').value=scenarioId;return}location.search='?scenario='+encodeURIComponent($('scen').value)};
 $('nuovo').onclick=async()=>{const nome=prompt('Nome del nuovo scenario (copia delle ipotesi salvate di quello attuale):');if(!nome)return;

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Previsionale CFO · Previsio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Pagina del CFO: stesso aspetto del prospetto finanziario, una sola colonna (bilancio 2025) e la simulazione del rating */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#0b0b10,#eef0f4);--mut:light-dark(#5b6170,#9aa1b0);--rule:light-dark(#e3e5ea,#252a33);--pane:light-dark(#f5f6f8,#161a21);--blu:light-dark(#0a5cff,#5b8fff);--red:light-dark(#e6261f,#ff6a63);--amb:#ffb400;--grn:light-dark(#00a05a,#2fd08a)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2{font-size:22px;margin:0 0 4px;font-weight:800}
+p{margin:0}.mut{color:var(--mut)}.small{font-size:13px}
+.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:end;border-bottom:3px solid var(--ink);padding-bottom:16px}
+.top a{color:var(--blu)}
+.up{color:var(--grn)}.dn{color:var(--red)}.rt-buono{color:var(--grn);font-weight:600}.rt-critico{color:var(--red);font-weight:600}.rt-attenzione{color:#b26a00;font-weight:600}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+button:hover{background:var(--pane)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blu);outline-offset:1px}
+button.primario{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.primario:hover{opacity:.88;background:var(--ink)}
+select{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bar-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0}
+.bar-tools .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto;border-top:2px solid var(--ink)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;vertical-align:top}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:11em}
+thead th{font-size:13px;color:var(--mut);font-weight:600}
+input.n{font:16px Figtree,system-ui,sans-serif;width:9em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
+.note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div><h1>Previsionale per il CFO</h1><p class="mut" id="sotto">Bilancio 2025 e simulazione del rating</p></div>
+    <p class="small mut"><span id="chi"></span> · <a href="/esci">Esci</a></p>
+  </div>
+  <p class="note" id="orig" hidden></p>
+  <div class="bar-tools">
+    <div class="g"><span class="small mut">Inserisci le macrocategorie del bilancio 2025. I costi si scrivono positivi.</span></div>
+    <div class="g"><button id="salva">Salva</button><button id="sim" class="primario">Simula rating</button></div>
+  </div>
+  <div class="scroll"><table id="tab"></table></div>
+  <div class="note" id="quad"></div>
+</div></div>
+<div class="band" style="padding-top:0" id="ratBox" hidden><div class="wrap">
+  <div class="bar-tools"><div class="g"><h2 id="ratTit">Rating 2025 (stime)</h2></div>
+    <div class="g"><label class="small">Settore per le soglie del Codice della crisi <select id="set"></select></label></div></div>
+  <div class="scroll"><table id="ratMod"></table></div>
+  <div class="scroll" style="margin-top:14px"><table id="ratInd"></table></div>
+  <div class="small mut" id="ratNote" style="margin-top:10px"></div>
+</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const API='/api/cfo';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('it-IT',{maximumFractionDigits:2});
+const eur=v=>v==null?'':new Intl.NumberFormat('it-IT',{maximumFractionDigits:0}).format(Math.round(v))+' €';
+const num=(v,d)=>new Intl.NumberFormat('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+const fv=(v,f)=>v==null?'n.d.':f==='%'?num(v*100,1)+'%':f==='x'?num(v,2)+'x':f==='€'?num(Math.round(v),0)+' €':num(v,2);
+const parse=t=>{t=String(t).trim().replace(/\s|€/g,'');if(!t)return null;if(/,/.test(t))t=t.replace(/\./g,'').replace(',','.');else if(/^-?\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');const n=Number(t);return Number.isFinite(n)?n:NaN};
+const fd=t=>t?new Date(String(t).endsWith('Z')?t:t+'Z').toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'}):'';
+const NOMI={CE:'Conto economico',SPA:'Stato patrimoniale · attivo',SPP:'Stato patrimoniale · passivo e netto'};
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2600)}
+let D=null,val={},settore=null,sporco=false;
+async function api(url,metodo,body){
+  const r=await fetch(url,{method:metodo||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2F';throw new Error('Accesso scaduto')}
+  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  return r.json()}
+// imposte proposte (riga vuota): 30% del risultato prima delle imposte meno la riduzione, mai sotto zero (= BilancioPartenza.ImposteProposte)
+function impProp(){if(!D.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&val[m.codice]!=null))return null;let rai=0;for(const m of D.macro)if(m.prospetto==='CE'&&m.segno!==0&&m.codice!=='CE.E.20')rai+=(val[m.codice]||0)*m.segno;
+  return Math.round(Math.max(Math.max(rai,0)*0.30-(val['CE.RID']||0),0)*100)/100}
+const vq=c=>c==='CE.E.20'&&val[c]==null?(impProp()||0):(val[c]||0);
+function quad(){let ut=0,att=0,pas=0;for(const m of D.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else{pas+=v;if(m.codice==='SPP.TCR')att+=v}}pas+=ut;return{ut,att,pas,diff:att-pas}}
+function quadra(){const q=quad();
+  $('quad').innerHTML=`Utile dell'esercizio ${D.anno}: <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
+    (Math.abs(q.diff)>=1?` · <b class="dn">Differenza ${eur(q.diff)}</b>: attivo e passivo dovrebbero coincidere.`:' · <b class="up">Attivo e passivo quadrano.</b>')}
+function render(){
+  let h=`<thead><tr><th style="text-align:left">Macrocategoria</th><th>${D.anno}</th></tr></thead><tbody>`,sez=null;
+  for(const m of D.macro){
+    if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="2"><b>${NOMI[sez]}</b></td></tr>`}
+    const v=val[m.codice];
+    h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td><td><input class="n${v!=null?' set':''}" data-c="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${m.codice==='CE.E.20'&&v==null&&impProp()!=null?fmt.format(impProp())+' (30%)':'0'}" aria-label="${esc(m.nome)} ${D.anno}"></td></tr>`}
+  $('tab').innerHTML=h+'</tbody>';quadra();
+  $('salva').textContent='Salva'+(sporco?' *':'');
+}
+$('tab').addEventListener('change',e=>{const el=e.target.closest('[data-c]');if(!el)return;let n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
+  if(el.dataset.c==='SPP.TCR'&&n>0)n=-n; // crediti tributari fruibili a breve: sempre con il segno meno
+  val[el.dataset.c]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);
+  const ei=document.querySelector('[data-c="CE.E.20"]');if(ei){const p=impProp();ei.placeholder=val['CE.E.20']==null&&p!=null?fmt.format(p)+' (30%)':'0'}
+  quadra();$('salva').textContent='Salva *'});
+const corpo=()=>({valori:Object.fromEntries(D.macro.map(m=>[m.codice,val[m.codice]??null])),settore});
+function origine(b){
+  if(!b){$('orig').hidden=false;$('orig').textContent='Il previsionale non è ancora stato esportato dal cruscotto: puoi inserire i valori qui.';return}
+  $('orig').hidden=false;
+  $('orig').textContent=(b.origine==='esportazione'?'Esportato dal cruscotto da '+(b.creatoDa||'?'):'Ultimo salvataggio di '+(b.creatoDa||'?'))+' il '+fd(b.creatoIl)+'.';
+}
+async function carica(){
+  D=await api(API);val={};for(const m of D.macro)val[m.codice]=D.bilancio?.valori?.[m.codice]??null;
+  settore=D.bilancio?.settore||D.settorePredefinito;
+  $('set').innerHTML=D.settori.map(x=>`<option value="${x.codice}"${x.codice===settore?' selected':''}>${esc(x.nome)}</option>`).join('');
+  $('chi').textContent=D.utente;$('sotto').textContent='Bilancio '+D.anno+' e simulazione del rating';$('ratTit').textContent='Rating '+D.anno+' (stime)';
+  origine(D.bilancio);sporco=false;render();
+}
+async function simula(){
+  const d=await api(API+'/rating','POST',corpo());settore=d.settoreScelto;
+  $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">Modello</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
+    d.modelli.map(m=>`<tr><td>${esc(m.nome)}</td><td class="rt-${m.esito==='n.d.'?'':m.esito}" style="text-align:left">${esc(m.giudizio)}</td><td>${esc(m.classe)}</td><td>${esc(m.pd)}</td></tr>`).join('')+'</tbody>';
+  let h=`<thead><tr><th style="text-align:left">Indice</th><th>Valore</th><th style="text-align:left">Soglie</th><th>Giudizio</th></tr></thead><tbody>`,g=null;
+  for(const i of d.indici){if(i.gruppo!==g){g=i.gruppo;h+=`<tr><td colspan="4"><b>${esc(g)}</b></td></tr>`}
+    h+=`<tr><td>${esc(i.nome)}<br><span class="small mut">${esc(i.spiegazione)}</span></td><td>${fv(i.valore,i.formato)}</td><td class="small" style="text-align:left">${esc(i.soglia)}</td><td class="rt-${i.esito==='n.d.'?'':i.esito}">${esc(i.esito)}</td></tr>`}
+  $('ratInd').innerHTML=h+'</tbody>';
+  $('ratNote').innerHTML=[].concat(d.ipotesi,d.avvertenze).map(x=>`<p>${esc(x)}</p>`).join('');
+  $('ratBox').hidden=false;$('ratBox').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+$('sim').onclick=()=>simula().catch(e=>toast(e.message));
+$('set').onchange=e=>{settore=e.target.value;sporco=true;$('salva').textContent='Salva *';simula().catch(x=>toast(x.message))};
+$('salva').onclick=async()=>{
+  const q=quad();if(Math.abs(q.diff)>=1&&!confirm('Attivo e passivo non quadrano (differenza '+eur(q.diff)+'). Salvare lo stesso?'))return;
+  try{await api(API,'PUT',corpo());await carica();toast('Bilancio '+D.anno+' salvato')}catch(e){toast(e.message)}};
+window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
+carica().catch(e=>{$('orig').hidden=false;$('orig').textContent='Pagina non disponibile: '+e.message});
+}
+</script>
+</body>
+</html>
