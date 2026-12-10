@@ -85,7 +85,8 @@ public static class AnalisiRating
             ("attività finanziarie", V("SPA.C.III")), ("liquidità", V("SPA.C.IV")), ("ratei e risconti attivi", V("SPA.D")));
         var dettPas = Parti(("fornitori", V("SPP.D.7")), ("fatture da ricevere", V(BilancioPartenza.FattureDaRicevere)), ("tributari a breve", V(BilancioPartenza.TributariBreve)),
             ("crediti tributari compensati", credTrib), ("altri debiti", V("SPP.D.12")), ("ratei e risconti passivi", V("SPP.E")),
-            (finDivisi ? "banche a breve e quota a breve dei mutui" : "debiti finanziari a breve stimati (quota capitale IFM dell'anno dopo + scoperto di c/c)", finBreve),
+            ("debiti bancari a breve", finDivisi ? V(BilancioPartenza.BancheBreve) : 0m), ("quota a breve dei mutui", finDivisi ? V(BilancioPartenza.QuotaMutuiBreve) : 0m),
+            ("debiti finanziari a breve stimati (quota capitale IFM dell'anno dopo + scoperto di c/c)", finDivisi ? 0m : finBreve),
             ("dividendi da pagare (10% dell'utile)", dividendo));
         var cashFlow = utile + ammortamenti;
         // DSCR = (EBITDA − imposte) / servizio del debito dell'anno = quota capitale rimborsata + oneri finanziari del bilancio.
@@ -105,6 +106,13 @@ public static class AnalisiRating
         var modelli = new List<ModelloRating>();
         var ipotesi = new List<string>();
         var avvertenze = new List<string>();
+        // «Debiti bancari a breve» uguale (o superiore) a quota a breve + mutui a medio/lungo: quasi sempre è il totale dei debiti verso banche, mutui compresi
+        var fbb = V(BilancioPartenza.BancheBreve); var mutuiTot = V(BilancioPartenza.QuotaMutuiBreve) + V(BilancioPartenza.MutuiLungo);
+        var fml = V(BilancioPartenza.MutuiLungo);
+        if (fml > 0 && Math.Abs(fbb - fml) < 1m)
+            avvertenze.Add($"«Debiti bancari a breve» ha lo stesso importo di «Mutui e finanziamenti a medio/lungo» ({fml.ToString("N0", It)} €): se è la quota oltre 12 mesi dei mutui, va solo nella riga del medio/lungo, altrimenti entra nel passivo a breve e abbassa l'indice di liquidità.");
+        else if (fml > 0 && fbb >= mutuiTot - 1m)
+            avvertenze.Add($"«Debiti bancari a breve» ({fbb.ToString("N0", It)} €) è pari o superiore a quota a breve + mutui a medio/lungo ({mutuiTot.ToString("N0", It)} €): sembra il totale dei debiti verso banche, mutui compresi. Lì vanno solo scoperti di c/c, anticipi SBF e finanziamenti entro 12 mesi; così i mutui sono contati due volte e il passivo a breve è gonfiato.");
         if (ricavi == 0) avvertenze.Add($"Il bilancio {anno} non ha ricavi: inserisci le macrocategorie del conto economico per avere indici significativi.");
         if (attivo == 0) avvertenze.Add($"Lo stato patrimoniale {anno} è vuoto: gli indici patrimoniali non sono calcolabili.");
 

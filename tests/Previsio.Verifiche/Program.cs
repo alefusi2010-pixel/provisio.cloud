@@ -479,6 +479,14 @@ Console.WriteLine("Prospetto finanziario");
     var liqTxt = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vLiq, null, new(80m, 40m, 0m, 0m)).indici.First(i => i.nome == "Indice di liquidità corrente");
     Verifica("rating: indice di liquidità con la composizione riga per riga (fatture da emettere comprese)",
         liqTxt.spiegazione.Contains("fatture da emettere 60") && liqTxt.spiegazione.Contains("fornitori 90") && liqTxt.spiegazione.Contains("dividendi da pagare"), liqTxt.spiegazione);
+    var vBan = new Dictionary<string, decimal?>(vDs) { ["SPP.D.4"] = 0m, ["SPP.FBB"] = 3110000m, ["SPP.FQB"] = 900000m, ["SPP.FML"] = 2210000m };
+    var rBan = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, vBan, null, new(null, null, 0m, 0m));
+    var vBanOk = new Dictionary<string, decimal?>(vBan) { ["SPP.FBB"] = 400000m };
+    var rBanOk = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, vBanOk, null, new(null, null, 0m, 0m));
+    Verifica("rating: banche a breve e quota a breve separate, avviso se le banche a breve comprendono i mutui",
+        rBanOk.indici.First(i => i.nome == "Indice di liquidità corrente").spiegazione.Contains("debiti bancari a breve 400.000 + quota a breve dei mutui 900.000")
+        && rBan.avvertenze.Any(x => x.Contains("contati due volte")) && Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, new Dictionary<string, decimal?>(vBan) { ["SPP.FBB"] = 2210000m }, null, new(null, null, 0m, 0m)).avvertenze.Any(x => x.Contains("stesso importo")) && !rBanOk.avvertenze.Any(x => x.Contains("contati due volte")),
+        rBanOk.indici.First(i => i.nome == "Indice di liquidità corrente").spiegazione);
     Verifica("rating: patrimonio netto con il 90% dell'utile", rDiv.indici.First(i => i.nome == "Patrimonio netto").valore == 500m + 200m * 0.9m,
         rDiv.indici.First(i => i.nome == "Patrimonio netto").valore?.ToString());
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
