@@ -200,6 +200,8 @@ public static class AnalisiRating
         decimal? SuRicavi(decimal x) => ricavi == 0 ? null : x / ricavi;
         var dimensioni = new List<DimensioneCE>
         {
+            new("Fatturato", V("CE.A.1"), SuRicavi(V("CE.A.1")), "Ricavi delle vendite e delle prestazioni (fatturato), senza il differenziale delle fatture da emettere."),
+            new("Valore della produzione", valoreProd, SuRicavi(valoreProd), "Ricavi (fatturato più differenziale delle fatture da emettere), altri ricavi e differenziale dei ratei e risconti attivi."),
             new("Valore aggiunto", valoreAggiunto, SuRicavi(valoreAggiunto), "Valore della produzione meno acquisti, servizi, godimento di beni di terzi e oneri diversi."),
             new("EBITDA", ebitda, SuRicavi(ebitda), "Valore aggiunto meno il costo del personale."),
             new("EBIT", ebit, SuRicavi(ebit), "EBITDA meno ammortamenti e svalutazioni."),

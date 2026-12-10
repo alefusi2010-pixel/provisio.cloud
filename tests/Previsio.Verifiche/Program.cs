@@ -471,7 +471,7 @@ Console.WriteLine("Prospetto finanziario");
     Verifica("rating: DSCR = (EBITDA − imposte) / (quota capitale + oneri), n.d. senza quota capitale",
         Ds(dsSenza) is null && Ds(dsIfm) == (300m - 30m) / (80m + 20m) && Ds(dsQ) == (300m - 30m) / (130m + 20m), $"{Ds(dsSenza)} {Ds(dsIfm)} {Ds(dsQ)}");
     var dimDs = dsIfm.dimensioni!.ToDictionary(x => x.nome, x => x.valore);
-    Verifica("rating: macro dimensioni del conto economico", dimDs["Valore aggiunto"] == 300m && dimDs["EBITDA"] == 300m && dimDs["EBIT"] == 300m
+    Verifica("rating: macro dimensioni del conto economico", dimDs["Fatturato"] == 1000m && dimDs["Valore della produzione"] == 1000m && dimDs["Valore aggiunto"] == 300m && dimDs["EBITDA"] == 300m && dimDs["EBIT"] == 300m
         && dimDs["Utile ante imposte"] == 280m && dimDs["Utile netto"] == 250m && File.ReadAllText(Path.Combine(dir, "cfo", "index.html")).Contains("ratDim"), string.Join(" ", dimDs.Values));
     Verifica("rating: PN / debiti del Codice della crisi senza TFR e fondi",
         dsIfm.indici.First(i => i.nome == "Patrimonio netto / debiti totali").valore == dsIfm.indici.First(i => i.nome == "Patrimonio netto").valore / (400m + 25m));   // mutui + dividendo (10% di 250)
