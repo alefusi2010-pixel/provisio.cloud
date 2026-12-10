@@ -34,10 +34,11 @@ thead th{font-size:13px;color:var(--mut);font-weight:600}
 input.n{font:16px Figtree,system-ui,sans-serif;width:9em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
 .note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
-.dim{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:4px 0 18px;border-top:2px solid var(--ink)}
-.dim>div{padding:10px 12px;border-left:1px solid var(--rule)}.dim>div:first-child{border-left:0}
-.dim b{display:block;font-size:clamp(18px,2.2vw,26px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;margin:4px 0 18px;border-top:2px solid var(--ink)}
+.dim>div{padding:10px 8px;border-left:1px solid var(--rule)}.dim>div:first-child{border-left:0}
+.dim b{display:block;font-size:clamp(15px,1.45vw,18px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dim span{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:1020px){.dim{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
