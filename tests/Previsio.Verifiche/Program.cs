@@ -475,6 +475,10 @@ Console.WriteLine("Prospetto finanziario");
         && dimDs["Utile ante imposte"] == 280m && dimDs["Utile netto"] == 250m && File.ReadAllText(Path.Combine(dir, "cfo", "index.html")).Contains("ratDim"), string.Join(" ", dimDs.Values));
     Verifica("rating: PN / debiti del Codice della crisi senza TFR e fondi",
         dsIfm.indici.First(i => i.nome == "Patrimonio netto / debiti totali").valore == dsIfm.indici.First(i => i.nome == "Patrimonio netto").valore / (400m + 25m));   // mutui + dividendo (10% di 250)
+    var vLiq = new Dictionary<string, decimal?>(vDs) { ["SPA.CFE"] = 60m, ["SPP.D.7"] = 90m };
+    var liqTxt = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vLiq, null, new(80m, 40m, 0m, 0m)).indici.First(i => i.nome == "Indice di liquidità corrente");
+    Verifica("rating: indice di liquidità con la composizione riga per riga (fatture da emettere comprese)",
+        liqTxt.spiegazione.Contains("fatture da emettere 60") && liqTxt.spiegazione.Contains("fornitori 90") && liqTxt.spiegazione.Contains("dividendi da pagare"), liqTxt.spiegazione);
     Verifica("rating: patrimonio netto con il 90% dell'utile", rDiv.indici.First(i => i.nome == "Patrimonio netto").valore == 500m + 200m * 0.9m,
         rDiv.indici.First(i => i.nome == "Patrimonio netto").valore?.ToString());
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));
