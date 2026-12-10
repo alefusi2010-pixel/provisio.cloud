@@ -40,6 +40,8 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
 .dim span{display:block;font-size:13px;color:var(--mut)}
 @media(max-width:1020px){.dim{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
+th.blocc::after{content:" 🔒";font-size:12px}
+input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;color:var(--ink);cursor:not-allowed}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
@@ -53,7 +55,7 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
   </div>
   <p class="note" id="orig" hidden></p>
   <div class="bar-tools">
-    <div class="g"><span class="small mut">Inserisci le macrocategorie dei bilanci 2025 e 2026. I costi si scrivono positivi.</span></div>
+    <div class="g"><span class="small mut">Inserisci le macrocategorie del 2025 e del «2026 simulazione»; il «2026 (bloccato)» resta come riferimento e non si modifica. I costi si scrivono positivi.</span></div>
     <div class="g"><button id="salva">Salva</button><span id="bott"></span></div>
   </div>
   <div class="scroll"><table id="tab"></table></div>
@@ -83,6 +85,8 @@ const NOMI={CE:'Conto economico',SPA:'Stato patrimoniale · attivo',SPP:'Stato p
 function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2600)}
 let D=null,val={},settore=null,sporco=false,annoRat=null;
 const ANNI=()=>D.anni;
+const COL=a=>D.colonne.find(c=>c.id===a)||{id:a,titolo:a,bloccata:false};
+const TIT=a=>COL(a).titolo;
 async function api(url,metodo,body){
   const r=await fetch(url,{method:metodo||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2F';throw new Error('Accesso scaduto')}
@@ -94,38 +98,38 @@ function impProp(a){const v=val[a];if(!D.macro.some(m=>m.prospetto==='CE'&&m.seg
 const vq=(a,c)=>c==='CE.E.20'&&val[a][c]==null?(impProp(a)||0):(val[a][c]||0);
 function quad(a){let ut=0,att=0,pas=0;for(const m of D.macro){const v=vq(a,m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else{pas+=v;if(m.codice==='SPP.TCR')att+=v}}pas+=ut;return{ut,att,pas,diff:att-pas}}
 function quadra(){
-  $('quad').innerHTML=ANNI().map(a=>{const q=quad(a);return `<p><b>${a}</b> · Utile dell'esercizio <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
+  $('quad').innerHTML=ANNI().map(a=>{const q=quad(a);return `<p><b>${esc(TIT(a))}</b> · Utile dell'esercizio <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
     (Math.abs(q.diff)>=1?` · <b class="dn">Differenza ${eur(q.diff)}</b>: attivo e passivo dovrebbero coincidere.`:' · <b class="up">Attivo e passivo quadrano.</b>')+'</p>'}).join('')}
 const ph=(a,c)=>c==='CE.E.20'&&val[a][c]==null&&impProp(a)!=null?fmt.format(impProp(a))+' (30%)':'0';
 function render(){
-  let h=`<thead><tr><th style="text-align:left">Macrocategoria</th>${ANNI().map(a=>`<th>${a}</th>`).join('')}</tr></thead><tbody>`,sez=null;
+  let h=`<thead><tr><th style="text-align:left">Macrocategoria</th>${ANNI().map(a=>`<th${COL(a).bloccata?' class="blocc" title="Colonna bloccata: valori di riferimento, non modificabili"':''}>${esc(TIT(a))}</th>`).join('')}</tr></thead><tbody>`,sez=null;
   for(const m of D.macro){
     if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="${ANNI().length+1}"><b>${NOMI[sez]}</b></td></tr>`}
     h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td>`+ANNI().map(a=>{const v=val[a][m.codice];
-      return `<td><input class="n${v!=null?' set':''}" data-a="${a}" data-c="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${ph(a,m.codice)}" aria-label="${esc(m.nome)} ${a}"></td>`}).join('')+'</tr>'}
+      return `<td><input class="n${v!=null?' set':''}" data-a="${a}" data-c="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${ph(a,m.codice)}" aria-label="${esc(m.nome)} ${esc(TIT(a))}"${COL(a).bloccata?' disabled':''}></td>`}).join('')+'</tr>'}
   $('tab').innerHTML=h+'</tbody>';quadra();
   $('salva').textContent='Salva'+(sporco?' *':'');
 }
-$('tab').addEventListener('change',e=>{const el=e.target.closest('[data-c]');if(!el)return;const a=el.dataset.a;let n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
+$('tab').addEventListener('change',e=>{const el=e.target.closest('[data-c]');if(!el)return;const a=el.dataset.a;if(COL(a).bloccata){render();return}let n=parse(el.value);if(Number.isNaN(n)){toast('Importo non valido');render();return}
   if(el.dataset.c==='SPP.TCR'&&n>0)n=-n; // crediti tributari fruibili a breve: sempre con il segno meno
   val[a][el.dataset.c]=n;sporco=true;el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);
   const ei=document.querySelector(`[data-a="${a}"][data-c="CE.E.20"]`);if(ei)ei.placeholder=ph(a,'CE.E.20');
   quadra();$('salva').textContent='Salva *'});
 const corpo=a=>({valori:Object.fromEntries(D.macro.map(m=>[m.codice,val[a][m.codice]??null])),settore});
 function origine(){
-  const r=ANNI().map(a=>{const b=D.bilanci[a];return b?`${a}: ${b.origine==='esportazione'?'esportato dal cruscotto da '+(b.creatoDa||'?'):'salvato da '+(b.creatoDa||'?')} il ${fd(b.creatoIl)}`:`${a}: da compilare`});
+  const r=ANNI().map(a=>{const b=D.bilanci[a],t=TIT(a);return b?`${t}: ${b.origine==='copia'?'copia del 2026 bloccato, ancora da salvare':b.origine==='esportazione'?'esportato dal cruscotto da '+(b.creatoDa||'?')+' il '+fd(b.creatoIl):'salvato da '+(b.creatoDa||'?')+' il '+fd(b.creatoIl)}`:`${t}: da compilare`});
   $('orig').hidden=false;$('orig').textContent=r.join(' · ')+'.';
 }
 async function carica(){
   D=await api(API);val={};for(const a of ANNI()){val[a]={};for(const m of D.macro)val[a][m.codice]=D.bilanci[a]?.valori?.[m.codice]??null}
   settore=ANNI().map(a=>D.bilanci[a]?.settore).find(x=>x)||D.settorePredefinito;
   $('set').innerHTML=D.settori.map(x=>`<option value="${x.codice}"${x.codice===settore?' selected':''}>${esc(x.nome)}</option>`).join('');
-  $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${a}</button>`).join('');
+  $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('');
   $('chi').textContent=D.utente;origine();sporco=false;render();
 }
-$('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(+b.dataset.rat).catch(x=>toast(x.message))});
+$('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message))});
 async function simula(a){
-  annoRat=a;const d=await api(API+'/rating/'+a,'POST',corpo(a));settore=d.settoreScelto;$('ratTit').textContent='Rating '+a+' (stime)';
+  annoRat=a;const d=await api(API+'/rating/'+a,'POST',corpo(a));settore=d.settoreScelto;$('ratTit').textContent='Rating '+TIT(a)+' (stime)';
   $('ratDim').innerHTML=(d.dimensioni||[]).map(x=>`<div title="${esc(x.spiegazione)}"><span>${esc(x.nome)}</span><b class="${x.valore<0?'dn':''}">${eur(x.valore)}</b><span>${x.suRicavi==null?'':num(x.suRicavi*100,1)+'% dei ricavi'}</span></div>`).join('');
   $('ratMod').innerHTML=`<thead><tr><th style="text-align:left">Modello</th><th style="text-align:left">Esito</th><th>Classe equivalente</th><th>Probabilità di default a 1 anno</th></tr></thead><tbody>`+
     d.modelli.map(m=>`<tr><td>${esc(m.nome)}</td><td class="rt-${m.esito==='n.d.'?'':m.esito}" style="text-align:left">${esc(m.giudizio)}</td><td>${esc(m.classe)}</td><td>${esc(m.pd)}</td></tr>`).join('')+'</tbody>';
@@ -138,9 +142,9 @@ async function simula(a){
 }
 $('set').onchange=e=>{settore=e.target.value;sporco=true;$('salva').textContent='Salva *';if(annoRat)simula(annoRat).catch(x=>toast(x.message))};
 $('salva').onclick=async()=>{
-  const storti=ANNI().filter(a=>Math.abs(quad(a).diff)>=1);
+  const storti=ANNI().filter(a=>!COL(a).bloccata&&Math.abs(quad(a).diff)>=1).map(TIT);
   if(storti.length&&!confirm('Attivo e passivo non quadrano nel '+storti.join(' e nel ')+'. Salvare lo stesso?'))return;
-  try{for(const a of ANNI())if(Object.values(val[a]).some(v=>v!=null)||D.bilanci[a])await api(API+'/'+a,'PUT',corpo(a));await carica();toast('Bilanci salvati')}catch(e){toast(e.message)}};
+  try{for(const a of ANNI())if(!COL(a).bloccata&&(Object.values(val[a]).some(v=>v!=null)||D.bilanci[a]))await api(API+'/'+a,'PUT',corpo(a));await carica();toast('Bilanci salvati')}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
 carica().catch(e=>{$('orig').hidden=false;$('orig').textContent='Pagina non disponibile: '+e.message});
 }

@@ -7,6 +7,9 @@ namespace Previsio.Core.Prospetto;
 /// <summary>Bilancio della pagina CFO: valori delle macrocategorie, da dove vengono (esportazione dal prospetto o salvataggio del CFO), chi e quando.</summary>
 public sealed record BilancioCfo(int anno, string origine, Dictionary<string, decimal?> valori, string? settore, DateTime creatoIl, string? creatoDa);
 
+/// <summary>Colonna della pagina CFO: id (chiave in API e pagina), anno del bilancio, titolo, se è bloccata (sola lettura), se è la simulazione.</summary>
+public sealed record ColonnaCfo(string id, int anno, string titolo, bool bloccata, bool simulazione);
+
 public sealed record SalvaCfo(Dictionary<string, decimal?>? valori, string? settore);
 
 /// <summary>
@@ -17,9 +20,20 @@ public static class Cfo
 {
     /// <summary>Anno che l'esportazione dal prospetto precompila (2025).</summary>
     public const int Anno = 2025;
-    /// <summary>Anni della pagina CFO, uno per colonna, ognuno con il suo «Rating» (scelta di paolo: 2025 e 2026).</summary>
+    /// <summary>Anni della pagina CFO (scelta di paolo: 2025 e 2026).</summary>
     public static readonly int[] Anni = [2025, 2026];
-    public const string Esportazione = "esportazione", Salvataggio = "cfo";
+    /// <summary>
+    /// Colonne della pagina, ognuna con il suo «Rating» (scelta di paolo, 10/12/2026): 2025 modificabile; 2026 bloccato con i valori
+    /// già salvati (fotografia di riferimento, non si salva più); «2026 simulazione» modificabile, che parte dai valori del 2026 bloccato.
+    /// </summary>
+    public static readonly ColonnaCfo[] Colonne =
+    [
+        new("2025", 2025, "2025", false, false),
+        new("2026", 2026, "2026 (bloccato)", true, false),
+        new("2026-sim", 2026, "2026 simulazione", false, true),
+    ];
+    public static ColonnaCfo? Colonna(string id) => Colonne.FirstOrDefault(c => c.id == id);
+    public const string Esportazione = "esportazione", Salvataggio = "cfo", Simulazione = "simulazione";
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string? Valida(SalvaCfo req)
@@ -39,11 +53,13 @@ public static class Cfo
             new { anno, origine, valori = JsonSerializer.Serialize(ArchivioRating.Normalizza(valori), Json), settore, utente });
     }
 
-    public static async Task<BilancioCfo?> UltimoAsync(Db db, int anno)
+    /// <summary>Ultimo bilancio della colonna: per la simulazione le righe con origine «simulazione», per le altre le restanti.</summary>
+    public static async Task<BilancioCfo?> UltimoAsync(Db db, int anno, bool simulazione = false)
     {
         using var c = await db.ApriAsync();
         var r = await c.QueryFirstOrDefaultAsync<(short anno, string origine, string valori, string? settore, DateTime creatoIl, string? creatoDa)?>(
-            "SELECT TOP 1 anno, origine, valori, settore, creatoIl, creatoDa FROM prospetto.CfoBilanci WHERE anno = @anno ORDER BY id DESC", new { anno });
+            "SELECT TOP 1 anno, origine, valori, settore, creatoIl, creatoDa FROM prospetto.CfoBilanci WHERE anno = @anno AND (CASE WHEN origine = @sim THEN 1 ELSE 0 END) = @simulazione ORDER BY id DESC",
+            new { anno, sim = Simulazione, simulazione = simulazione ? 1 : 0 });
         if (r is not { } x) return null;
         var valori = JsonSerializer.Deserialize<Dictionary<string, decimal?>>(x.valori, Json) ?? [];
         return new BilancioCfo(x.anno, x.origine, ArchivioRating.Normalizza(valori), x.settore, x.creatoIl, x.creatoDa);

@@ -68,28 +68,35 @@ public static class CfoApi
         api.MapGet("", async (Db db, HttpContext ctx) =>
         {
             var bilanci = new Dictionary<string, BilancioCfo?>();
-            foreach (var a in Cfo.Anni) bilanci[a.ToString()] = await Cfo.UltimoAsync(db, a);
+            foreach (var col in Cfo.Colonne) bilanci[col.id] = await Cfo.UltimoAsync(db, col.anno, col.simulazione);
+            // la simulazione, finché non viene salvata, parte dai valori del 2026 bloccato
+            foreach (var col in Cfo.Colonne.Where(c => c.simulazione && bilanci[c.id] is null))
+                if (Cfo.Colonne.FirstOrDefault(c => c.bloccata && c.anno == col.anno) is { } b && bilanci[b.id] is { } rif)
+                    bilanci[col.id] = rif with { origine = "copia" };
             return Results.Json(new
             {
-                anni = Cfo.Anni, macro = BilancioPartenza.Macro, bilanci, utente = Accesso.Utente(ctx),
+                anni = Cfo.Colonne.Select(c => c.id), colonne = Cfo.Colonne, macro = BilancioPartenza.Macro, bilanci, utente = Accesso.Utente(ctx),
                 settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settorePredefinito = AnalisiRating.SettorePredefinito
             });
         });
 
-        api.MapPut("/{anno:int}", async (int anno, SalvaCfo req, Db db, HttpContext ctx) =>
+        api.MapPut("/{colonna}", async (string colonna, SalvaCfo req, Db db, HttpContext ctx) =>
         {
-            if (!Cfo.Anni.Contains(anno)) return Errore("Anno non previsto nella pagina CFO.");
+            if (Cfo.Colonna(colonna) is not { } col) return Errore("Colonna non prevista nella pagina CFO.");
+            if (col.bloccata) return Errore($"La colonna {col.titolo} è bloccata: non si può modificare.");
             if (Cfo.Valida(req) is { } err) return Errore(err);
-            await Cfo.SalvaAsync(db, anno, Cfo.Salvataggio, req.valori!, req.settore, Accesso.Utente(ctx));
-            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-bilancio", $"{anno}: {req.valori!.Count(v => v.Value is not null)} valori");
-            return Results.Json(new { anno });
+            await Cfo.SalvaAsync(db, col.anno, col.simulazione ? Cfo.Simulazione : Cfo.Salvataggio, req.valori!, req.settore, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-bilancio", $"{col.titolo}: {req.valori!.Count(v => v.Value is not null)} valori");
+            return Results.Json(new { colonna = col.id });
         });
 
-        api.MapPost("/rating/{anno:int}", async (int anno, SalvaCfo req, Db db) =>
+        api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
         {
-            if (!Cfo.Anni.Contains(anno)) return Errore("Anno non previsto nella pagina CFO.");
+            if (Cfo.Colonna(colonna) is not { } col) return Errore("Colonna non prevista nella pagina CFO.");
             if (Cfo.Valida(req) is { } err) return Errore(err);
-            var (r, settore) = await ProspettoApi.RatingAsync(db, anno, req.valori!, req.settore);
+            // colonna bloccata: il rating si calcola sempre sui valori salvati, non su quelli mandati dalla pagina
+            var valori = col.bloccata ? (await Cfo.UltimoAsync(db, col.anno))?.valori ?? req.valori! : req.valori!;
+            var (r, settore) = await ProspettoApi.RatingAsync(db, col.anno, valori, req.settore);
             return Results.Json(ProspettoApi.RatingJson(r, settore));
         });
     }
