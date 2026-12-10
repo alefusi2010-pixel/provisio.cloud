@@ -651,7 +651,10 @@ Console.WriteLine("Prospetto finanziario");
     var htmlCfo = File.ReadAllText(Path.Combine(dir, "cfo", "index.html"));
     Verifica("pagina CFO: bilanci 2025 e 2026, pulsanti Rating per anno, esportazione dal prospetto", Previsio.Core.Prospetto.Cfo.Anno == 2025
         && Previsio.Core.Prospetto.Cfo.Anni.SequenceEqual(new[] { 2025, 2026 })
-        && htmlCfo.Contains("'/api/cfo'") && htmlCfo.Contains("Rating ${a}") && htmlCfo.Contains("API+'/rating/'+a") && html.Contains("Esporta previsionale a CFO") && html.Contains("/cfo/esporta"));
+        && htmlCfo.Contains("'/api/cfo'") && htmlCfo.Contains("API+'/rating/'+a") && htmlCfo.Contains("COL(a).bloccata?' disabled'") && html.Contains("Esporta previsionale a CFO") && html.Contains("/cfo/esporta"));
+    Verifica("pagina CFO: 2026 bloccato e 2026 simulazione modificabile", Previsio.Core.Prospetto.Cfo.Colonne.Select(c => c.id).SequenceEqual(new[] { "2025", "2026", "2026-sim" })
+        && Previsio.Core.Prospetto.Cfo.Colonna("2026")!.bloccata && !Previsio.Core.Prospetto.Cfo.Colonna("2026-sim")!.bloccata && Previsio.Core.Prospetto.Cfo.Colonna("2026-sim")!.anno == 2026
+        && !Previsio.Core.Prospetto.Cfo.Colonna("2025")!.bloccata && Previsio.Core.Prospetto.Cfo.Colonna("2027") is null);
     Verifica("pagina CFO: valori validati", Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["XX"] = 1m }, null)) is not null
         && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, "inventato")) is not null
         && Previsio.Core.Prospetto.Cfo.Valida(new(new() { ["CE.A.1"] = 1m }, null)) is null);
