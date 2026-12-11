@@ -206,27 +206,6 @@ Console.WriteLine("Esercizio storico da file");
     Verifica("anagrafica letta dal file", cAn.finanziamenti!.anagrafica is [{ attivo: false, contoDebito: "S34.05.001" }]);
 }
 
-Console.WriteLine("Piano dei conti nuovo");
-{
-    var conti = new List<PianoConti.Conto>
-    {
-        new("T29", "DEBITI FINANZIARI", 1, "P", null, false), new("T29.05", "MUTUI PER CONTRATTO", 2, "P", null, false),
-        new("T29.05.00001", "MUTUO BANCA A", 3, "P", "SPP.D.4", true), new("T12.02.00001", "BANCA A C/C", 3, "A", "SPA.C.IV.1", true),
-    };
-    var racc = new List<PianoConti.Raccordo> { new("S34.05.569", "T29.05.00001", "piano fusi"), new("06.01.005", "T12.02.00001", "piano fusi") };
-    var p = new PianoConti.Contenuto(PianoConti.Formato, "Piano TLC", 2026, "piano.xlsx", conti, racc);
-    Verifica("piano con raccordo valido accettato", PianoConti.Controlla(p).Count == 0, string.Join(" ", PianoConti.Controlla(p)));
-    Verifica("formato sconosciuto rifiutato", PianoConti.Controlla(p with { formato = "altro" }).Count > 0);
-    Verifica("raccordo verso un conto che non è un sottoconto rifiutato", PianoConti.Controlla(p with { raccordo = [new("S34.05.569", "T29.05", null)] }).Count > 0);
-    Verifica("raccordo verso un conto fuori dal piano rifiutato", PianoConti.Controlla(p with { raccordo = [new("S34.05.569", "T99.01.00001", null)] }).Count > 0);
-    Verifica("conto vecchio ripetuto nel raccordo rifiutato", PianoConti.Controlla(p with { raccordo = [racc[0], racc[0] with { nuovo = "T12.02.00001" }] }).Count > 0);
-    Verifica("conto del piano nuovo raccordato come vecchio rifiutato", PianoConti.Controlla(p with { raccordo = [new("T12.02.00001", "T29.05.00001", null)] }).Count > 0);
-    Verifica("codici ripetuti nel piano rifiutati", PianoConti.Controlla(p with { conti = [.. conti, conti[2]] }).Count > 0);
-    var json = """{"formato":"previsio-piano-conti-1","nome":"Piano TLC","dal":2026,"conti":[{"codice":"T29.05.00001","descrizione":"MUTUO","livello":3,"sezione":"P","cee":"SPP.D.4","movimentabile":true}],"raccordo":[{"vecchio":"S34.05.569","nuovo":"T29.05.00001","criterio":"piano fusi"}]}""";
-    var letto = await PianoConti.LeggiAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
-    Verifica("file del piano letto", letto is { dal: 2026, conti: [{ livello: 3, movimentabile: true }], raccordo: [{ vecchio: "S34.05.569" }] } && PianoConti.Controlla(letto).Count == 0);
-}
-
 Console.WriteLine("Script SQL");
 foreach (var f in Directory.GetFiles(Path.Combine(dir, "database"), "*.sql").OrderBy(x => x))
 {

@@ -34,19 +34,6 @@ python previsio_esercizio.py modello2024.pkl sysdat2024.json movimenti2024.json 
 
 Gli id del file dipendono dall'anno (`demo_json.basi`): esercizi diversi non si sovrappongono.
 
-## Piano dei conti nuovo (pagina «Piano dei conti nuovo»)
-
-```
-python piano_conti.py PIANO.xlsx conti_previsio.json usati.json 2026 previsio-piano-conti.json.gz raccordo.xlsx
-```
-
-`PIANO.xlsx` è il piano dei conti Sysdat (fogli «Piano conti nuovo» e «Raccordo piano fusi»), `conti_previsio.json` l'elenco dei conti di
-Previsio (`GET /api/conti`), `usati.json` i codici con registrazioni dall'esercizio di partenza. Il raccordo viene dalla colonna «Conto piano
-fusi di riferimento», poi dal foglio di raccordo (un codice che nel piano non c'è si cerca per descrizione o, se il raccordo lo segna «Aggiunto»,
-diventa un sottoconto nuovo), poi dal «Conto TS di riferimento» per i conti `S…`, con le `SCELTE` per i conti TS divisi in più sottoconti.
-Un conto usato che non trova posto diventa un sottoconto nuovo vicino al conto di descrizione più simile (banche e finanziamenti: uno per rapporto).
-`raccordo.xlsx` serve per il controllo: si corregge il raccordo, si rigenera il file e lo si ricarica nella pagina.
-
 ## Script SQL per l'installazione BERP su WooowEcomm
 
 `script_contab.py` (registrazioni), `script_iva.py` (registri IVA e fatture ricevute), `verifica.py` (bilancio di verifica atteso),
