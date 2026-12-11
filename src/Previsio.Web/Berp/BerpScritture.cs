@@ -28,6 +28,9 @@ public static class Scritture
         if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM berp.Causali WHERE codice = @c", new { c = t.Causale }, tx) == 0)
             throw new ErroreBerp($"Manca la causale {t.Causale} nella tabella delle causali.");
         var conti = (await c.QueryAsync<(int id, string codice, bool movimentabile, bool attivo)>("SELECT id, codice, movimentabile, attivo FROM berp.Conti", transaction: tx)).ToDictionary(x => x.id);
+        // dall'esercizio del piano dei conti nuovo un conto del piano precedente diventa il suo conto nuovo (berp.RaccordoConti)
+        var traduzioni = await Previsio.Core.Berp.PianoConti.TraduzioniAsync(c, tx, t.Data.Year);
+        if (traduzioni.Count > 0) rr = rr.Select(r => traduzioni.TryGetValue(r.ContoId, out var n) ? r with { ContoId = n } : r).ToList();
         foreach (var r in rr)
         {
             if (!conti.TryGetValue(r.ContoId, out var k)) throw new ErroreBerp($"Conto {r.ContoId} inesistente: controlla i parametri.");
