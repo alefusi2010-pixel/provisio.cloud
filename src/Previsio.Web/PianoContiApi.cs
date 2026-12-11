@@ -133,7 +133,7 @@ public static class PianoContiApi
           finally { bottone.disabled = false; bottone.textContent = 'Avvia la simulazione'; }
         });
         document.getElementById('scarica').addEventListener('click', async () => {
-          const r = await fetch('/api/piano-conti/raccordo', {headers: {'X-BERP': '1'}});
+          const r = await fetch('/api/piano-conti/raccordo', { headers: { 'X-BERP': '1' } });
           if (!r.ok) { document.getElementById('e').textContent = 'Errore ' + r.status; return; }
           const righe = await r.json();
           const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
