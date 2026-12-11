@@ -32,7 +32,8 @@ public static class BerpBanche
             using var c = await db.ApriAsync();
             var conto = id == 0 ? null : await c.ExecuteScalarAsync<string?>("SELECT k.codice FROM berp.Banche b JOIN berp.Conti k ON k.id = b.contoId WHERE b.id = @id", new { id });
             var saldoContabile = conto is null ? 0 : await c.ExecuteScalarAsync<decimal>(@"SELECT COALESCE(SUM(r.dare - r.avere), 0) FROM berp.MovimentiRighe r
-                JOIN berp.Movimenti m ON m.id = r.movimentoId WHERE r.conto = @conto AND m.anno = @anno AND m.dataRegistrazione <= @fino", new { conto, anno = fino.Year, fino });
+                JOIN berp.Movimenti m ON m.id = r.movimentoId LEFT JOIN berp.RaccordoConti rc ON rc.codiceVecchio = r.conto
+                WHERE COALESCE(rc.codiceNuovo, r.conto) = @conto AND m.anno = @anno AND m.dataRegistrazione <= @fino", new { conto, anno = fino.Year, fino });
             var e = await c.QueryFirstAsync<(decimal saldo, int nN, decimal nE, decimal nU, int nR, decimal rE, decimal rU)>(@"SELECT
                 COALESCE(SUM(CASE WHEN stato <> 'I' THEN importo END), 0),
                 COUNT(CASE WHEN stato = 'N' THEN 1 END), COALESCE(SUM(CASE WHEN stato = 'N' AND importo > 0 THEN importo END), 0), COALESCE(SUM(CASE WHEN stato = 'N' AND importo < 0 THEN -importo END), 0),

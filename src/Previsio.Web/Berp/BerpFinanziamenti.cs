@@ -198,13 +198,14 @@ public static class BerpFinanziamenti
             "SELECT finanziamentoId, data, tipo, quotaCapitale, quotaInteressi, spese FROM berp.FinanziamentiVariazioni WHERE YEAR(data) IN (@anno, @prec)", new { anno, prec = anno - 1 })).ToList();
         var stock = (await c.QueryAsync<(int finanziamentoId, short anno, decimal? stock, string? nota)>("SELECT finanziamentoId, anno, stock, nota FROM berp.FinanziamentiStock WHERE anno IN (@anno, @prec)", new { anno, prec = anno - 1 }))
             .ToDictionary(x => (x.finanziamentoId, (int)x.anno));
-        // saldo contabile dei conti di debito nell'anno (senza chiusure) e, per l'anno prima, come proposta di stock
-        var saldi = (await c.QueryAsync<(string conto, int anno, decimal saldo, decimal saldoApertura)>(@"SELECT r.conto, m.anno, SUM(r.avere - r.dare),
+        // saldo contabile dei conti di debito nell'anno (senza chiusure) e, per l'anno prima, come proposta di stock;
+        // le righe sul conto del piano precedente contano sul conto nuovo del raccordo (berp.RaccordoConti)
+        var saldi = (await c.QueryAsync<(string conto, int anno, decimal saldo, decimal saldoApertura)>(@"SELECT COALESCE(rc.codiceNuovo, r.conto), m.anno, SUM(r.avere - r.dare),
                 SUM(CASE WHEN m.causaleCodice = '25' THEN r.avere - r.dare ELSE 0 END)
-            FROM berp.MovimentiRighe r JOIN berp.Movimenti m ON m.id = r.movimentoId
-            WHERE m.anno IN (@anno, @prec) AND r.conto IN (SELECT k.codice FROM berp.Finanziamenti f JOIN berp.Conti k ON k.id = f.contoDebitoId)
+            FROM berp.MovimentiRighe r JOIN berp.Movimenti m ON m.id = r.movimentoId LEFT JOIN berp.RaccordoConti rc ON rc.codiceVecchio = r.conto
+            WHERE m.anno IN (@anno, @prec) AND COALESCE(rc.codiceNuovo, r.conto) IN (SELECT k.codice FROM berp.Finanziamenti f JOIN berp.Conti k ON k.id = f.contoDebitoId)
               AND m.causaleCodice NOT IN (SELECT codice FROM berp.Causali WHERE tipo = 'CH')
-            GROUP BY r.conto, m.anno", new { anno, prec = anno - 1 })).ToDictionary(x => (x.conto, x.anno));
+            GROUP BY COALESCE(rc.codiceNuovo, r.conto), m.anno", new { anno, prec = anno - 1 })).ToDictionary(x => (x.conto, x.anno));
         var piano = (await c.QueryAsync<(string rif, DateTime mese, decimal importo, int? finanziamentoId, string? fonte)>("SELECT rif, mese, importo, finanziamentoId, fonte FROM berp.FinanziamentiPiano")).ToList();
         var inizioRicerca = anno == DateTime.Today.Year ? new DateTime(anno, DateTime.Today.Month, 1) : new DateTime(anno, 1, 1);
         static decimal Effetto(string tipo, decimal cap) => tipo is "EROGAZIONE" or "RETTIFICA" ? cap : -cap;

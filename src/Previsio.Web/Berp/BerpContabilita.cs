@@ -124,9 +124,12 @@ public static class BerpContabilita
         var causale = await c.QueryFirstOrDefaultAsync<(string codice, string descrizione)>("SELECT codice, descrizione FROM berp.Causali WHERE id = @id", new { id = B.I(m, "causaleId") }, tx);
         if (causale.codice is null) throw new ErroreBerp("Indicare la causale.");
         var conti = (await c.QueryAsync<(int id, string codice, bool movimentabile, bool attivo)>("SELECT id, codice, movimentabile, attivo FROM berp.Conti", transaction: tx)).ToDictionary(x => x.id);
+        // dall'esercizio del piano dei conti nuovo un conto del piano precedente diventa il suo conto nuovo (berp.RaccordoConti)
+        var traduzioni = await Previsio.Core.Berp.PianoConti.TraduzioniAsync(c, tx, dr.Year);
+        int ContoId(JsonElement r) { var id = B.I(r, "contoId")!.Value; return traduzioni.TryGetValue(id, out var n) ? n : id; }
         foreach (var r in righe)
         {
-            if (!conti.TryGetValue(B.I(r, "contoId")!.Value, out var k)) throw new ErroreBerp("Conto inesistente.");
+            if (!conti.TryGetValue(ContoId(r), out var k)) throw new ErroreBerp("Conto inesistente.");
             if (!k.movimentabile || !k.attivo) throw new ErroreBerp($"Il conto {k.codice} non è movimentabile.");
         }
         var id = await c.ExecuteScalarAsync<int>("SELECT COALESCE(MAX(id), 0) + 1 FROM berp.Movimenti WITH (UPDLOCK, HOLDLOCK)", transaction: tx);
@@ -145,7 +148,7 @@ public static class BerpContabilita
         var n = 0;
         foreach (var r in righe)
             await c.ExecuteAsync("INSERT INTO berp.MovimentiRighe (movimentoId, riga, conto, anagraficaId, dare, avere, descrizione) VALUES (@id, @n, @conto, @ana, @dare, @avere, @descr)",
-                new { id, n = ++n, conto = conti[B.I(r, "contoId")!.Value].codice, ana = B.I(r, "anagraficaId"), dare = B.R2(B.D(r, "dare")), avere = B.R2(B.D(r, "avere")), descr = B.S(r, "descrizione") }, tx);
+                new { id, n = ++n, conto = conti[ContoId(r)].codice, ana = B.I(r, "anagraficaId"), dare = B.R2(B.D(r, "dare")), avere = B.R2(B.D(r, "avere")), descr = B.S(r, "descrizione") }, tx);
         if (m.TryGetProperty("iva", out var iva) && iva.ValueKind == JsonValueKind.Array)
         {
             var reg = await c.QueryFirstOrDefaultAsync<(string codice, string tipo)>("SELECT codice, tipo FROM berp.RegistriIva WHERE id = @id", new { id = B.I(m, "registroIVAId") }, tx);
