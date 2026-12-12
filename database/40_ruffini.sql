@@ -91,3 +91,14 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_RuffiniTentativi_Studente' AND object_id = OBJECT_ID(N'ruffini.Tentativi'))
 CREATE INDEX IX_RuffiniTentativi_Studente ON ruffini.Tentativi (studente, materialeId, iniziatoIl);
 GO
+
+/* Audio (lezioni registrate, .m4a ecc.): il browser manda il file a fette da 20 MB, una riga per fetta con lo stesso gruppo
+   (parte 1..parti, la riga della parte 1 rappresenta il file). La trascrizione (Whisper sul server) e gli appunti ordinati
+   scritti da Claude si salvano sulla parte 1, così "Rigenera domande" non trascrive di nuovo. */
+IF COL_LENGTH(N'ruffini.Pagine', N'gruppo') IS NULL ALTER TABLE ruffini.Pagine ADD gruppo VARCHAR(40) NULL;
+IF COL_LENGTH(N'ruffini.Pagine', N'parte') IS NULL ALTER TABLE ruffini.Pagine ADD parte INT NULL;
+IF COL_LENGTH(N'ruffini.Pagine', N'parti') IS NULL ALTER TABLE ruffini.Pagine ADD parti INT NULL;
+IF COL_LENGTH(N'ruffini.Pagine', N'trascrizione') IS NULL ALTER TABLE ruffini.Pagine ADD trascrizione NVARCHAR(MAX) NULL;
+IF COL_LENGTH(N'ruffini.Pagine', N'appunti') IS NULL ALTER TABLE ruffini.Pagine ADD appunti NVARCHAR(MAX) NULL;
+IF COL_LENGTH(N'ruffini.Pagine', N'durataSecondi') IS NULL ALTER TABLE ruffini.Pagine ADD durataSecondi INT NULL;
+GO
