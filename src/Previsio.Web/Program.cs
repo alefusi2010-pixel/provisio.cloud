@@ -24,6 +24,7 @@ builder.Services.AddSingleton<IOperazioniIfm, SqlOperazioniIfm>();
 builder.Services.AddSingleton<ITesoreriaIfm, SqlTesoreriaIfm>();
 builder.Services.AddSingleton<IDatiIfm, SqlDatiIfm>();
 builder.Services.AddSingleton<RuffiniClaude>();
+builder.Services.AddSingleton<RuffiniAudio>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

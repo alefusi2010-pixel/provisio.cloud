@@ -173,6 +173,14 @@ Console.WriteLine("Diario Ruffini");
     var pulite = Previsio.Web.Ruffini.RuffiniLogica.Pulisci(new Previsio.Web.Ruffini.RuffiniLogica.Domanda?[] { new("Perché?", "Perché sì", null!, null), new("", "x", [], null), null });
     Verifica("domande incomplete scartate", pulite.Count == 1 && pulite[0].k.Length == 0);
     Verifica("stato: ultimo test decide", Previsio.Web.Ruffini.RuffiniLogica.StatoStudente(new[] { (new DateTime(2026, 1, 2), false), (new DateTime(2026, 1, 1), true) }) == "DA_RIPETERE");
+    Verifica("audio: .m4a riconosciuto anche senza tipo", Previsio.Web.Ruffini.RuffiniAudio.TipoAudio("", "Lezione 3.M4A") == "audio/mp4"
+        && Previsio.Web.Ruffini.RuffiniAudio.TipoAudio("audio/x-m4a", "x") == "audio/x-m4a" && Previsio.Web.Ruffini.RuffiniAudio.TipoAudio("application/pdf", "a.pdf") is null);
+    var docx = Previsio.Web.Ruffini.RuffiniDocumento.Word("Storia · prova", "--- Lezione registrata: a.m4a ---\n## Titolo\n- punto\ntesto");
+    using (var z = new System.IO.Compression.ZipArchive(new MemoryStream(docx)))
+    {
+        var xml = new StreamReader(z.GetEntry("word/document.xml")!.Open()).ReadToEnd();
+        Verifica("documento Word del testo di studio", xml.Contains("Lezione registrata: a.m4a") && xml.Contains("• punto") && xml.Contains("Storia · prova"));
+    }
 }
 
 Console.WriteLine("Esercizio storico da file");

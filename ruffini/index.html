@@ -99,6 +99,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 .mat{border:1px solid var(--line);border-top:6px solid var(--c);border-radius:14px;padding:14px;background:var(--card);display:flex;flex-direction:column;gap:8px}
 .thumbs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
 .thumbs .pdf{display:flex;align-items:center;justify-content:center;height:76px;width:58px;border-radius:6px;border:1px solid var(--line);background:var(--paper);font:800 13px Outfit,sans-serif;color:var(--red);text-decoration:none;flex:none}
+.audio{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .thumbs img{height:76px;width:auto;border-radius:6px;border:1px solid var(--line);flex:none}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
 .status{font-size:14px;color:var(--pen);font-weight:700}
@@ -215,15 +216,16 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 
     <div id="s-mat" hidden>
       <form class="panel" id="matForm" style="margin-bottom:24px">
-        <h2>Carica pagine scannerizzate</h2>
+        <h2>Carica pagine scannerizzate o lezioni registrate</h2>
         <div class="row">
           <label>Materia<select id="mMat" required></select></label>
           <label>Titolo<input id="mTit" required placeholder="es. Cap. 7 La parabola"></label>
           <label>Collega a una data<select id="mEv"></select></label>
         </div>
-        <div class="row"><label>Scansioni (foto JPG/PNG o PDF fino a 25 MB, anche più file)<input type="file" id="mFiles" accept="image/*,application/pdf" multiple required></label></div>
+        <div class="row"><label>Scansioni (foto JPG/PNG o PDF fino a 25 MB) o audio delle lezioni (M4A, MP3, WAV fino a 600 MB), anche più file<input type="file" id="mFiles" accept="image/*,application/pdf,audio/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.caf" multiple required></label></div>
         <p class="status" id="mStatus"></p>
-        <button class="btn pri" type="submit" id="mSave">Carica pagine</button>
+        <p class="small muted">L'audio viene trascritto sul server e Claude ne ricava appunti ordinati: le domande del test nascono da scansioni e appunti insieme. Un'ora di lezione può richiedere 15-40 minuti.</p>
+        <button class="btn pri" type="submit" id="mSave">Carica</button>
       </form>
       <div class="mats" id="matList"></div>
     </div>
@@ -234,6 +236,6 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
   </section>
 </main>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

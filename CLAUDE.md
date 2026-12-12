@@ -28,6 +28,11 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   (scritture solo dalla stessa origine), tabelle nello schema `ruffini` (`database/40_ruffini.sql`), scansioni salvate nel database.
   Claude (SDK `Anthropic`, modello `claude-opus-5-5`, chiave `Ruffini:ChiaveApi` o `Assistente:ChiaveApi` nella configurazione del server) trascrive le scansioni,
   prepara 30 domande per materiale e corregge i test da 20 in background; con 60% o meno il test va ripetuto. "Elimina" imposta `eliminato = 1`.
+  Lezioni registrate (.m4a, .mp3, .wav…, scelta di paolo): il browser manda l'audio a fette da 20 MB (`gruppo`, `parte`, `parti` in `ruffini.Pagine`, max 600 MB),
+  alla preparazione `RuffiniAudio` lo trascrive sul server con ffmpeg + Whisper (Whisper.net, modello `ggml-small.bin`, una trascrizione per volta)
+  e `RuffiniClaude.AppuntiAsync` ne fa appunti ordinati; trascrizione e appunti restano sulla parte 1 (non si ritrascrive). ffmpeg e modello li scarica
+  `deploy/aggiorna.ps1` in `C:\Previsio\strumenti` (`Ruffini:Ffmpeg`, `Ruffini:ModelloAudio`, `Ruffini:ThreadAudio` per cambiarli).
+  `GET /RUFFINI/api/materiali/{id}/documento` dà il testo di studio in Word (`RuffiniDocumento`).
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`, `prospetto-dati`.
   `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: il comando fa solo la simulazione.

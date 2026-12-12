@@ -89,13 +89,34 @@ public sealed class RuffiniClaude
         return ChiediAsync(c, Effort.Low, ct);
     }
 
+    /// <summary>
+    /// Trasforma la trascrizione automatica di una lezione registrata in appunti di studio ordinati, completi e fedeli.
+    /// </summary>
+    public Task<string> AppuntiAsync(string trascrizione, string materia, string titolo, string nomeFile, CancellationToken ct) =>
+        ChiediAsync([new TextBlockParam { Text = $"""
+            Questa è la trascrizione automatica (con gli orari tra parentesi quadre) della lezione registrata "{nomeFile}" di {NomeMateria(materia)}
+            per la terza classe del liceo scientifico, argomento "{titolo}". La trascrizione può contenere errori di riconoscimento, ripetizioni,
+            frasi spezzate, interruzioni e parti non legate alla lezione (appello, chiacchiere, rumori).
+
+            Scrivi gli APPUNTI DI STUDIO della lezione in italiano, da usare per ripassare e per preparare domande di verifica:
+            - fedeli a quello che ha spiegato il docente: non aggiungere argomenti che nella lezione non ci sono;
+            - completi: definizioni, concetti, date, nomi, opere, formule (in notazione leggibile, es. x^2), esempi, esercizi svolti e collegamenti fatti in classe;
+            - ordinati per argomento con titoletti brevi ("## ...") ed elenchi puntati dove servono; correggi le parole riconosciute male quando il contesto lo rende chiaro;
+            - alla fine di ogni sezione indica tra parentesi il minuto della registrazione da cui proviene (es. "(min 12)");
+            - se il docente ha detto che qualcosa sarà nella verifica o all'interrogazione, o ha assegnato compiti, mettilo in una sezione finale "## Indicazioni del docente".
+            Non aggiungere commenti tuoi prima o dopo gli appunti.
+
+            TRASCRIZIONE:
+            {trascrizione}
+            """ }], Effort.Medium, ct);
+
     /// <summary>Prepara n domande complesse dal testo trascritto, evitando quelle già fatte.</summary>
     public async Task<List<Domanda>> DomandeAsync(string testo, string materia, int n, IReadOnlyList<string> daEvitare, CancellationToken ct)
     {
         var evita = daEvitare.Count > 0 ? "Non ripetere né riformulare queste domande già preparate: " + JsonSerializer.Serialize(daEvitare) + "\n" : "";
         var r = await ChiediAsync([new TextBlockParam { Text = $"""
-            Sei un docente esperto di {NomeMateria(materia)} al liceo scientifico italiano (classe terza). Sulla base ESCLUSIVAMENTE del materiale qui sotto, scrivi {n} domande COMPLESSE da interrogazione o verifica: non domande di semplice memoria, ma domande che richiedono di spiegare, collegare concetti, confrontare, motivare, applicare a un caso o risolvere un esercizio (per le materie scientifiche includi problemi con calcoli). Varia le parti del materiale coperte.
-            {evita}Per ogni domanda dai la risposta corretta completa ma concisa (massimo 120 parole), da 2 a 4 punti chiave che una buona risposta deve contenere e il numero di pagina di riferimento se presente.
+            Sei un docente esperto di {NomeMateria(materia)} al liceo scientifico italiano (classe terza). Il materiale può contenere sia testo di libri o appunti scannerizzati sia appunti di lezioni registrate. Sulla base ESCLUSIVAMENTE del materiale qui sotto, scrivi {n} domande COMPLESSE da interrogazione o verifica: non domande di semplice memoria, ma domande che richiedono di spiegare, collegare concetti, confrontare, motivare, applicare a un caso o risolvere un esercizio (per le materie scientifiche includi problemi con calcoli). Varia le parti del materiale coperte.
+            {evita}Per ogni domanda dai la risposta corretta completa ma concisa (massimo 120 parole), da 2 a 4 punti chiave che una buona risposta deve contenere e il riferimento (numero di pagina, oppure nome della lezione registrata e minuto) se presente.
             Rispondi SOLO con un array JSON di oggetti {"{"}"q":"domanda","a":"risposta corretta","k":["punto chiave"],"p":"pagina"{"}"}.
 
             MATERIALE:

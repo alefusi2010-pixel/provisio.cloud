@@ -14,6 +14,8 @@ public static class RuffiniApi
 {
     public const string Url = "/RUFFINI";
     const long MaxFile = 25L * 1024 * 1024;
+    /// <summary>Un file audio arriva a fette (il limite di IIS e Cloudflare per richiesta è più basso): al massimo 600 MB in tutto.</summary>
+    const int MaxParti = 30;
     static readonly string[] TipiAmmessi = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
     /// <summary>Preparazioni e correzioni in corso in questo processo (con il modo di fermarle).</summary>
     static readonly ConcurrentDictionary<int, CancellationTokenSource> InLavorazione = new(), InCorrezione = new();
@@ -76,7 +78,10 @@ public static class RuffiniApi
             var m = await c.QueryAsync(@"SELECT m.id, m.materia, m.titolo, m.eventoId, m.stato, m.avanzamento, m.errore, m.creatoIl, m.preparatoIl,
                     CASE WHEN m.domande IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM OPENJSON(m.domande)) END AS nDomande,
                     (SELECT STRING_AGG(CONCAT(p.id, ':', p.tipoContenuto), ',') WITHIN GROUP (ORDER BY p.ordine)
-                       FROM ruffini.Pagine p WHERE p.materialeId = m.id AND p.eliminato = 0) AS pagine
+                       FROM ruffini.Pagine p WHERE p.materialeId = m.id AND p.eliminato = 0 AND ISNULL(p.parte, 1) = 1) AS pagine,
+                (SELECT STRING_AGG(CONCAT(p.id, ':', ISNULL(p.durataSecondi, 0), ':', CASE WHEN p.appunti IS NULL THEN 0 ELSE 1 END, ':',
+                        REPLACE(REPLACE(ISNULL(p.nomeFile, ''), ',', ' '), ':', ' ')), ',') WITHIN GROUP (ORDER BY p.ordine)
+                       FROM ruffini.Pagine p WHERE p.materialeId = m.id AND p.eliminato = 0 AND p.parte = 1 AND p.tipoContenuto LIKE 'audio/%') AS audio
                 FROM ruffini.Materiali m WHERE m.eliminato = 0 ORDER BY m.creatoIl DESC");
             return Results.Json(m);
         });
@@ -97,22 +102,53 @@ public static class RuffiniApi
             if (f is null || f.Length == 0) return Errore("Manca il file.");
             if (f.Length > MaxFile) return Errore("Il file supera 25 MB: dividilo in più parti.");
             var tipo = f.ContentType.ToLowerInvariant();
-            if (!TipiAmmessi.Contains(tipo)) return Errore("Sono ammessi solo immagini (JPG, PNG) e PDF.");
+            var nome = Path.GetFileName(form["nome"].FirstOrDefault() is { Length: > 0 } n ? n : f.FileName);
+            var audio = RuffiniAudio.TipoAudio(tipo, nome);
+            if (audio is null && !TipiAmmessi.Contains(tipo)) return Errore("Sono ammessi immagini (JPG, PNG), PDF e audio (M4A, MP3, WAV).");
+            string? gruppo = null; int? parte = null, parti = null;
+            if (audio is not null)
+            {
+                // fetta k di n dello stesso file audio: il browser manda gruppo, parte e parti
+                gruppo = form["gruppo"].FirstOrDefault() is { Length: > 0 and <= 40 } g && g.All(ch => char.IsLetterOrDigit(ch) || ch == '-') ? g : Guid.NewGuid().ToString("N");
+                parte = int.TryParse(form["parte"], out var k) ? k : 1;
+                parti = int.TryParse(form["parti"], out var tot) ? tot : 1;
+                if (parti is < 1 or > MaxParti || parte < 1 || parte > parti) return Errore("L'audio supera 600 MB: dividilo in più file.");
+                tipo = audio;
+            }
             using var ms = new MemoryStream();
             await f.CopyToAsync(ms);
             using var c = await db.ApriAsync();
             if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ruffini.Materiali WHERE id = @id AND eliminato = 0", new { id }) == 0) return Errore("Materiale non trovato.", 404);
-            var pid = await c.ExecuteScalarAsync<int>(@"INSERT INTO ruffini.Pagine (materialeId, ordine, nomeFile, tipoContenuto, dimensione, dati) OUTPUT INSERTED.id
-                VALUES (@id, (SELECT ISNULL(MAX(ordine), 0) + 1 FROM ruffini.Pagine WHERE materialeId = @id), @nome, @tipo, @dim, @dati)",
-                new { id, nome = Path.GetFileName(f.FileName), tipo, dim = (int)ms.Length, dati = ms.ToArray() });
+            if (gruppo is not null && await c.ExecuteScalarAsync<int?>("SELECT TOP 1 id FROM ruffini.Pagine WHERE materialeId = @id AND gruppo = @gruppo AND parte = @parte AND eliminato = 0",
+                    new { id, gruppo, parte }) is { } gia)
+                return Results.Json(new { id = gia }); // fetta già arrivata (nuovo tentativo dopo un errore di rete)
+            var pid = await c.ExecuteScalarAsync<int>(@"INSERT INTO ruffini.Pagine (materialeId, ordine, nomeFile, tipoContenuto, dimensione, dati, gruppo, parte, parti) OUTPUT INSERTED.id
+                VALUES (@id, (SELECT ISNULL(MAX(ordine), 0) + 1 FROM ruffini.Pagine WHERE materialeId = @id), @nome, @tipo, @dim, @dati, @gruppo, @parte, @parti)",
+                new { id, nome, tipo, dim = (int)ms.Length, dati = ms.ToArray(), gruppo, parte, parti });
             return Results.Json(new { id = pid });
         }).DisableAntiforgery();
         api.MapGet("/pagine/{id:int}", async (int id, Db db) =>
         {
             using var c = await db.ApriAsync();
-            var p = await c.QueryFirstOrDefaultAsync<(string tipoContenuto, byte[] dati)>(
-                "SELECT tipoContenuto, dati FROM ruffini.Pagine WHERE id = @id AND eliminato = 0", new { id });
-            return p.dati is null ? Results.NotFound() : Results.File(p.dati, p.tipoContenuto);
+            var p = await c.QueryFirstOrDefaultAsync<(string tipoContenuto, byte[] dati, int materialeId, string? gruppo, string? nomeFile)>(
+                "SELECT tipoContenuto, dati, materialeId, gruppo, nomeFile FROM ruffini.Pagine WHERE id = @id AND eliminato = 0", new { id });
+            if (p.dati is null) return Results.NotFound();
+            if (p.gruppo is null) return Results.File(p.dati, p.tipoContenuto);
+            // audio a fette: si riascolta il file intero
+            var intero = await AudioInteroAsync(c, p.materialeId, p.gruppo);
+            return Results.File(intero, p.tipoContenuto, enableRangeProcessing: true);
+        });
+        // testo di studio del materiale (trascrizione delle scansioni e appunti delle lezioni registrate) come documento Word
+        api.MapGet("/materiali/{id:int}/documento", async (int id, Db db) =>
+        {
+            using var c = await db.ApriAsync();
+            var m = await c.QueryFirstOrDefaultAsync<(string materia, string titolo, string? testo)>(
+                "SELECT materia, titolo, testo FROM ruffini.Materiali WHERE id = @id AND eliminato = 0", new { id });
+            if (m.titolo is null) return Errore("Materiale non trovato.", 404);
+            if (string.IsNullOrWhiteSpace(m.testo)) return Errore("Il testo sarà pronto dopo «Prepara le domande».");
+            var nomeFile = string.Concat($"{NomeMateria(m.materia)} - {m.titolo}".Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)) + ".docx";
+            return Results.File(RuffiniDocumento.Word($"{NomeMateria(m.materia)} · {m.titolo}", m.testo),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", nomeFile);
         });
         api.MapGet("/materiali/{id:int}/domande", async (int id, Db db) =>
         {
@@ -120,16 +156,20 @@ public static class RuffiniApi
             var d = await c.ExecuteScalarAsync<string?>("SELECT domande FROM ruffini.Materiali WHERE id = @id", new { id });
             return Results.Text(d ?? "[]", "application/json; charset=utf-8");
         });
-        api.MapPost("/materiali/{id:int}/prepara", async (int id, Db db, RuffiniClaude claude, ILoggerFactory log) =>
+        api.MapPost("/materiali/{id:int}/prepara", async (int id, Db db, RuffiniClaude claude, RuffiniAudio audioSrv, ILoggerFactory log) =>
         {
             if (!claude.Configurato) return Errore("Sul server manca la chiave di Claude: va aggiunta in C:\\Previsio\\config\\appsettings.Production.json (Ruffini:ChiaveApi).");
             using var c = await db.ApriAsync();
             if (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM ruffini.Pagine WHERE materialeId = @id AND eliminato = 0", new { id }) == 0)
                 return Errore("Carica prima le pagine da studiare.");
-            var stop = new CancellationTokenSource(TimeSpan.FromMinutes(40));
+            // l'audio da trascrivere allunga la preparazione: 40 minuti più 3 minuti per ogni fetta da 20 MB ancora da trascrivere
+            var fette = await c.ExecuteScalarAsync<int>(@"SELECT COUNT(*) FROM ruffini.Pagine p WHERE p.materialeId = @id AND p.eliminato = 0 AND p.gruppo IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM ruffini.Pagine q WHERE q.materialeId = p.materialeId AND q.gruppo = p.gruppo AND q.parte = 1 AND q.appunti IS NOT NULL)", new { id });
+            if (fette > 0 && audioSrv.Mancante() is { } manca) return Errore(manca);
+            var stop = new CancellationTokenSource(TimeSpan.FromMinutes(40 + 3 * fette));
             if (!InLavorazione.TryAdd(id, stop)) { stop.Dispose(); return Errore("La preparazione è già in corso."); }
             await c.ExecuteAsync("UPDATE ruffini.Materiali SET stato = 'IN_PREPARAZIONE', avanzamento = N'In coda…', errore = NULL WHERE id = @id", new { id });
-            _ = Task.Run(() => PreparaAsync(id, db, claude, log.CreateLogger("Ruffini"), stop));
+            _ = Task.Run(() => PreparaAsync(id, db, claude, audioSrv, log.CreateLogger("Ruffini"), stop));
             return Results.Json(new { });
         });
         api.MapPost("/materiali/{id:int}/ferma", async (int id, Db db) =>
@@ -138,6 +178,14 @@ public static class RuffiniApi
             using var c = await db.ApriAsync();
             await c.ExecuteAsync(@"UPDATE ruffini.Materiali SET stato = CASE WHEN domande IS NULL THEN 'ERRORE' ELSE 'PRONTO' END, avanzamento = NULL, errore = @e
                 WHERE id = @id AND stato = 'IN_PREPARAZIONE'", new { id, e = Interrotta });
+            return Results.Json(new { });
+        });
+        // toglie un file dal materiale (per l'audio tutte le sue fette): eliminato = 1, niente si cancella davvero
+        api.MapPost("/pagine/{id:int}/elimina", async (int id, Db db) =>
+        {
+            using var c = await db.ApriAsync();
+            await c.ExecuteAsync(@"UPDATE p SET eliminato = 1 FROM ruffini.Pagine p JOIN ruffini.Pagine x ON x.id = @id
+                WHERE p.id = @id OR (x.gruppo IS NOT NULL AND p.materialeId = x.materialeId AND p.gruppo = x.gruppo)", new { id });
             return Results.Json(new { });
         });
         api.MapPost("/materiali/{id:int}/elimina", async (int id, Db db) =>
@@ -202,6 +250,17 @@ public static class RuffiniApi
         });
     }
 
+    /// <summary>Rimette insieme le fette di un file audio.</summary>
+    static async Task<byte[]> AudioInteroAsync(System.Data.IDbConnection c, int materialeId, string gruppo)
+    {
+        using var ms = new MemoryStream();
+        foreach (var d in await c.QueryAsync<byte[]>(@"SELECT dati FROM ruffini.Pagine p WHERE materialeId = @materialeId AND gruppo = @gruppo AND eliminato = 0
+                AND id = (SELECT MIN(id) FROM ruffini.Pagine q WHERE q.materialeId = p.materialeId AND q.gruppo = p.gruppo AND q.parte = p.parte AND q.eliminato = 0)
+                ORDER BY parte", new { materialeId, gruppo }))
+            ms.Write(d);
+        return ms.ToArray();
+    }
+
     static string? Valida(EventoIn e)
     {
         if (e.data is null) return "La data è obbligatoria.";
@@ -217,7 +276,7 @@ public static class RuffiniApi
     };
 
     /// <summary>Trascrive le scansioni (5 immagini o 1 PDF per volta) e prepara 30 domande in due giri da 15.</summary>
-    static async Task PreparaAsync(int id, Db db, RuffiniClaude claude, ILogger log, CancellationTokenSource ct)
+    static async Task PreparaAsync(int id, Db db, RuffiniClaude claude, RuffiniAudio audioSrv, ILogger log, CancellationTokenSource ct)
     {
         async Task Avanza(string s)
         {
@@ -228,10 +287,15 @@ public static class RuffiniApi
         {
             (string materia, string titolo) m;
             List<(int id, string tipo)> pagine;
+            List<(int id, string? nome, string gruppo, int parti, string? appunti)> audio;
+            string? argomento;
             using (var c = await db.ApriAsync())
             {
                 m = await c.QueryFirstAsync<(string, string)>("SELECT materia, titolo FROM ruffini.Materiali WHERE id = @id", new { id });
-                pagine = (await c.QueryAsync<(int, string)>("SELECT id, tipoContenuto FROM ruffini.Pagine WHERE materialeId = @id AND eliminato = 0 ORDER BY ordine", new { id })).ToList();
+                argomento = await c.ExecuteScalarAsync<string?>(@"SELECT e.argomento FROM ruffini.Materiali m JOIN ruffini.Eventi e ON e.id = m.eventoId WHERE m.id = @id", new { id });
+                pagine = (await c.QueryAsync<(int, string)>("SELECT id, tipoContenuto FROM ruffini.Pagine WHERE materialeId = @id AND eliminato = 0 AND gruppo IS NULL ORDER BY ordine", new { id })).ToList();
+                audio = (await c.QueryAsync<(int, string?, string, int, string?)>(@"SELECT id, nomeFile, gruppo, parti, appunti FROM ruffini.Pagine
+                    WHERE materialeId = @id AND eliminato = 0 AND gruppo IS NOT NULL AND parte = 1 ORDER BY ordine", new { id })).ToList();
             }
             // gruppi: ogni PDF da solo, le immagini a 5 per volta
             var gruppi = new List<List<(int id, string tipo)>>();
@@ -252,6 +316,31 @@ public static class RuffiniApi
                 var intervallo = gruppi[g][0].tipo == "application/pdf" ? $"file {fatte + 1}, PDF" : $"immagini {fatte + 1}-{fatte + file.Count}";
                 testo.AppendLine(await claude.TrascriviAsync(file, m.materia, m.titolo, intervallo, ct.Token));
                 fatte += file.Count;
+            }
+            // lezioni registrate: Whisper trascrive sul server, Claude ne fa appunti ordinati; entrambi restano salvati sulla parte 1
+            foreach (var au in audio)
+            {
+                var nome = au.nome ?? "audio";
+                var appunti = au.appunti;
+                if (appunti is null)
+                {
+                    byte[] dati;
+                    int arrivate;
+                    using (var c = await db.ApriAsync())
+                    {
+                        arrivate = await c.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT parte) FROM ruffini.Pagine WHERE materialeId = @id AND gruppo = @g AND eliminato = 0", new { id, g = au.gruppo });
+                        dati = await AudioInteroAsync(c, id, au.gruppo);
+                    }
+                    if (arrivate < au.parti) throw new InvalidOperationException($"L'audio «{nome}» non è arrivato tutto ({arrivate} parti di {au.parti}): eliminalo e caricalo di nuovo.");
+                    var tr = await audioSrv.TrascriviAsync(dati, nome, argomento ?? m.titolo, Avanza, ct.Token);
+                    using (var c = await db.ApriAsync())
+                        await c.ExecuteAsync("UPDATE ruffini.Pagine SET trascrizione = @t, durataSecondi = @s WHERE id = @pid", new { pid = au.id, t = tr.testo, s = tr.secondi });
+                    await Avanza($"Scrivo gli appunti della lezione «{nome}»…");
+                    appunti = await claude.AppuntiAsync(tr.testo, m.materia, m.titolo, nome, ct.Token);
+                    using (var c = await db.ApriAsync())
+                        await c.ExecuteAsync("UPDATE ruffini.Pagine SET appunti = @appunti WHERE id = @pid", new { pid = au.id, appunti });
+                }
+                testo.AppendLine($"--- Lezione registrata: {nome} ---").AppendLine(appunti);
             }
             var tutto = testo.ToString();
             await Avanza("Preparo le domande (1 di 2)…");
