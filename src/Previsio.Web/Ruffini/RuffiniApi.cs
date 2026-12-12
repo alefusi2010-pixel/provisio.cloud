@@ -138,6 +138,13 @@ public static class RuffiniApi
             var intero = await AudioInteroAsync(c, p.materialeId, p.gruppo);
             return Results.File(intero, p.tipoContenuto, enableRangeProcessing: true);
         });
+        // lo stesso testo di studio da leggere nella pagina
+        api.MapGet("/materiali/{id:int}/testo", async (int id, Db db) =>
+        {
+            using var c = await db.ApriAsync();
+            var t = await c.ExecuteScalarAsync<string?>("SELECT testo FROM ruffini.Materiali WHERE id = @id AND eliminato = 0", new { id });
+            return Results.Text(t ?? "", "text/plain; charset=utf-8");
+        });
         // testo di studio del materiale (trascrizione delle scansioni e appunti delle lezioni registrate) come documento Word
         api.MapGet("/materiali/{id:int}/documento", async (int id, Db db) =>
         {

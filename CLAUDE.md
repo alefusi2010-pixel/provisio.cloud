@@ -32,7 +32,7 @@ su IIS, VPS Windows OVH, database SQL Server Express `Previsio` con gli schemi `
   alla preparazione `RuffiniAudio` lo trascrive sul server con ffmpeg + Whisper (Whisper.net, modello `ggml-small.bin`, una trascrizione per volta)
   e `RuffiniClaude.AppuntiAsync` ne fa appunti ordinati; trascrizione e appunti restano sulla parte 1 (non si ritrascrive). ffmpeg e modello li scarica
   `deploy/aggiorna.ps1` in `C:\Previsio\strumenti` (`Ruffini:Ffmpeg`, `Ruffini:ModelloAudio`, `Ruffini:ThreadAudio` per cambiarli).
-  `GET /RUFFINI/api/materiali/{id}/documento` dà il testo di studio in Word (`RuffiniDocumento`).
+  `GET /RUFFINI/api/materiali/{id}/documento` dà il testo di studio in Word (`RuffiniDocumento`); lo stesso testo (`.../testo`) si legge nella pagina con «Leggi il riepilogo di studio» (`riepilogoBox`/`riepilogoHtml` in `app.js`), nei test dello studente e nel back office.
 - `src/Previsio.Web/Accesso.cs`: login a cookie, ruoli ADMIN / CONTABILE / LETTURA, utenti in `previsio.Utenti`.
 - `src/Previsio.Importer`: `backup`, `db-init`, `utente`, `berp-dati`, `ifm-copia`, `ifm-dati`, `incassi`, `news`, `prospetto-dati`.
   `incassi --file … --simulazione [--banca …] [--banca-carte …] [--conto-cassa …]` (logica in `src/Previsio.Core/Berp/IncassiFatture.cs`) abbina un CSV di fatture pagate alle fatture attive e scrive un report: il comando fa solo la simulazione.

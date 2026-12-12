@@ -129,6 +129,7 @@ function renderTests(){
   v.innerHTML=`<h2>I miei test</h2>${nome}<p class="muted">Ogni test ha ${NQ} domande aperte sulle pagine da studiare. Con un punteggio pari o inferiore al ${PASS}% il test va ripetuto.</p><div class="mats">${ready.map(m=>{const st=statoMat(m.id),ev=evById[m.eventoId],n=storico.filter(x=>x.materialeId===m.id).length,np=(m.pagine||"").split(",").filter(Boolean).length;
     return `<div class="mat" style="--c:${matOf(m.materia).c}"><div><b style="font-family:Outfit">${esc(matOf(m.materia).n)}</b> <span class="tag ${st.k}">${esc(st.l)}</span></div><h3>${esc(m.titolo)}</h3>
     <div class="small muted">${ev?esc((ev.tipo==="verifica"?"Verifica":"Interrogazione")+" del "+fmtShort(ev.data)):"Nessuna data collegata"} · ${np} file · ${n} tentativi</div>
+    ${riepilogoBox(m)}
     <div class="acts"><button class="btn ${st.k==="ko"?"red":"pri"}" data-start="${m.id}">${st.k==="todo"?"Inizia il test":st.k==="ko"?"Ripeti il test (obbligatorio)":"Rifai il test"}</button></div></div>`}).join("")}</div>
     ${storico.length?`<div class="panel" style="margin-top:24px"><h3>Storico</h3><div class="scroll"><table><thead><tr><th>Data</th><th>Test</th><th>Punteggio</th><th>Esito</th><th></th></tr></thead><tbody>${storico.map(t=>`<tr><td class="n">${esc(fmtTs(t.iniziatoIl))}</td><td>${esc(matOf(t.materia).n)}: ${esc(t.titolo)}</td><td class="n">${t.percentuale}%</td><td>${t.superato?'<span class="tag ok">Superato</span>':'<span class="tag ko">Da ripetere</span>'}</td><td><button class="btn sm" data-vedi="${t.id}">Correzione</button></td></tr>`).join("")}</tbody></table></div></div>`:""}`;
   bindName();
@@ -248,6 +249,20 @@ async function uploadAudio(mid,f,prog){
     for(let t=1;;t++){try{await api("materiali/"+mid+"/pagine",{method:"POST",body:fd});break}catch(e){if(t>=3)throw e;await new Promise(r=>setTimeout(r,2000*t))}}
     prog(Math.round(k*100/parti))}
 }
+// riepilogo di studio (scansioni trascritte + appunti delle lezioni) da leggere nella pagina: titoli "##"/"--- x ---", elenchi "- ", grassetto "**"
+function riepilogoBox(m){return m.stato==="PRONTO"?`<details class="rie" data-rie="${m.id}"><summary>📖 Leggi il riepilogo di studio</summary><div class="rie-t" id="rie-${m.id}"><p class="muted">Carico…</p></div><div class="small"><a href="${BASE}api/materiali/${m.id}/documento">Scarica in Word</a></div></details>`:""}
+function riepilogoHtml(t){
+  const inl=x=>esc(x).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");let h="",ul=false;const chiudi=()=>{if(ul){h+="</ul>";ul=false}};
+  for(const r of t.replace(/\r/g,"").split("\n")){const x=r.trim();if(!x){chiudi();continue}
+    let mm;
+    if((mm=x.match(/^---\s*(.+?)\s*---$/))){chiudi();h+=`<h3>${inl(mm[1])}</h3>`}
+    else if((mm=x.match(/^#{1,6}\s*(.+)$/))){chiudi();h+=`<h4>${inl(mm[1])}</h4>`}
+    else if((mm=x.match(/^[-*•]\s+(.+)$/))){if(!ul){h+="<ul>";ul=true}h+=`<li>${inl(mm[1])}</li>`}
+    else{chiudi();h+=`<p>${inl(x)}</p>`}}
+  chiudi();return h||'<p class="muted">Il riepilogo è vuoto.</p>'}
+document.addEventListener("toggle",async e=>{const d=e.target.closest?.("[data-rie]");if(!d||!d.open||d.dataset.ok)return;
+  try{const t=await fetch(BASE+"api/materiali/"+d.dataset.rie+"/testo").then(r=>r.ok?r.text():Promise.reject());$("rie-"+d.dataset.rie).innerHTML=riepilogoHtml(t);d.dataset.ok="1"}
+  catch(err){$("rie-"+d.dataset.rie).innerHTML='<p class="muted">Non riesco a caricare il riepilogo: riprova.</p>'}},true);
 function fmtDur(s){s=+s||0;if(!s)return"";const h=Math.floor(s/3600),m=Math.round((s%3600)/60);return h?`${h} h ${m} min`:`${m} min`}
 function canvasBlob(c){return new Promise(r=>c.toBlob(r,"image/jpeg",.85))}
 async function imgToBlob(file){const bmp=await createImageBitmap(file);const sc=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);return canvasBlob(c)}
@@ -275,7 +290,7 @@ function renderMatList(){
     <h3>${esc(m.titolo)}</h3><div class="small muted">${ev?esc("Collegato a: "+(ev.tipo==="verifica"?"verifica":"interrogazione")+" del "+fmtShort(ev.data)):"Nessuna data collegata"} · ${pg.length} file${au.length?` · ${au.length} audio`:""}</div>
     <div class="thumbs">${pg.map(p=>p.pdf?`<a href="${BASE}api/pagine/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" class="pdf">PDF</a>`:`<a href="${BASE}api/pagine/${encodeURIComponent(p.id)}" target="_blank" rel="noopener"><img src="${BASE}api/pagine/${encodeURIComponent(p.id)}" alt="Pagina" loading="lazy"></a>`).join("")}</div>
     ${au.map(a=>`<div class="audio small"><a href="${BASE}api/pagine/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">🎧 ${esc(a.nome||"Audio")}</a>${a.dur>0?` · ${fmtDur(a.dur)}`:""} · ${a.ok?"trascritto":"da trascrivere"} <button class="btn sm" data-pdel="${a.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>Togli</button></div>`).join("")}
-    ${m.stato==="PRONTO"?`<div class="small"><a href="${BASE}api/materiali/${m.id}/documento">Scarica il testo di studio (Word)</a></div>`:""}
+    ${riepilogoBox(m)}
     ${m.stato==="IN_PREPARAZIONE"?`<div class="status"><span class="spin"></span>${esc(m.avanzamento||"In corso…")}</div>`:""}
     ${m.errore?`<div class="small" style="color:var(--red)">${esc(m.errore)}</div>`:""}
     ${m.stato==="PRONTO"?`<details data-dom="${m.id}"><summary class="small">Vedi le domande</summary><ol class="small" id="dom-${m.id}"><li class="muted">Carico…</li></ol></details>`:""}
