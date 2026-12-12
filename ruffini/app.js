@@ -236,6 +236,19 @@ $("quickForm").onsubmit=async e=>{e.preventDefault();
   await loadEventi();render()};
 
 /* ---------- back office: pagine da studiare ---------- */
+// audio (lezioni registrate): il file va al server a fette da 20 MB, che lui rimette insieme; ogni fetta si riprova fino a 3 volte
+const AUDIO_EXT=/\.(m4a|mp4|aac|mp3|wav|ogg|oga|opus|webm|flac|caf|3gp|amr)$/i,FETTA=20*1024*1024;
+function isAudio(f){return /^audio\//.test(f.type)||AUDIO_EXT.test(f.name)}
+async function uploadAudio(mid,f,prog){
+  const parti=Math.max(1,Math.ceil(f.size/FETTA));if(parti>30)throw new Error(f.name+" supera 600 MB: dividilo in più file.");
+  const gruppo=(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/[^\w-]/g,"");
+  for(let k=1;k<=parti;k++){
+    const fd=new FormData();fd.append("gruppo",gruppo);fd.append("parte",k);fd.append("parti",parti);fd.append("nome",f.name);
+    fd.append("file",f.slice((k-1)*FETTA,k*FETTA,f.type||"application/octet-stream"),f.name);
+    for(let t=1;;t++){try{await api("materiali/"+mid+"/pagine",{method:"POST",body:fd});break}catch(e){if(t>=3)throw e;await new Promise(r=>setTimeout(r,2000*t))}}
+    prog(Math.round(k*100/parti))}
+}
+function fmtDur(s){s=+s||0;if(!s)return"";const h=Math.floor(s/3600),m=Math.round((s%3600)/60);return h?`${h} h ${m} min`:`${m} min`}
 function canvasBlob(c){return new Promise(r=>c.toBlob(r,"image/jpeg",.85))}
 async function imgToBlob(file){const bmp=await createImageBitmap(file);const sc=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);return canvasBlob(c)}
 $("matForm").onsubmit=async e=>{e.preventDefault();
@@ -244,6 +257,7 @@ $("matForm").onsubmit=async e=>{e.preventDefault();
     const big=files.find(f=>f.size>25*1024*1024&&/pdf$/i.test(f.type||f.name));if(big)throw new Error(big.name+" supera 25 MB: dividilo in più PDF.");
     const {id}=await post("materiali",{materia:$("mMat").value,titolo:$("mTit").value.trim(),eventoId:+$("mEv").value||null});
     for(let i=0;i<files.length;i++){const f=files[i];st(`Carico ${i+1} di ${files.length}: ${f.name}`);
+      if(isAudio(f)){await uploadAudio(id,f,p=>st(`Carico ${i+1} di ${files.length}: ${f.name} (${p}%)`));continue}
       const fd=new FormData();
       if(f.type==="application/pdf"||/\.pdf$/i.test(f.name))fd.append("file",new File([f],f.name,{type:"application/pdf"}));
       else fd.append("file",await imgToBlob(f),f.name.replace(/\.\w+$/,"")+".jpg");
@@ -254,11 +268,14 @@ $("matForm").onsubmit=async e=>{e.preventDefault();
   $("mSave").disabled=false};
 function renderMatList(){
   const evById=Object.fromEntries(S.eventi.map(e=>[e.id,e]));
-  $("matList").innerHTML=S.materiali.length?S.materiali.map(m=>{const ev=evById[m.eventoId],pg=(m.pagine||"").split(",").filter(Boolean).map(x=>{const[i,t]=x.split(":");return{id:i,pdf:t==="application/pdf"}});
+  $("matList").innerHTML=S.materiali.length?S.materiali.map(m=>{const ev=evById[m.eventoId],pg=(m.pagine||"").split(",").filter(Boolean).map(x=>{const[i,t]=x.split(":");return{id:i,pdf:t==="application/pdf",audio:/^audio\//.test(t)}}).filter(p=>!p.audio),
+      au=(m.audio||"").split(",").filter(Boolean).map(x=>{const[i,d,ok,...n]=x.split(":");return{id:i,dur:d,ok:ok==="1",nome:n.join(":")}});
     const stTag=m.stato==="PRONTO"?`<span class="tag ok">${m.nDomande} domande pronte</span>`:m.stato==="IN_PREPARAZIONE"?'<span class="tag int">In preparazione</span>':m.stato==="ERRORE"?'<span class="tag ko">Errore</span>':'<span class="tag todo">Domande da preparare</span>';
     return `<div class="mat" style="--c:${matOf(m.materia).c}"><div><b style="font-family:Outfit">${esc(matOf(m.materia).n)}</b> ${stTag}</div>
-    <h3>${esc(m.titolo)}</h3><div class="small muted">${ev?esc("Collegato a: "+(ev.tipo==="verifica"?"verifica":"interrogazione")+" del "+fmtShort(ev.data)):"Nessuna data collegata"} · ${pg.length} file</div>
+    <h3>${esc(m.titolo)}</h3><div class="small muted">${ev?esc("Collegato a: "+(ev.tipo==="verifica"?"verifica":"interrogazione")+" del "+fmtShort(ev.data)):"Nessuna data collegata"} · ${pg.length} file${au.length?` · ${au.length} audio`:""}</div>
     <div class="thumbs">${pg.map(p=>p.pdf?`<a href="${BASE}api/pagine/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" class="pdf">PDF</a>`:`<a href="${BASE}api/pagine/${encodeURIComponent(p.id)}" target="_blank" rel="noopener"><img src="${BASE}api/pagine/${encodeURIComponent(p.id)}" alt="Pagina" loading="lazy"></a>`).join("")}</div>
+    ${au.map(a=>`<div class="audio small"><a href="${BASE}api/pagine/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">🎧 ${esc(a.nome||"Audio")}</a>${a.dur>0?` · ${fmtDur(a.dur)}`:""} · ${a.ok?"trascritto":"da trascrivere"} <button class="btn sm" data-pdel="${a.id}" ${m.stato==="IN_PREPARAZIONE"?"disabled":""}>Togli</button></div>`).join("")}
+    ${m.stato==="PRONTO"?`<div class="small"><a href="${BASE}api/materiali/${m.id}/documento">Scarica il testo di studio (Word)</a></div>`:""}
     ${m.stato==="IN_PREPARAZIONE"?`<div class="status"><span class="spin"></span>${esc(m.avanzamento||"In corso…")}</div>`:""}
     ${m.errore?`<div class="small" style="color:var(--red)">${esc(m.errore)}</div>`:""}
     ${m.stato==="PRONTO"?`<details data-dom="${m.id}"><summary class="small">Vedi le domande</summary><ol class="small" id="dom-${m.id}"><li class="muted">Carico…</li></ol></details>`:""}
@@ -266,7 +283,9 @@ function renderMatList(){
 }
 $("matList").addEventListener("toggle",async e=>{const d=e.target.closest?.("[data-dom]");if(!d||!d.open)return;try{const q=await api("materiali/"+d.dataset.dom+"/domande");$("dom-"+d.dataset.dom).innerHTML=q.map(x=>`<li><b>${esc(x.q)}</b><br><span class="muted">${esc(x.a)}</span></li>`).join("")}catch(err){}},true);
 $("matList").addEventListener("click",async e=>{
-  const p=e.target.closest("[data-prep]"),d=e.target.closest("[data-mdel]"),f=e.target.closest("[data-mstop]");
+  const p=e.target.closest("[data-prep]"),d=e.target.closest("[data-mdel]"),f=e.target.closest("[data-mstop]"),pd=e.target.closest("[data-pdel]");
+  if(pd){if(!pd.dataset.sure){pd.dataset.sure="1";pd.textContent="Conferma";return}
+    try{await post("pagine/"+pd.dataset.pdel+"/elimina");await loadMateriali();render()}catch(err){sysNote(err.message)}return}
   if(f){f.disabled=true;try{await post("materiali/"+f.dataset.mstop+"/ferma");setTimeout(async()=>{try{await loadMateriali()}catch(e){}render()},1500)}catch(err){sysNote(err.message);f.disabled=false}return}
   if(p){p.disabled=true;try{await post("materiali/"+p.dataset.prep+"/prepara");await loadMateriali();render();pollPrep()}catch(err){sysNote(err.message);p.disabled=false}}
   if(d){if(!d.dataset.sure){d.dataset.sure="1";d.textContent="Conferma eliminazione";return}

@@ -29,6 +29,33 @@ $chiavi = "$Cartella\config\chiavi-accesso"
 if (-not (Test-Path $chiavi)) { New-Item -ItemType Directory -Path $chiavi | Out-Null }
 icacls $chiavi /grant "IIS AppPool\$($Pool):(OI)(CI)M" /Q | Out-Null
 
+# Diario Ruffini, lezioni registrate: ffmpeg (converte l'audio) e il modello Whisper "small" (trascrive in italiano) in C:\Previsio\strumenti.
+# Si scaricano solo la prima volta; se il download non riesce la pubblicazione va avanti e il diario dice che manca.
+$strumenti = "$Cartella\strumenti"
+$ProgressPreference = 'SilentlyContinue'   # con la barra di avanzamento Invoke-WebRequest è lentissimo sui file grandi
+try {
+    $ffmpeg = "$strumenti\ffmpeg\ffmpeg.exe"
+    if (-not (Test-Path $ffmpeg)) {
+        New-Item -ItemType Directory -Force -Path "$strumenti\ffmpeg" | Out-Null
+        $zip = Join-Path $env:TEMP 'ffmpeg-previsio.zip'; $dir = Join-Path $env:TEMP 'ffmpeg-previsio'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile $zip
+        if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+        Expand-Archive $zip -DestinationPath $dir -Force
+        Copy-Item (Get-ChildItem $dir -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1).FullName $ffmpeg
+        Remove-Item $zip, $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host 'ffmpeg per il diario Ruffini scaricato.'
+    }
+    $modello = "$strumenti\whisper\ggml-small.bin"
+    if (-not (Test-Path $modello) -or (Get-Item $modello).Length -lt 400MB) {
+        New-Item -ItemType Directory -Force -Path "$strumenti\whisper" | Out-Null
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin' -OutFile "$modello.download"
+        Move-Item "$modello.download" $modello -Force
+        Write-Host 'Modello Whisper per il diario Ruffini scaricato.'
+    }
+    icacls $strumenti /grant "IIS AppPool\$($Pool):(OI)(CI)RX" /Q | Out-Null
+    Write-Host ("Trascrizione audio del diario Ruffini pronta: ffmpeg {0}, modello {1:N0} MB." -f (Test-Path $ffmpeg), ((Get-Item $modello).Length / 1MB))
+} catch { Write-Warning "Strumenti per l'audio del diario Ruffini non scaricati: $($_.Exception.Message)" }
+
 # News fiscali: operazione pianificata ogni notte alle 2:30 (la ricrea a ogni pubblicazione, così punta sempre all'importatore attuale).
 # Gira come SYSTEM, lo stesso account del runner che già usa il database per backup e db-init.
 try {
