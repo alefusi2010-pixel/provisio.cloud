@@ -653,7 +653,12 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTime
 function impProp(){if(!B.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&val[m.codice]!=null))return null;let rai=0;for(const m of B.macro)if(m.prospetto==='CE'&&m.segno!==0&&m.codice!=='CE.E.20')rai+=(val[m.codice]||0)*m.segno;
   return Math.round(Math.max(Math.max(rai,0)*0.30-(val['CE.RID']||0),0)*100)/100}
 const vq=c=>c==='CE.E.20'&&val[c]==null?(impProp()||0):(val[c]||0);
-function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else{pas+=v;if(m.codice==='SPP.TCR')att+=v}}pas+=ut;return{ut,att,pas,diff:att-pas}} // crediti tributari (negativi) tolti anche dall'attivo
+// crediti tributari fruibili a breve (compresi nei crediti): compensati con i debiti tributari a breve fino al loro importo, il resto resta nei crediti (= BilancioPartenza.Compensati)
+const compTrib=()=>-Math.min(Math.abs(vq('SPP.TCR')),Math.max(vq('SPP.TRB'),0));
+function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else if(m.codice!=='SPP.TCR')pas+=v}const c=compTrib();att+=c;pas+=c+ut;return{ut,att,pas,diff:att-pas}}
+// righe calcolate sotto i crediti tributari: si aggiornano a ogni modifica
+const TRIB_RIGHE=[['comp','di cui compensati con i debiti tributari a breve (automatico: il minore tra crediti tributari e debiti tributari a breve)'],['resto','restano nei crediti dell\'attivo'],['deb','debiti tributari a breve dopo la compensazione']];
+function tribCalc(){const tot=Math.abs(vq('SPP.TCR')),c=-compTrib();return{comp:-c,resto:tot-c,deb:vq('SPP.TRB')-c}}
 function render(){
   const rif=B.contabilita||B.precedente, ro=!B.scrittura;
   $('bilTit').textContent='Bilancio di partenza '+B.anno;
@@ -666,12 +671,13 @@ function render(){
     if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="3"><b>${NOMI[sez]}</b></td></tr>`}
     const v=val[m.codice];
     h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td><td><input class="n amt${v!=null?' set':''}" data-bil="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${m.codice==='CE.E.20'&&v==null&&impProp()!=null?fmt.format(impProp())+' (30%)':'0'}" aria-label="${esc(m.nome)} ${B.anno}"${ro?' disabled':''}></td>${rif?`<td class="mut">${eur(rif.valori[m.codice])}</td>`:''}</tr>`;
+    if(m.codice==='SPP.TCR')for(const [k,n] of TRIB_RIGHE)h+=`<tr class="calc"><td style="padding-left:1.4em"><i>↳ ${esc(n)}</i></td><td class="n" data-trib="${k}" style="text-align:right"></td>${rif?'<td></td>':''}</tr>`;
   }
   $('bilTab').innerHTML=h+'</tbody>';
   quadra();
 }
 function quadra(){
-  const q=quad();
+  const q=quad(),t=tribCalc();document.querySelectorAll('#bilTab [data-trib]').forEach(td=>td.textContent=eur(t[td.dataset.trib]));
   $('bilQuad').innerHTML=`Utile dell'esercizio ${B.anno}: <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
     (Math.abs(q.diff)>=1?` · <b class="dn">Differenza ${eur(q.diff)}</b>: attivo e passivo dovrebbero coincidere.`:' · <b class="up">Attivo e passivo quadrano.</b>');
 }

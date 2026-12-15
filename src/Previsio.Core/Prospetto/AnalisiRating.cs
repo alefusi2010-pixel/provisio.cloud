@@ -62,7 +62,9 @@ public static class AnalisiRating
         var utile = rai - imposte;
 
         // stato patrimoniale
-        var credTrib = Math.Min(V(BilancioPartenza.CreditiTributari), 0m);   // crediti tributari fruibili a breve, negativi: si tolgono da attivo e debiti
+        // crediti tributari fruibili a breve (compresi nei crediti): si compensano con i debiti tributari a breve fino al loro importo, il resto resta nei crediti
+        var credTribTot = Math.Abs(V(BilancioPartenza.CreditiTributari));
+        var credTrib = BilancioPartenza.Compensati(val);   // parte compensata, negativa: si toglie da attivo e debiti
         var attivo = BilancioPartenza.Macro.Where(m => m.prospetto == "SPA").Sum(m => V(m.codice)) + credTrib;
         var riserve = V("SPP.A.I");
         var dividendo = BusinessPlan.Dividendo(utile);   // il 10% dell'utile va a dividendo: debito verso soci, il patrimonio netto trattiene il 90%
@@ -81,7 +83,7 @@ public static class AnalisiRating
         var ccn = attBreve - passBreve;
         // composizione di attivo e passivo a breve, riga per riga, per poter controllare l'indice di liquidità
         string Parti(params (string nome, decimal v)[] p) => string.Join(" + ", p.Where(x => x.v != 0).Select(x => $"{x.nome} {x.v.ToString("N0", It)}"));
-        var dettAtt = Parti(("rimanenze", V("SPA.C.I")), ("crediti", V("SPA.C.II")), ("crediti tributari tolti", credTrib), ("fatture da emettere", V(BilancioPartenza.FattureDaEmettere)),
+        var dettAtt = Parti(("rimanenze", V("SPA.C.I")), (credTribTot > 0 ? "crediti (compresi i tributari)" : "crediti", V("SPA.C.II")), ("crediti tributari compensati con i debiti tributari a breve", credTrib), ("fatture da emettere", V(BilancioPartenza.FattureDaEmettere)),
             ("attività finanziarie", V("SPA.C.III")), ("liquidità", V("SPA.C.IV")), ("ratei e risconti attivi", V("SPA.D")));
         var dettPas = Parti(("fornitori", V("SPP.D.7")), ("fatture da ricevere", V(BilancioPartenza.FattureDaRicevere)), ("tributari a breve", V(BilancioPartenza.TributariBreve)),
             ("crediti tributari compensati", credTrib), ("altri debiti", V("SPP.D.12")), ("ratei e risconti passivi", V("SPP.E")),
@@ -187,7 +189,9 @@ public static class AnalisiRating
         indici.Add(new("Indici di bilancio", "Autonomia finanziaria (PN / attivo)", Div(pn, attivo), "%", "buona sopra 30%",
             pn <= 0 ? "critico" : Div(pn, attivo) >= 0.3m ? "buono" : Div(pn, attivo) >= 0.15m ? "attenzione" : "critico", "Quota dell'attivo coperta da mezzi propri."));
         indici.Add(new("Indici di bilancio", "Indice di liquidità corrente", liqR, "x", "buono sopra 1,2", liqR is null ? "n.d." : liqR >= 1.2m ? "buono" : liqR >= 1m ? "attenzione" : "critico",
-            $"Attivo a breve {attBreve.ToString("N0", It)} € = {dettAtt}. Passivo a breve {passBreve.ToString("N0", It)} € = {dettPas}."));
+            $"Attivo a breve {attBreve.ToString("N0", It)} € = {dettAtt}. Passivo a breve {passBreve.ToString("N0", It)} € = {dettPas}."
+            + (credTribTot > 0 ? $" Compensazione: crediti tributari {credTribTot.ToString("N0", It)} €, compensati {(-credTrib).ToString("N0", It)} € (il minore tra crediti tributari e debiti tributari a breve), "
+                + $"{(credTribTot + credTrib).ToString("N0", It)} € restano nei crediti; debiti tributari a breve dopo la compensazione {(V(BilancioPartenza.TributariBreve) + credTrib).ToString("N0", It)} €." : "")));
         var acid = Div(attBreve - V("SPA.C.I"), passBreve);
         indici.Add(new("Indici di bilancio", "Indice di liquidità immediata (acid test)", acid, "x", "buono sopra 1", acid is null ? "n.d." : acid >= 1m ? "buono" : acid >= 0.7m ? "attenzione" : "critico",
             "Attivo a breve senza rimanenze / passivo a breve."));
@@ -196,7 +200,7 @@ public static class AnalisiRating
         if (dividendo > 0) ipotesi.Add($"Patrimonio netto con il 90% dell'utile: il 10% ({dividendo.ToString("N0", It)} €) va a dividendo ed è contato tra i debiti a breve verso i soci.");
         ipotesi.Add($"Calcolo sul bilancio {anno} della sezione qui sotto, anche con i valori non ancora salvati. Imposte: {(valoriInseriti.GetValueOrDefault(BilancioPartenza.Imposte) is null ? "proposte (30% del risultato prima delle imposte meno la riduzione)" : "inserite")}.");
         ipotesi.Add(finDivisi
-            ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve meno i crediti tributari fruibili a breve, altri debiti, ratei, debiti bancari a breve e quota a breve dei mutui inseriti."
+            ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve meno i crediti tributari compensati (il minore tra crediti e debiti tributari a breve; il resto dei crediti tributari resta nell'attivo), altri debiti, ratei, debiti bancari a breve e quota a breve dei mutui inseriti."
             : dati.quotaCapitaleAnnoDopo is null
             ? "Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve, altri debiti, ratei e lo scoperto di c/c; il piano dei mutui di IFM non ha la quota capitale dell'anno dopo."
             : $"Passivo a breve: debiti verso fornitori, fatture da ricevere, debiti tributari a breve, altri debiti, ratei, quota capitale dei mutui {anno + 1} dal piano di IFM e scoperto di c/c (i debiti bancari a breve non sono divisi).");

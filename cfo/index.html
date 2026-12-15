@@ -96,8 +96,14 @@ async function api(url,metodo,body){
 function impProp(a){const v=val[a];if(!D.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&v[m.codice]!=null))return null;let rai=0;for(const m of D.macro)if(m.prospetto==='CE'&&m.segno!==0&&m.codice!=='CE.E.20')rai+=(v[m.codice]||0)*m.segno;
   return Math.round(Math.max(Math.max(rai,0)*0.30-(v['CE.RID']||0),0)*100)/100}
 const vq=(a,c)=>c==='CE.E.20'&&val[a][c]==null?(impProp(a)||0):(val[a][c]||0);
-function quad(a){let ut=0,att=0,pas=0;for(const m of D.macro){const v=vq(a,m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else{pas+=v;if(m.codice==='SPP.TCR')att+=v}}pas+=ut;return{ut,att,pas,diff:att-pas}}
+// crediti tributari fruibili a breve (compresi nei crediti): compensati con i debiti tributari a breve fino al loro importo, il resto resta nei crediti (= BilancioPartenza.Compensati)
+const compTrib=a=>-Math.min(Math.abs(vq(a,'SPP.TCR')),Math.max(vq(a,'SPP.TRB'),0));
+function quad(a){let ut=0,att=0,pas=0;for(const m of D.macro){const v=vq(a,m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else if(m.codice!=='SPP.TCR')pas+=v}const c=compTrib(a);att+=c;pas+=c+ut;return{ut,att,pas,diff:att-pas}}
+// righe calcolate sotto i crediti tributari, una cella per colonna: si aggiornano a ogni modifica
+const TRIB_RIGHE=[['comp','di cui compensati con i debiti tributari a breve (automatico: il minore tra crediti tributari e debiti tributari a breve)'],['resto','restano nei crediti dell\'attivo'],['deb','debiti tributari a breve dopo la compensazione']];
+function tribCalc(a){const tot=Math.abs(vq(a,'SPP.TCR')),c=-compTrib(a);return{comp:-c,resto:tot-c,deb:vq(a,'SPP.TRB')-c}}
 function quadra(){
+  document.querySelectorAll('#tab [data-trib]').forEach(td=>td.textContent=eur(tribCalc(td.dataset.a)[td.dataset.trib]));
   $('quad').innerHTML=ANNI().map(a=>{const q=quad(a);return `<p><b>${esc(TIT(a))}</b> · Utile dell'esercizio <b>${eur(q.ut)}</b> · Totale attivo <b>${eur(q.att)}</b> · Totale passivo e netto (utile compreso) <b>${eur(q.pas)}</b>`+
     (Math.abs(q.diff)>=1?` · <b class="dn">Differenza ${eur(q.diff)}</b>: attivo e passivo dovrebbero coincidere.`:' · <b class="up">Attivo e passivo quadrano.</b>')+'</p>'}).join('')}
 const ph=(a,c)=>c==='CE.E.20'&&val[a][c]==null&&impProp(a)!=null?fmt.format(impProp(a))+' (30%)':'0';
@@ -106,7 +112,8 @@ function render(){
   for(const m of D.macro){
     if(m.prospetto!==sez){sez=m.prospetto;h+=`<tr><td colspan="${ANNI().length+1}"><b>${NOMI[sez]}</b></td></tr>`}
     h+=`<tr><td>${esc(m.nome)}${m.nota?` <span class="small mut">(${esc(m.nota)})</span>`:''}</td>`+ANNI().map(a=>{const v=val[a][m.codice];
-      return `<td><input class="n${v!=null?' set':''}" data-a="${a}" data-c="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${ph(a,m.codice)}" aria-label="${esc(m.nome)} ${esc(TIT(a))}"${COL(a).bloccata?' disabled':''}></td>`}).join('')+'</tr>'}
+      return `<td><input class="n${v!=null?' set':''}" data-a="${a}" data-c="${m.codice}" inputmode="decimal" value="${v==null?'':fmt.format(v)}" placeholder="${ph(a,m.codice)}" aria-label="${esc(m.nome)} ${esc(TIT(a))}"${COL(a).bloccata?' disabled':''}></td>`}).join('')+'</tr>';
+    if(m.codice==='SPP.TCR')for(const [k,n] of TRIB_RIGHE)h+=`<tr class="calc"><td style="padding-left:1.4em"><i>↳ ${esc(n)}</i></td>`+ANNI().map(a=>`<td class="n" data-a="${a}" data-trib="${k}" style="text-align:right"></td>`).join('')+'</tr>'}
   $('tab').innerHTML=h+'</tbody>';quadra();
   $('salva').textContent='Salva'+(sporco?' *':'');
 }
