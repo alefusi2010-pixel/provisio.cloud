@@ -84,7 +84,7 @@ public static class BilancioPartenza
         new("SPP.D.7", "SPP", "Debiti verso fornitori", 1, "senza le fatture da ricevere"),
         new(FattureDaRicevere, "SPP", "Debiti per fatture da ricevere", 1, "costi dell'anno non ancora fatturati dai fornitori: si pagano l'anno dopo con i tempi dei fornitori"),
         new(TributariBreve, "SPP", "Debiti tributari a breve", 1, "entro 12 mesi"),
-        new(CreditiTributari, "SPP", "Crediti tributari fruibili a breve", 1, "con il segno meno: si tolgono dai crediti dell'attivo"),
+        new(CreditiTributari, "SPP", "Crediti tributari fruibili a breve", 1, "con il segno meno, compresi nei crediti dell'attivo: si compensano con i debiti tributari a breve fino al loro importo, il resto resta nei crediti"),
         new(TributariLungo, "SPP", "Debiti tributari oltre l'esercizio", 1, "rateizzazioni oltre 12 mesi"),
         new("SPP.D.12", "SPP", "Altri debiti (previdenziali, dipendenti, altri)", 1, "con i debiti tributari solo se non li dividi nelle righe sopra"),
         new("SPP.E", "SPP", "Ratei e risconti passivi", 1),
@@ -168,14 +168,23 @@ public static class BilancioPartenza
         return d;
     }
 
+    /// <summary>Crediti tributari fruibili a breve compensati con i debiti tributari a breve (scelta di paolo): il minore dei due,
+    /// tolto dai crediti dell'attivo e dai debiti tributari; il resto dei crediti tributari resta nei crediti. Restituito negativo (0 se non c'è niente da compensare).</summary>
+    public static decimal Compensati(decimal creditiTributari, decimal tributariBreve) => -Math.Min(Math.Abs(creditiTributari), Math.Max(tributariBreve, 0m));
+
+    /// <summary>Come <see cref="Compensati(decimal, decimal)"/>, dai valori del bilancio.</summary>
+    public static decimal Compensati(IReadOnlyDictionary<string, decimal?> valori) =>
+        Compensati(valori.GetValueOrDefault(CreditiTributari) ?? 0m, valori.GetValueOrDefault(TributariBreve) ?? 0m);
+
     /// <summary>Utile, totale attivo, totale passivo e netto e differenza, per il controllo nella pagina e nelle verifiche.</summary>
     public static (decimal utile, decimal attivo, decimal passivo, decimal differenza) Quadratura(IReadOnlyDictionary<string, decimal?> valori)
     {
         valori = Completa(valori);
         decimal V(MacroBilancio m) => valori.GetValueOrDefault(m.codice) ?? 0m;
         var utile = Macro.Where(m => m.prospetto == "CE").Sum(m => V(m) * m.segno);
-        var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V) + V(Macro.First(m => m.codice == CreditiTributari));   // i crediti tributari (negativi) si tolgono dall'attivo
-        var passivo = Macro.Where(m => m.prospetto == "SPP").Sum(V) + utile;
+        var comp = Compensati(valori);   // solo la parte compensata si toglie dai crediti dell'attivo e dai debiti tributari a breve
+        var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V) + comp;
+        var passivo = Macro.Where(m => m.prospetto == "SPP" && m.codice != CreditiTributari).Sum(V) + comp + utile;
         return (utile, attivo, passivo, attivo - passivo);
     }
 

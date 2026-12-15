@@ -487,6 +487,16 @@ Console.WriteLine("Prospetto finanziario");
     var liqTxt = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vLiq, null, new(80m, 40m, 0m, 0m)).indici.First(i => i.nome == "Indice di liquidità corrente");
     Verifica("rating: indice di liquidità con la composizione riga per riga (fatture da emettere comprese)",
         liqTxt.spiegazione.Contains("fatture da emettere 60") && liqTxt.spiegazione.Contains("fornitori 90") && liqTxt.spiegazione.Contains("dividendi da pagare"), liqTxt.spiegazione);
+    // crediti tributari compensati con i debiti tributari a breve fino al loro importo, il resto resta nei crediti (esempio di paolo)
+    var vTrib = new Dictionary<string, decimal?> { ["CE.A.1"] = 1290290m, ["CE.E.20"] = 0m, ["SPA.C.II"] = 2800000m, ["SPA.CFE"] = 200000m, ["SPA.C.III"] = 825244m, ["SPA.C.IV"] = 240105m,
+        ["SPA.D"] = 1050000m, ["SPP.D.7"] = 1980000m, ["SPP.TRB"] = 321254m, ["SPP.TCR"] = -580000m, ["SPP.D.12"] = 30000m, ["SPP.FBB"] = 2410000m, ["SPP.FQB"] = 701000m };
+    var liqTrib = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, vTrib, null, new(null, null, 0m, 0m)).indici.First(i => i.nome == "Indice di liquidità corrente");
+    Verifica("rating: crediti tributari compensati solo fino ai debiti tributari a breve",
+        Previsio.Core.Prospetto.BilancioPartenza.Compensati(vTrib) == -321254m && Previsio.Core.Prospetto.BilancioPartenza.Compensati(-100m, 300m) == -100m
+        && Previsio.Core.Prospetto.BilancioPartenza.Compensati(-100m, 0m) == 0m
+        && liqTrib.spiegazione.Contains("Attivo a breve 4.794.095") && liqTrib.spiegazione.Contains("Passivo a breve 5.250.029")
+        && liqTrib.spiegazione.Contains("258.746 € restano nei crediti") && liqTrib.spiegazione.Contains("dopo la compensazione 0 €")
+        && Math.Round(liqTrib.valore ?? 0m, 3) == 0.913m, liqTrib.spiegazione);
     var vBan = new Dictionary<string, decimal?>(vDs) { ["SPP.D.4"] = 0m, ["SPP.FBB"] = 3110000m, ["SPP.FQB"] = 900000m, ["SPP.FML"] = 2210000m };
     var rBan = Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, vBan, null, new(null, null, 0m, 0m));
     var vBanOk = new Dictionary<string, decimal?>(vBan) { ["SPP.FBB"] = 400000m };

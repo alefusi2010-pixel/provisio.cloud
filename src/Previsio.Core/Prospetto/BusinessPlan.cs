@@ -139,7 +139,8 @@ public static class BusinessPlan
         var debitiFin = Riga(); var oneriFin = Riga();
         var debitiFinCee = S(v, "SPP.D.3") + S(v, "SPP.D.4") + S(v, "SPP.D.5");
         debitiFin[0] = debitiFinCee + BilancioPartenza.DebitiFinanziariDivisi.Sum(c => S(v, c));
-        var creditiTributari = Math.Min(S(v, BilancioPartenza.CreditiTributari), 0m);   // negativi: si tolgono dai crediti e dai debiti
+        // crediti tributari compensati con i debiti tributari a breve (il minore dei due, negativo): si tolgono dai crediti e dai debiti, il resto resta nei crediti
+        var creditiTributari = BilancioPartenza.Compensati(S(v, BilancioPartenza.CreditiTributari), S(v, BilancioPartenza.TributariBreve));
         var interessiBase = S(v, "CE.C.17");
         var proventiFin = finanziari[0] - interessiBase;
         // se il prospetto ha le voci degli interessi su c/c e SBF, la loro base esce dagli interessi del bilancio: il resto sono gli interessi dei mutui
