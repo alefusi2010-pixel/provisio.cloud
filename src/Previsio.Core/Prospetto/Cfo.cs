@@ -33,7 +33,7 @@ public static class Cfo
         new("2026-sim", 2026, "2026 simulazione", false, true),
     ];
     public static ColonnaCfo? Colonna(string id) => Colonne.FirstOrDefault(c => c.id == id);
-    public const string Esportazione = "esportazione", Salvataggio = "cfo", Simulazione = "simulazione";
+    public const string Esportazione = "esportazione", Salvataggio = "cfo", Simulazione = "simulazione", DaSimulazione = "da-simulazione";
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string? Valida(SalvaCfo req)
