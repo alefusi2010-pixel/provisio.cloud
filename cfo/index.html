@@ -131,10 +131,17 @@ async function carica(){
   D=await api(API);val={};for(const a of ANNI()){val[a]={};for(const m of D.macro)val[a][m.codice]=D.bilanci[a]?.valori?.[m.codice]??null}
   settore=ANNI().map(a=>D.bilanci[a]?.settore).find(x=>x)||D.settorePredefinito;
   $('set').innerHTML=D.settori.map(x=>`<option value="${x.codice}"${x.codice===settore?' selected':''}>${esc(x.nome)}</option>`).join('');
-  $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('');
+  $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('')+
+    (D.admin?D.colonne.filter(c=>c.simulazione).map(c=>`<button data-blocca="${c.id}" style="margin-left:8px" title="L'ultima simulazione salvata diventa il ${esc(c.anno)} bloccato">Porta la simulazione nel ${esc(c.anno)} bloccato</button>`).join(''):'');
   $('chi').textContent=D.utente;origine();sporco=false;render();
 }
-$('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message))});
+$('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message));
+  const k=e.target.closest('[data-blocca]');if(k)blocca(k.dataset.blocca).catch(x=>toast(x.message))});
+// la simulazione salvata diventa il nuovo bloccato (solo ADMIN): la fotografia precedente resta nell'archivio del database
+async function blocca(c){
+  if(sporco){toast('Prima salva la simulazione: si blocca l\'ultima versione salvata');return}
+  const col=COL(c);if(!confirm(`I valori di «${col.titolo}» sostituiscono quelli del ${col.anno} bloccato. La versione precedente resta salvata nel database. Continuare?`))return;
+  await api(API+'/'+c+'/blocca','POST',{});await carica();toast(`Il ${col.anno} bloccato ora ha i valori della simulazione`)}
 async function simula(a){
   annoRat=a;const d=await api(API+'/rating/'+a,'POST',corpo(a));settore=d.settoreScelto;$('ratTit').textContent='Rating '+TIT(a)+' (stime)';
   $('ratDim').innerHTML=(d.dimensioni||[]).map(x=>`<div title="${esc(x.spiegazione)}"><span>${esc(x.nome)}</span><b class="${x.valore<0?'dn':''}">${eur(x.valore)}</b><span>${x.suRicavi==null?'':num(x.suRicavi*100,1)+'% dei ricavi'}</span></div>`).join('');

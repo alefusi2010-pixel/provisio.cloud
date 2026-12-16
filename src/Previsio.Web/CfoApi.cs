@@ -75,7 +75,7 @@ public static class CfoApi
                     bilanci[col.id] = rif with { origine = "copia" };
             return Results.Json(new
             {
-                anni = Cfo.Colonne.Select(c => c.id), colonne = Cfo.Colonne, macro = BilancioPartenza.Macro, bilanci, utente = Accesso.Utente(ctx),
+                anni = Cfo.Colonne.Select(c => c.id), colonne = Cfo.Colonne, macro = BilancioPartenza.Macro, bilanci, utente = Accesso.Utente(ctx), admin = ctx.User.IsInRole("ADMIN"),
                 settori = AnalisiRating.Settori.Select(x => new { codice = x.Key, x.Value.nome }), settorePredefinito = AnalisiRating.SettorePredefinito
             });
         });
@@ -89,6 +89,18 @@ public static class CfoApi
             await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-bilancio", $"{col.titolo}: {req.valori!.Count(v => v.Value is not null)} valori");
             return Results.Json(new { colonna = col.id });
         });
+
+        // «Porta la simulazione nel bloccato» (solo ADMIN, scelta di paolo 16/12/2026): l'ultima simulazione salvata diventa il nuovo 2026 bloccato.
+        // Si scrive una riga nuova (origine «da-simulazione»): la fotografia precedente resta nella tabella, nulla si cancella.
+        api.MapPost("/{colonna}/blocca", async (string colonna, Db db, HttpContext ctx) =>
+        {
+            if (Cfo.Colonna(colonna) is not { simulazione: true } sim) return Errore("Si può bloccare solo una colonna di simulazione.");
+            if (Cfo.Colonne.FirstOrDefault(c => c.bloccata && c.anno == sim.anno) is not { } blocc) return Errore("Nessuna colonna bloccata per quest'anno.");
+            if (await Cfo.UltimoAsync(db, sim.anno, true) is not { } b) return Errore("Salva prima la simulazione: si blocca l'ultima versione salvata.");
+            await Cfo.SalvaAsync(db, blocc.anno, Cfo.DaSimulazione, b.valori, b.settore, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-blocca", $"{blocc.titolo}: valori della simulazione salvata il {b.creatoIl:dd/MM/yyyy HH:mm}");
+            return Results.Json(new { colonna = blocc.id });
+        }).RequireAuthorization(Accesso.Admin);
 
         api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
         {
