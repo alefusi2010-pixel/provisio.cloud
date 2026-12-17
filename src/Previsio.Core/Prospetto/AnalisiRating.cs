@@ -52,7 +52,7 @@ public static class AnalisiRating
         // conto economico
         var ricavi = V("CE.A.1") + V(BilancioPartenza.DifferenzialeFde);   // fatturato + differenziale delle fatture da emettere
         var valoreProd = ricavi + V("CE.A.5") + V(BilancioPartenza.DifferenzialeRatei);
-        var valoreAggiunto = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.14") - V(BilancioPartenza.DifferenzialeRateiPassivi);
+        var valoreAggiunto = valoreProd - V("CE.B.6") - V("CE.B.7") - V("CE.B.8") - V("CE.B.14") - V(BilancioPartenza.DifferenzialeRateiPassivi) - V(BilancioPartenza.PerditeCrediti);
         var ebitda = valoreAggiunto - V("CE.B.9");
         var ammortamenti = V("CE.B.10");
         var ebit = ebitda - ammortamenti;
@@ -66,7 +66,7 @@ public static class AnalisiRating
         var credTribTot = Math.Abs(V(BilancioPartenza.CreditiTributari));
         var credTrib = BilancioPartenza.Compensati(val);   // parte compensata, negativa: si toglie da attivo e debiti
         var attivo = BilancioPartenza.Macro.Where(m => m.prospetto == "SPA").Sum(m => V(m.codice)) + credTrib;
-        var riserve = V("SPP.A.I");
+        var riserve = V("SPP.A.I") - V(BilancioPartenza.RettificheOic);   // le rettifiche OIC riducono direttamente il patrimonio netto
         var dividendo = BusinessPlan.Dividendo(utile);   // il 10% dell'utile va a dividendo: debito verso soci, il patrimonio netto trattiene il 90%
         var pn = riserve + utile - dividendo;
         var debitiFin = V("SPP.D.4") + BilancioPartenza.DebitiFinanziariDivisi.Sum(V);
@@ -214,7 +214,7 @@ public static class AnalisiRating
         {
             new("Fatturato", V("CE.A.1"), SuRicavi(V("CE.A.1")), "Ricavi delle vendite e delle prestazioni (fatturato), senza il differenziale delle fatture da emettere."),
             new("Valore della produzione", valoreProd, SuRicavi(valoreProd), "Ricavi (fatturato più differenziale delle fatture da emettere), altri ricavi e differenziale dei ratei e risconti attivi."),
-            new("Valore aggiunto", valoreAggiunto, SuRicavi(valoreAggiunto), "Valore della produzione meno acquisti, servizi, godimento di beni di terzi e oneri diversi."),
+            new("Valore aggiunto", valoreAggiunto, SuRicavi(valoreAggiunto), "Valore della produzione meno acquisti, servizi, godimento di beni di terzi, oneri diversi e perdite su crediti."),
             new("EBITDA", ebitda, SuRicavi(ebitda), "Valore aggiunto meno il costo del personale."),
             new("EBIT", ebit, SuRicavi(ebit), "EBITDA meno ammortamenti e svalutazioni."),
             new("Utile ante imposte", rai, SuRicavi(rai), "EBIT più proventi e meno oneri finanziari, più le rettifiche di valore."),
