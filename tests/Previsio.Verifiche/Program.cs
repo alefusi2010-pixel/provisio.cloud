@@ -505,6 +505,19 @@ Console.WriteLine("Prospetto finanziario");
         rBanOk.indici.First(i => i.nome == "Indice di liquidità corrente").spiegazione.Contains("debiti bancari a breve 400.000 + quota a breve dei mutui 900.000")
         && rBan.avvertenze.Any(x => x.Contains("contati due volte")) && Previsio.Core.Prospetto.AnalisiRating.Calcola(2026, new Dictionary<string, decimal?>(vBan) { ["SPP.FBB"] = 2210000m }, null, new(null, null, 0m, 0m)).avvertenze.Any(x => x.Contains("stesso importo")) && !rBanOk.avvertenze.Any(x => x.Contains("contati due volte")),
         rBanOk.indici.First(i => i.nome == "Indice di liquidità corrente").spiegazione);
+    // perdite su crediti (costo dell'anno di partenza) e rettifiche OIC (riducono direttamente il patrimonio netto)
+    var vOic = new Dictionary<string, decimal?>(vDs) { ["CE.B.14.PSC"] = 50m, ["SPP.A.ROIC"] = 40m };
+    var rOic = Previsio.Core.Prospetto.AnalisiRating.Calcola(2025, vOic, null, new(80m, null, 120m, 0m));
+    var dimOic = rOic.dimensioni!.ToDictionary(x => x.nome, x => x.valore);
+    var qOic = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(vOic); var qDs = Previsio.Core.Prospetto.BilancioPartenza.Quadratura(vDs);
+    var bvOic = Previsio.Core.Prospetto.BilancioPartenza.Voci(2025, vOic, "manuale").voci;
+    Verifica("bilancio: perdite su crediti riducono EBITDA e utile, rettifiche OIC riducono il patrimonio netto",
+        dimOic["EBITDA"] == dimDs["EBITDA"] - 50m && dimOic["Utile ante imposte"] == dimDs["Utile ante imposte"] - 50m
+        && rOic.indici.First(i => i.nome == "Patrimonio netto").valore == 300m - 40m + dimOic["Utile netto"] - Previsio.Core.Prospetto.BusinessPlan.Dividendo(dimOic["Utile netto"])
+        && qOic.utile == qDs.utile - 50m && qOic.passivo == qDs.passivo - 40m - 50m
+        && bvOic["SPP.A.ROIC"] == -40m && bvOic["CE.B.14.PSC"] == -50m
+        && Previsio.Core.Prospetto.BilancioPartenza.NonCollegabili.Contains("CE.B.14.PSC"),
+        $"{dimOic["EBITDA"]} {dimDs["EBITDA"]} {qOic.passivo} {qDs.passivo} {qOic.utile} {qDs.utile} PN {rOic.indici.First(i => i.nome == "Patrimonio netto").valore} {dimOic["Utile netto"]}");
     Verifica("rating: patrimonio netto con il 90% dell'utile", rDiv.indici.First(i => i.nome == "Patrimonio netto").valore == 500m + 200m * 0.9m,
         rDiv.indici.First(i => i.nome == "Patrimonio netto").valore?.ToString());
     bp.scenari.Add(Previsio.Core.Prospetto.BusinessPlan.Confronto(bp));

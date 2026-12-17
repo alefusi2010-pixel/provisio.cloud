@@ -655,7 +655,7 @@ function impProp(){if(!B.macro.some(m=>m.prospetto==='CE'&&m.segno!==0&&val[m.co
 const vq=c=>c==='CE.E.20'&&val[c]==null?(impProp()||0):(val[c]||0);
 // crediti tributari fruibili a breve (compresi nei crediti): compensati con i debiti tributari a breve fino al loro importo, il resto resta nei crediti (= BilancioPartenza.Compensati)
 const compTrib=()=>-Math.min(Math.abs(vq('SPP.TCR')),Math.max(vq('SPP.TRB'),0));
-function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else if(m.codice!=='SPP.TCR')pas+=v}const c=compTrib();att+=c;pas+=c+ut;return{ut,att,pas,diff:att-pas}}
+function quad(){let ut=0,att=0,pas=0;for(const m of B.macro){const v=vq(m.codice);if(m.prospetto==='CE')ut+=v*m.segno;else if(m.prospetto==='SPA')att+=v;else if(m.codice!=='SPP.TCR')pas+=v*m.segno}const c=compTrib();att+=c;pas+=c+ut;return{ut,att,pas,diff:att-pas}}
 // righe calcolate sotto i crediti tributari: si aggiornano a ogni modifica
 const TRIB_RIGHE=[['comp','di cui compensati con i debiti tributari a breve (automatico: il minore tra crediti tributari e debiti tributari a breve)'],['resto','restano nei crediti dell\'attivo'],['deb','debiti tributari a breve dopo la compensazione']];
 function tribCalc(){const tot=Math.abs(vq('SPP.TCR')),c=-compTrib();return{comp:-c,resto:tot-c,deb:vq('SPP.TRB')-c}}

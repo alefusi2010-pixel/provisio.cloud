@@ -32,7 +32,14 @@ public static class BilancioPartenza
     /// <summary>Differenziale dei ratei e risconti passivi (fine anno − fine anno prima): costo senza uscita di cassa, positivo se aumentano.
     /// Codice sotto «CE.B.14.» (oneri diversi) di proposito: entra nei costi dell'anno di partenza, non negli anni di piano.</summary>
     public const string DifferenzialeRateiPassivi = "CE.B.14.DRP";
-    public static readonly string[] NonCollegabili = [DifferenzialeFde, DifferenzialeRatei, DifferenzialeRateiPassivi];
+    /// <summary>Perdite su crediti (costo positivo, scelta di paolo): codice sotto «CE.B.14.» (oneri diversi) di proposito, riduce EBITDA, utile e imposte proposte
+    /// dell'anno di partenza; non muove la cassa e non si ripete negli anni di piano.</summary>
+    public const string PerditeCrediti = "CE.B.14.PSC";
+
+    /// <summary>Rettifiche OIC (importo positivo, scelta di paolo): riducono direttamente il patrimonio netto, senza passare dal conto economico.
+    /// Codice sotto «SPP.A.» con segno −1 di proposito: le somme per prefisso del patrimonio netto (business plan) lo tolgono da capitale e riserve.</summary>
+    public const string RettificheOic = "SPP.A.ROIC";
+    public static readonly string[] NonCollegabili = [DifferenzialeFde, DifferenzialeRatei, DifferenzialeRateiPassivi, PerditeCrediti];
 
     /// <summary>Imposte sul reddito e riduzione delle imposte (in euro, segno 0: non entra direttamente nell'utile).</summary>
     public const string Imposte = "CE.E.20", RiduzioneImposte = "CE.RID";
@@ -60,6 +67,7 @@ public static class BilancioPartenza
         new("CE.B.10", "CE", "Ammortamenti e svalutazioni", -1),
         new("CE.B.14", "CE", "Oneri diversi di gestione", -1, "e accantonamenti"),
         new(DifferenzialeRateiPassivi, "CE", "Differenziali tra ratei e risconti passivi di quest'anno e dell'anno precedente", -1, "ratei e risconti passivi a fine anno meno quelli a fine anno prima: positivo se aumentati, riduce il risultato senza muovere la cassa; negativo se sono calati"),
+        new(PerditeCrediti, "CE", "Perdite su crediti", -1, "crediti inesigibili dell'anno: riducono il risultato, non la cassa"),
         new("CE.C.16", "CE", "Proventi finanziari", 1),
         new("CE.C.17", "CE", "Interessi e altri oneri finanziari", -1),
         new("CE.D", "CE", "Rettifiche di valore di attività finanziarie", 1, "negativo se svalutazione"),
@@ -75,6 +83,7 @@ public static class BilancioPartenza
         new("SPA.C.IV", "SPA", "Disponibilità liquide", 1),
         new("SPA.D", "SPA", "Ratei e risconti attivi", 1),
         new("SPP.A.I", "SPP", "Capitale e riserve (senza l'utile dell'esercizio)", 1, "l'utile dell'esercizio si ricava dal conto economico"),
+        new(RettificheOic, "SPP", "Rettifiche OIC", -1, "importo positivo: riduce di pari importo il patrimonio netto, senza passare dal conto economico"),
         new("SPP.B", "SPP", "Fondi per rischi e oneri", 1),
         new("SPP.C", "SPP", "Trattamento di fine rapporto", 1),
         new(BancheBreve, "SPP", "Debiti bancari a breve", 1, "scoperti di c/c, anticipi SBF e finanziamenti entro 12 mesi"),
@@ -107,8 +116,9 @@ public static class BilancioPartenza
             ["CE.B.8"] = S(v, "CE.B.8"),
             ["CE.B.9"] = S(v, "CE.B.9"),
             ["CE.B.10"] = S(v, "CE.B.10"),
-            ["CE.B.14"] = S(v, "CE.B") - S(v, "CE.B.6") - S(v, "CE.B.11") - S(v, "CE.B.7") - S(v, "CE.B.8") - S(v, "CE.B.9") - S(v, "CE.B.10") - S(v, DifferenzialeRateiPassivi),
+            ["CE.B.14"] = S(v, "CE.B") - S(v, "CE.B.6") - S(v, "CE.B.11") - S(v, "CE.B.7") - S(v, "CE.B.8") - S(v, "CE.B.9") - S(v, "CE.B.10") - S(v, DifferenzialeRateiPassivi) - S(v, PerditeCrediti),
             [DifferenzialeRateiPassivi] = S(v, DifferenzialeRateiPassivi),   // c'è solo nei valori inseriti a mano
+            [PerditeCrediti] = S(v, PerditeCrediti),   // c'è solo nei valori inseriti a mano
             ["CE.C.16"] = S(v, "CE.C") - S(v, "CE.C.17"),
             ["CE.C.17"] = S(v, "CE.C.17"),
             ["CE.D"] = S(v, "CE.D"),
@@ -121,7 +131,8 @@ public static class BilancioPartenza
             ["SPA.C.III"] = S(v, "SPA.C.III"),
             ["SPA.C.IV"] = S(v, "SPA.C.IV"),
             ["SPA.D"] = S(v, "SPA.D"),
-            ["SPP.A.I"] = S(v, "SPP.A") - risultato,
+            ["SPP.A.I"] = S(v, "SPP.A") - risultato - S(v, RettificheOic),
+            [RettificheOic] = S(v, RettificheOic),   // c'è solo nei valori inseriti a mano (negativo nel formato CEE)
             ["SPP.B"] = S(v, "SPP.B"),
             ["SPP.C"] = S(v, "SPP.C"),
             ["SPP.D.4"] = debFin,
@@ -184,7 +195,7 @@ public static class BilancioPartenza
         var utile = Macro.Where(m => m.prospetto == "CE").Sum(m => V(m) * m.segno);
         var comp = Compensati(valori);   // solo la parte compensata si toglie dai crediti dell'attivo e dai debiti tributari a breve
         var attivo = Macro.Where(m => m.prospetto == "SPA").Sum(V) + comp;
-        var passivo = Macro.Where(m => m.prospetto == "SPP" && m.codice != CreditiTributari).Sum(V) + comp + utile;
+        var passivo = Macro.Where(m => m.prospetto == "SPP" && m.codice != CreditiTributari).Sum(m => V(m) * m.segno) + comp + utile;   // le rettifiche OIC (segno −1) si tolgono
         return (utile, attivo, passivo, attivo - passivo);
     }
 
