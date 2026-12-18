@@ -820,11 +820,19 @@ Console.WriteLine("Fatturato per competenza (CFO)");
     var pd = CompetenzaFatture.Periodo(new DateTime(2026, 9, 16), null, "Canone", df);
     Verifica("competenza: solo competenzaDa = ratei fino alla data della fattura", pd.da == new DateTime(2026, 9, 16) && pd.a == df && pd.come == "periodo della riga", $"{pd}");
     var qd = CompetenzaFatture.Quote(300m, pd);
-    Verifica("competenza: ratei di «dal» per giorni", qd.Count == 2 && qd["2026-09"] == 150m && qd["2026-10"] == 150m && CompetenzaFatture.Quote(250m, CompetenzaFatture.Periodo(new DateTime(2026, 9, 21), null, null, df))["2026-09"] == 100m, string.Join(",", qd));
+    Verifica("competenza: ratei di «dal» per giorni", qd.Count == 2 && qd["2026-09"] == 144.83m && qd["2026-10"] == 155.17m, string.Join(",", qd));
+    var q15 = CompetenzaFatture.Quote(300m, CompetenzaFatture.Periodo(new DateTime(2026, 11, 15), new DateTime(2026, 12, 15), null, df));
+    Verifica("competenza: dal 15/11 al 15/12 = 15 giorni a novembre e 15 a dicembre", q15.Count == 2 && q15["2026-11"] == 150m && q15["2026-12"] == 150m, string.Join(",", q15));
+    Verifica("competenza: dal/al senza anno", P("Canone dal 15/11 al 15/12", new DateTime(2026, 11, 20)) == "2026-11-15|2026-12-15|descrizione"
+        && P("Canone dal 15/12 al 15/01", new DateTime(2026, 12, 20)) == "2026-12-15|2027-01-15|descrizione", P("Canone dal 15/11 al 15/12", new DateTime(2026, 11, 20)));
+    Verifica("competenza: dal/al con il mese in lettere", P("Canone dal 15 novembre al 15 dicembre 2026") == "2026-11-15|2026-12-15|descrizione"
+        && P("Servizio dal 1° nov. al 30 nov. 26") == "2026-11-01|2026-11-30|descrizione", P("Canone dal 15 novembre al 15 dicembre 2026"));
+    var qs = CompetenzaFatture.Quote(100m, CompetenzaFatture.Periodo(new DateTime(2026, 11, 10), new DateTime(2026, 11, 10), null, df));
+    Verifica("competenza: un giorno solo", qs.Count == 1 && qs["2026-11"] == 100m, string.Join(",", qs));
     var qq = CompetenzaFatture.Quote(300m, CompetenzaFatture.Periodo(null, null, "dal 01/10/2026 al 31/12/2026", df));
     Verifica("competenza: mesi interi in parti uguali", qq.Count == 3 && qq["2026-10"] == 100m && qq["2026-12"] == 100m, string.Join(",", qq));
     var qg = CompetenzaFatture.Quote(100m, CompetenzaFatture.Periodo(null, null, "dal 16/10/2026 al 15/11/2026", df));
-    Verifica("competenza: mesi parziali per giorni, somma esatta", qg.Count == 2 && qg["2026-10"] == 51.61m && qg.Values.Sum() == 100m, string.Join(",", qg));
+    Verifica("competenza: mesi parziali per giorni, somma esatta", qg.Count == 2 && qg["2026-10"] == 50m && qg.Values.Sum() == 100m, string.Join(",", qg));
     var qm = CompetenzaFatture.Quote(200m, CompetenzaFatture.Periodo(null, null, "canone ottobre 2026 e dicembre 2026", df));
     Verifica("competenza: mesi citati non consecutivi", qm.Count == 2 && qm["2026-10"] == 100m && qm["2026-12"] == 100m, string.Join(",", qm));
     var r = CompetenzaFatture.Calcola(new DateTime(2026, 10, 1), new DateTime(2026, 12, 18),
