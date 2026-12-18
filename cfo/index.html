@@ -52,7 +52,7 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
 <div class="band"><div class="wrap">
   <div class="top">
     <div><h1>Previsionale per il CFO</h1><p class="mut" id="sotto">Bilanci 2025 e 2026 e simulazione del rating</p></div>
-    <p class="small mut"><button id="compVai" hidden title="Solo amministratori">Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
+    <p class="small mut"><button id="compVai" hidden>Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
   </div>
   <p class="note" id="orig" hidden></p>
   <div class="bar-tools">
@@ -71,9 +71,9 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
   <div class="small mut" id="ratNote" style="margin-top:10px"></div>
 </div></div>
 <div class="band" id="compBox" hidden><div class="wrap" style="max-width:1440px">
-  <div class="bar-tools"><div class="g"><h2>Fatturato per competenza</h2><span class="small mut">solo amministratori</span></div>
+  <div class="bar-tools"><div class="g"><h2>Fatturato per competenza</h2><span class="small mut" id="compChi"></span></div>
     <div class="g"><label class="small">Dal mese <input type="month" id="compDal" style="font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label><button id="compAgg">Aggiorna</button></div></div>
-  <p class="small mut" style="margin-bottom:10px">Per ogni mese: il fatturato (imponibile delle fatture attive di BERP, IVA esclusa, note di credito in meno) e quanta parte è di competenza del mese stesso; poi le quote di fatture di altri mesi riferite a quel mese. Il periodo di ogni riga viene dai campi di competenza della riga, se ci sono, altrimenti dalla descrizione (date «dal … al …», mesi, trimestri, anno); se c'è solo l'inizio («dal …», o il solo campo di inizio della riga) i ratei vanno dal giorno indicato alla data della fattura, divisi per giorni; se la descrizione non indica un periodo vale il mese della fattura. Fai clic su un mese per vedere le righe.</p>
+  <p class="small mut" style="margin-bottom:10px">Per ogni mese: il fatturato (imponibile delle fatture attive di BERP, IVA esclusa, note di credito in meno) e quanta parte è di competenza del mese stesso; poi le quote di fatture di altri mesi riferite a quel mese. Il periodo di ogni riga viene dai campi di competenza della riga, se ci sono, altrimenti dalla descrizione (date «dal … al …», mesi, trimestri, anno); se c'è solo l'inizio («dal …», o il solo campo di inizio della riga) i ratei vanno dal giorno indicato alla data della fattura, divisi per giorni; se la descrizione non indica un periodo vale il mese della fattura.<span id="compClic"> Fai clic su un mese per vedere le righe.</span></p>
   <div class="scroll"><table id="compTab"></table></div>
   <div class="note" id="compNota" hidden></div>
   <div id="compDet" style="margin-top:18px" hidden><h2 id="compDetTit" style="font-size:18px"></h2><div class="scroll"><table id="compDetTab"></table></div></div>
@@ -143,7 +143,7 @@ async function carica(){
   $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('')+
     (D.admin?D.colonne.filter(c=>c.simulazione).map(c=>`<button data-blocca="${c.id}" style="margin-left:8px" title="L'ultima simulazione salvata diventa il ${esc(c.anno)} bloccato">Porta la simulazione nel ${esc(c.anno)} bloccato</button>`).join(''):'');
   $('chi').textContent=D.utente;origine();sporco=false;render();
-  $('compVai').hidden=!D.admin;
+  $('compVai').hidden=false;$('compChi').textContent=D.admin?'dettaglio delle righe solo per gli amministratori':'';$('compClic').hidden=!D.admin;
 }
 $('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message));
   const k=e.target.closest('[data-blocca]');if(k)blocca(k.dataset.blocca).catch(x=>toast(x.message))});
@@ -186,13 +186,13 @@ async function competenza(){
   const cella=(m,k)=>k==='pc'?(m.percentuale==null?'':num(m.percentuale*100,1)+'%'):k==='senzaPeriodo'?eur(m[k])+(m.fattureSenzaPeriodo?` <span class="small mut">(${m.fattureSenzaPeriodo} fatt.)</span>`:''):k==='competenza'?`<b>${eur(m[k])}</b>`:eur(m[k]);
   const tot={};for(const [k] of cols)tot[k]=C.mesi.reduce((s,m)=>s+(m[k]||0),0);tot.percentuale=tot.fatturato?tot.delMese/tot.fatturato:null;tot.fattureSenzaPeriodo=C.mesi.reduce((s,m)=>s+m.fattureSenzaPeriodo,0);
   $('compTab').innerHTML=`<thead><tr><th style="text-align:left">Mese</th>${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>`+
-    C.mesi.map(m=>`<tr data-m="${m.mese}"${m.mese===compMese?' class="sel"':''}><td style="white-space:nowrap">${esc(nomeMese(m.mese))} <span class="small mut">${m.fatture} fatt.</span></td>${cols.map(c=>`<td>${cella(m,c[0])}</td>`).join('')}</tr>`).join('')+
+    C.mesi.map(m=>`<tr${C.admin?` data-m="${m.mese}"`:''}${m.mese===compMese?' class="sel"':''}><td style="white-space:nowrap">${esc(nomeMese(m.mese))} <span class="small mut">${m.fatture} fatt.</span></td>${cols.map(c=>`<td>${cella(m,c[0])}</td>`).join('')}</tr>`).join('')+
     `</tbody><tfoot><tr><td>Totale</td>${cols.map(c=>`<td>${cella(tot,c[0])}</td>`).join('')}</tr></tfoot>`;
   const nd=C.mesi.reduce((s,m)=>s+m.senzaPeriodo,0);
-  $('compNota').hidden=false;$('compNota').innerHTML=`Lette ${C.fattureLette.toLocaleString('it-IT')} fatture e ${C.righeLette.toLocaleString('it-IT')} righe; ${C.righe.length.toLocaleString('it-IT')} righe con un periodo riconosciuto.`+
+  $('compNota').hidden=false;$('compNota').innerHTML=`Lette ${C.fattureLette.toLocaleString('it-IT')} fatture e ${C.righeLette.toLocaleString('it-IT')} righe; ${C.righeConPeriodo.toLocaleString('it-IT')} righe con un periodo riconosciuto.`+
     (nd?` Nei mesi della tabella ${eur(nd)} di fatturato non indicano un periodo (fatture senza righe, come quelle importate dal CRM, o descrizioni senza date e mesi) e restano nel mese della fattura.`:'')+
     ` La riga «Fatturato di competenza» = quota del mese + quote da fatture di altri mesi. Le quote «di mesi successivi» sono fatturato anticipato; quelle «di mesi passati» recuperano mesi passati.`;
-  if(compMese&&C.mesi.some(m=>m.mese===compMese))dettaglio(compMese);else $('compDet').hidden=true;
+  if(C.admin&&compMese&&C.mesi.some(m=>m.mese===compMese))dettaglio(compMese);else $('compDet').hidden=true;
 }
 function dettaglio(k){
   compMese=k;document.querySelectorAll('#compTab tr[data-m]').forEach(tr=>tr.classList.toggle('sel',tr.dataset.m===k));
@@ -205,7 +205,7 @@ function dettaglio(k){
       :`<tr><td colspan="7" class="mut">Nessuna riga con un periodo diverso dal mese della fattura.</td></tr>`)+'</tbody>';
   $('compDet').hidden=false;
 }
-$('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr)dettaglio(tr.dataset.m)});
+$('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr&&C&&C.admin)dettaglio(tr.dataset.m)});
 $('compAgg').onclick=()=>competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)});
 $('compVai').onclick=()=>{const b=$('compBox');b.hidden=false;b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(!C)competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)})};
 carica().catch(e=>{$('orig').hidden=false;$('orig').textContent='Pagina non disponibile: '+e.message});
