@@ -103,9 +103,10 @@ public static class CfoApi
             return Results.Json(new { colonna = blocc.id });
         }).RequireAuthorization(Accesso.Admin);
 
-        // Fatturato per competenza mese per mese dalle fatture attive di BERP (solo ADMIN per ora, richiesta di paolo 18/12/2026; sola lettura).
+        // Fatturato per competenza mese per mese dalle fatture attive di BERP (richiesta di paolo 18/12/2026; sola lettura).
+        // Tabella per mese per chi vede il CFO; il dettaglio delle righe (fatture, clienti, descrizioni) solo agli ADMIN (richiesta di silvia 18/12/2026).
         // dal = «aaaa-mm», predefinito ottobre dell'anno in corso.
-        api.MapGet("/competenza", async (string? dal, Db db) =>
+        api.MapGet("/competenza", async (string? dal, Db db, HttpContext ctx) =>
         {
             var inizio = CompetenzaFatture.DalPredefinito(DateTime.Today);
             if (!string.IsNullOrWhiteSpace(dal))
@@ -114,8 +115,10 @@ public static class CfoApi
                     || inizio.Year < 2000 || inizio > DateTime.Today)
                     return Errore("Mese di partenza non valido (aaaa-mm, non nel futuro).");
             }
-            return Results.Json(await CompetenzaFatture.CalcolaAsync(db, inizio, DateTime.Today));
-        }).RequireAuthorization(Accesso.Admin);
+            var ris = await CompetenzaFatture.CalcolaAsync(db, inizio, DateTime.Today);
+            var admin = ctx.User.IsInRole("ADMIN");
+            return Results.Json(new { ris.dal, ris.mesi, righe = admin ? ris.righe : [], ris.fattureLette, ris.righeLette, righeConPeriodo = ris.righe.Count, ris.calcolatoIl, admin });
+        });
 
         api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
         {
