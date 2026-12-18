@@ -42,6 +42,7 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
 @media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
 th.blocc::after{content:" 🔒";font-size:12px}
 input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;color:var(--ink);cursor:not-allowed}
+#compTab tbody tr[data-m]{cursor:pointer}#compTab tbody tr[data-m]:hover{background:var(--pane)}#compTab tr.sel{background:color-mix(in srgb,var(--blu) 10%,var(--bg))}#compTab thead th{white-space:normal;vertical-align:bottom;min-width:6.5em}#compTab tfoot td{font-weight:800;border-top:2px solid var(--ink)}#compDetTab td:nth-child(3){white-space:normal;text-align:left;min-width:16em}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
@@ -51,7 +52,7 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
 <div class="band"><div class="wrap">
   <div class="top">
     <div><h1>Previsionale per il CFO</h1><p class="mut" id="sotto">Bilanci 2025 e 2026 e simulazione del rating</p></div>
-    <p class="small mut"><span id="chi"></span> · <a href="/esci">Esci</a></p>
+    <p class="small mut"><button id="compVai" hidden title="Solo amministratori">Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
   </div>
   <p class="note" id="orig" hidden></p>
   <div class="bar-tools">
@@ -68,6 +69,14 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
   <div class="scroll"><table id="ratMod"></table></div>
   <div class="scroll" style="margin-top:14px"><table id="ratInd"></table></div>
   <div class="small mut" id="ratNote" style="margin-top:10px"></div>
+</div></div>
+<div class="band" id="compBox" hidden><div class="wrap" style="max-width:1440px">
+  <div class="bar-tools"><div class="g"><h2>Fatturato per competenza</h2><span class="small mut">solo amministratori</span></div>
+    <div class="g"><label class="small">Dal mese <input type="month" id="compDal" style="font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label><button id="compAgg">Aggiorna</button></div></div>
+  <p class="small mut" style="margin-bottom:10px">Per ogni mese: il fatturato (imponibile delle fatture attive di BERP, IVA esclusa, note di credito in meno) e quanta parte è di competenza del mese stesso; poi le quote di fatture di altri mesi riferite a quel mese. Il periodo di ogni riga viene dai campi di competenza della riga, se ci sono, altrimenti dalla descrizione (date «dal … al …», mesi, trimestri, anno); se la descrizione non indica un periodo vale il mese della fattura. Fai clic su un mese per vedere le righe.</p>
+  <div class="scroll"><table id="compTab"></table></div>
+  <div class="note" id="compNota" hidden></div>
+  <div id="compDet" style="margin-top:18px" hidden><h2 id="compDetTit" style="font-size:18px"></h2><div class="scroll"><table id="compDetTab"></table></div></div>
 </div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -134,6 +143,7 @@ async function carica(){
   $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('')+
     (D.admin?D.colonne.filter(c=>c.simulazione).map(c=>`<button data-blocca="${c.id}" style="margin-left:8px" title="L'ultima simulazione salvata diventa il ${esc(c.anno)} bloccato">Porta la simulazione nel ${esc(c.anno)} bloccato</button>`).join(''):'');
   $('chi').textContent=D.utente;origine();sporco=false;render();
+  $('compVai').hidden=!D.admin;
 }
 $('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message));
   const k=e.target.closest('[data-blocca]');if(k)blocca(k.dataset.blocca).catch(x=>toast(x.message))});
@@ -160,6 +170,44 @@ $('salva').onclick=async()=>{
   if(storti.length&&!confirm('Attivo e passivo non quadrano nel '+storti.join(' e nel ')+'. Salvare lo stesso?'))return;
   try{for(const a of ANNI())if(!COL(a).bloccata&&(Object.values(val[a]).some(v=>v!=null)||D.bilanci[a]))await api(API+'/'+a,'PUT',corpo(a));await carica();toast('Bilanci salvati')}catch(e){toast(e.message)}};
 window.addEventListener('beforeunload',e=>{if(sporco){e.preventDefault();e.returnValue=''}});
+
+// Fatturato per competenza (solo ADMIN): GET /api/cfo/competenza?dal=aaaa-mm
+let C=null,compMese=null;
+const MESI=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+const nomeMese=k=>MESI[+k.slice(5,7)-1]+' '+k.slice(0,4);
+const gg=t=>t?new Date(String(t).slice(0,10)+'T00:00:00').toLocaleDateString('it-IT'):'';
+const mk=t=>String(t).slice(0,7);
+async function competenza(){
+  const dal=$('compDal').value;$('compTab').innerHTML='<tbody><tr><td>Calcolo in corso…</td></tr></tbody>';
+  C=await api(API+'/competenza'+(dal?'?dal='+encodeURIComponent(dal):''),'GET');
+  $('compDal').value=C.dal;
+  const cols=[['fatturato','Fatturato del mese'],['delMese','di cui di competenza del mese'],['pc','% del fatturato'],['mesiSuccessivi','di cui di mesi successivi'],['mesiPrecedenti','di cui di mesi passati'],
+    ['daFatturePrecedenti','+ da fatture di mesi precedenti'],['daFattureSuccessive','+ da fatture di mesi successivi'],['competenza','= Fatturato di competenza del mese'],['senzaPeriodo','di cui senza periodo indicato']];
+  const cella=(m,k)=>k==='pc'?(m.percentuale==null?'':num(m.percentuale*100,1)+'%'):k==='senzaPeriodo'?eur(m[k])+(m.fattureSenzaPeriodo?` <span class="small mut">(${m.fattureSenzaPeriodo} fatt.)</span>`:''):k==='competenza'?`<b>${eur(m[k])}</b>`:eur(m[k]);
+  const tot={};for(const [k] of cols)tot[k]=C.mesi.reduce((s,m)=>s+(m[k]||0),0);tot.percentuale=tot.fatturato?tot.delMese/tot.fatturato:null;tot.fattureSenzaPeriodo=C.mesi.reduce((s,m)=>s+m.fattureSenzaPeriodo,0);
+  $('compTab').innerHTML=`<thead><tr><th style="text-align:left">Mese</th>${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>`+
+    C.mesi.map(m=>`<tr data-m="${m.mese}"${m.mese===compMese?' class="sel"':''}><td style="white-space:nowrap">${esc(nomeMese(m.mese))} <span class="small mut">${m.fatture} fatt.</span></td>${cols.map(c=>`<td>${cella(m,c[0])}</td>`).join('')}</tr>`).join('')+
+    `</tbody><tfoot><tr><td>Totale</td>${cols.map(c=>`<td>${cella(tot,c[0])}</td>`).join('')}</tr></tfoot>`;
+  const nd=C.mesi.reduce((s,m)=>s+m.senzaPeriodo,0);
+  $('compNota').hidden=false;$('compNota').innerHTML=`Lette ${C.fattureLette.toLocaleString('it-IT')} fatture e ${C.righeLette.toLocaleString('it-IT')} righe; ${C.righe.length.toLocaleString('it-IT')} righe con un periodo riconosciuto.`+
+    (nd?` Nei mesi della tabella ${eur(nd)} di fatturato non indicano un periodo (fatture senza righe, come quelle importate dal CRM, o descrizioni senza date e mesi) e restano nel mese della fattura.`:'')+
+    ` La riga «Fatturato di competenza» = quota del mese + quote da fatture di altri mesi. Le quote «di mesi successivi» sono fatturato anticipato; quelle «di mesi passati» recuperano mesi passati.`;
+  if(compMese&&C.mesi.some(m=>m.mese===compMese))dettaglio(compMese);else $('compDet').hidden=true;
+}
+function dettaglio(k){
+  compMese=k;document.querySelectorAll('#compTab tr[data-m]').forEach(tr=>tr.classList.toggle('sel',tr.dataset.m===k));
+  const rr=C.righe.filter(r=>mk(r.data)===k||r.quote[k]!=null);
+  $('compDetTit').textContent=`${nomeMese(k)}: righe con un periodo riconosciuto (${rr.length})`;
+  $('compDetTab').innerHTML=`<thead><tr><th style="text-align:left">Fattura</th><th style="text-align:left">Cliente</th><th style="text-align:left">Descrizione</th><th style="text-align:left">Periodo</th><th>Importo riga</th><th>Quota di ${esc(nomeMese(k))}</th><th style="text-align:left">Ruolo nel mese</th></tr></thead><tbody>`+
+    (rr.length?rr.map(r=>{const q=r.quote[k]||0,stesso=mk(r.data)===k;const ruolo=stesso?(q===r.importo?'tutta del mese':q?'in parte del mese':'tutta di altri mesi'):mk(r.data)<k?'fattura precedente':'fattura successiva';
+      return `<tr><td style="text-align:left">${esc(r.numero)}<br><span class="small mut">${gg(r.data)}${r.tipoDocumento==='TD04'?' · nota di credito':''}</span></td><td style="text-align:left;white-space:normal">${esc(r.cliente)}</td><td>${esc(r.descrizione)}</td>`+
+        `<td style="text-align:left">${gg(r.da)} – ${gg(r.a)}<br><span class="small mut">da ${esc(r.come)}${r.testo?': «'+esc(r.testo)+'»':''}</span></td><td>${eur(r.importo)}</td><td>${q?eur(q):''}</td><td style="text-align:left" class="small">${ruolo}</td></tr>`}).join('')
+      :`<tr><td colspan="7" class="mut">Nessuna riga con un periodo diverso dal mese della fattura.</td></tr>`)+'</tbody>';
+  $('compDet').hidden=false;
+}
+$('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr)dettaglio(tr.dataset.m)});
+$('compAgg').onclick=()=>competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)});
+$('compVai').onclick=()=>{const b=$('compBox');b.hidden=false;b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(!C)competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)})};
 carica().catch(e=>{$('orig').hidden=false;$('orig').textContent='Pagina non disponibile: '+e.message});
 }
 </script>

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Dapper;
+using Previsio.Core.Berp;
 using Previsio.Core.Data;
 using Previsio.Core.Prospetto;
 
@@ -100,6 +101,20 @@ public static class CfoApi
             await Cfo.SalvaAsync(db, blocc.anno, Cfo.DaSimulazione, b.valori, b.settore, Accesso.Utente(ctx));
             await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-blocca", $"{blocc.titolo}: valori della simulazione salvata il {b.creatoIl:dd/MM/yyyy HH:mm}");
             return Results.Json(new { colonna = blocc.id });
+        }).RequireAuthorization(Accesso.Admin);
+
+        // Fatturato per competenza mese per mese dalle fatture attive di BERP (solo ADMIN per ora, richiesta di paolo 18/12/2026; sola lettura).
+        // dal = «aaaa-mm», predefinito ottobre dell'anno in corso.
+        api.MapGet("/competenza", async (string? dal, Db db) =>
+        {
+            var inizio = CompetenzaFatture.DalPredefinito(DateTime.Today);
+            if (!string.IsNullOrWhiteSpace(dal))
+            {
+                if (!DateTime.TryParseExact(dal.Trim() + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out inizio)
+                    || inizio.Year < 2000 || inizio > DateTime.Today)
+                    return Errore("Mese di partenza non valido (aaaa-mm, non nel futuro).");
+            }
+            return Results.Json(await CompetenzaFatture.CalcolaAsync(db, inizio, DateTime.Today));
         }).RequireAuthorization(Accesso.Admin);
 
         api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
