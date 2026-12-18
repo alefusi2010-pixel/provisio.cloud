@@ -814,6 +814,13 @@ Console.WriteLine("Fatturato per competenza (CFO)");
     Verifica("competenza: una data sola non basta", P("Rif. ordine del 12/09/2026") == "2026-10-01|2026-10-31|data fattura", P("Rif. ordine del 12/09/2026"));
     Verifica("competenza: senza descrizione = mese della fattura", P(null) == "2026-10-01|2026-10-31|data fattura");
     Verifica("competenza: campi della riga prima della descrizione", CompetenzaFatture.Periodo(new DateTime(2026, 11, 1), new DateTime(2026, 11, 30), "ottobre 2026", df).come == "periodo della riga");
+    Verifica("competenza: solo «dal» nella descrizione = ratei fino alla data della fattura", P("Canone dal 16/09/2026") == "2026-09-16|2026-10-15|descrizione"
+        && P("Servizio a partire dal 01/08/2026") == "2026-08-01|2026-10-15|descrizione" && P("Canone con decorrenza 16/09/2026") == "2026-09-16|2026-10-15|descrizione", P("Canone dal 16/09/2026"));
+    Verifica("competenza: «dal» dopo la data della fattura = mese di «dal»", P("Canone dal 10/11/2026") == "2026-11-10|2026-11-30|descrizione", P("Canone dal 10/11/2026"));
+    var pd = CompetenzaFatture.Periodo(new DateTime(2026, 9, 16), null, "Canone", df);
+    Verifica("competenza: solo competenzaDa = ratei fino alla data della fattura", pd.da == new DateTime(2026, 9, 16) && pd.a == df && pd.come == "periodo della riga", $"{pd}");
+    var qd = CompetenzaFatture.Quote(300m, pd);
+    Verifica("competenza: ratei di «dal» per giorni", qd.Count == 2 && qd["2026-09"] == 150m && qd["2026-10"] == 150m && CompetenzaFatture.Quote(250m, CompetenzaFatture.Periodo(new DateTime(2026, 9, 21), null, null, df))["2026-09"] == 100m, string.Join(",", qd));
     var qq = CompetenzaFatture.Quote(300m, CompetenzaFatture.Periodo(null, null, "dal 01/10/2026 al 31/12/2026", df));
     Verifica("competenza: mesi interi in parti uguali", qq.Count == 3 && qq["2026-10"] == 100m && qq["2026-12"] == 100m, string.Join(",", qq));
     var qg = CompetenzaFatture.Quote(100m, CompetenzaFatture.Periodo(null, null, "dal 16/10/2026 al 15/11/2026", df));

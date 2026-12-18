@@ -50,6 +50,8 @@ public static class CompetenzaFatture
     static readonly Regex RMeseCifre = new(@"(?<![\d/.-])(0?[1-9]|1[0-2])[/.-]((?:19|20)\d{2})(?![\d/.-]?\d)|(?<![\d/.-])((?:19|20)\d{2})[/.-](0[1-9]|1[0-2])(?![\d/.-]?\d)", RegexOptions.Compiled);
     static readonly Regex RPeriodoN = new(@"\b(?:([1-6])\s*(?:°|o|º)?|(i{1,3}|iv|v|vi)|(primo|secondo|terzo|quarto|quinto|sesto))\s*(trim(?:estre|\.)?|bim(?:estre|\.)?|sem(?:estre|\.)?|quadrim(?:estre|\.)?)\s*(?:del(?:l'anno)?\s*|anno\s*|[-/]?\s*)((?:19|20)\d{2})?\b", RegexOptions.Compiled);
     static readonly Regex RQ = new(@"\bq([1-4])\s*[-/]?\s*((?:19|20)\d{2})\b", RegexOptions.Compiled);
+    // «dal 15/09/2026», «a partire dal 15/09/2026», «con decorrenza 15/09/2026»: solo l'inizio del periodo
+    static readonly Regex RSoloDal = new(@"\b(?:dal|a\s+partire\s+dal|con\s+decorrenza(?:\s+dal)?|decorrenza(?:\s+dal)?)\s*(?:giorno\s*)?$", RegexOptions.Compiled);
     static readonly Regex RAnno = new(@"\b(?:anno|annualita|annuale|annuo|annua|esercizio)\s*(?:solare\s*)?((?:19|20)\d{2})\b", RegexOptions.Compiled);
 
     static int Mese(string s) { foreach (var (re, m) in MesiNomi) if (Regex.IsMatch(s, "^" + re + "$")) return m; return 0; }
@@ -98,6 +100,14 @@ public static class CompetenzaFatture
             var (d1, d2) = (date[0].d!.Value, date[1].d!.Value);
             var (da, a) = d1 <= d2 ? (d1, d2) : (d2, d1);
             if (da != a && Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, t.Substring(date[0].m.Index, date[1].m.Index + date[1].m.Length - date[0].m.Index));
+        }
+
+        // 1b. solo «dal …» (una data sola, preceduta da «dal», «a partire dal», «decorrenza»): ratei dal giorno indicato alla data della fattura
+        if (date.Count > 0 && date.All(x => x.d == date[0].d))
+        {
+            var prima = t[..date[0].m.Index].TrimEnd();
+            if (RSoloDal.Match(prima) is { Success: true } md && SoloDal(date[0].d!.Value, dataFattura) is { } sd)
+                return new(sd.da, sd.a, DaDescrizione, t[md.Index..(date[0].m.Index + date[0].m.Length)]);
         }
 
         // 2. mesi: intervalli e mesi singoli, anche più di uno («ottobre e novembre 2026»)
@@ -182,9 +192,23 @@ public static class CompetenzaFatture
         return null;
     }
 
+    /// <summary>
+    /// Periodo con il solo inizio («dal»): i ratei vanno dal giorno indicato alla data della fattura (competenza maturata fino alla fatturazione),
+    /// divisi per giorni da Quote. Se «dal» è il giorno della fattura o dopo (fatturazione anticipata), resta il mese di «dal».
+    /// </summary>
+    static (DateTime da, DateTime a)? SoloDal(DateTime dal, DateTime dataFattura)
+    {
+        dal = dal.Date; var df = dataFattura.Date;
+        var (da, a) = dal < df ? (dal, df) : (dal, Fine(dal.Year, dal.Month));
+        return Plausibile(da, a, dataFattura) ? (da, a) : null;
+    }
+
     /// <summary>Periodo di una riga: campi competenzaDa/competenzaA, poi la descrizione, poi il mese della fattura.</summary>
     public static PeriodoCompetenza Periodo(DateTime? competenzaDa, DateTime? competenzaA, string? descrizione, DateTime dataFattura)
     {
+        // solo competenzaDa: ratei dal giorno indicato alla data della fattura
+        if (competenzaDa is { } solo && competenzaA is null && SoloDal(solo, dataFattura) is { } sd)
+            return new(sd.da, sd.a, DaCampi, $"dal {solo:dd/MM/yyyy} (fino alla data della fattura)");
         if (competenzaDa is { } cd || competenzaA is not null)
         {
             var da = (competenzaDa ?? competenzaA!.Value).Date; var a = (competenzaA ?? competenzaDa!.Value).Date;
