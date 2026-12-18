@@ -50,6 +50,9 @@ public static class CompetenzaFatture
     static readonly Regex RMeseCifre = new(@"(?<![\d/.-])(0?[1-9]|1[0-2])[/.-]((?:19|20)\d{2})(?![\d/.-]?\d)|(?<![\d/.-])((?:19|20)\d{2})[/.-](0[1-9]|1[0-2])(?![\d/.-]?\d)", RegexOptions.Compiled);
     static readonly Regex RPeriodoN = new(@"\b(?:([1-6])\s*(?:°|o|º)?|(i{1,3}|iv|v|vi)|(primo|secondo|terzo|quarto|quinto|sesto))\s*(trim(?:estre|\.)?|bim(?:estre|\.)?|sem(?:estre|\.)?|quadrim(?:estre|\.)?)\s*(?:del(?:l'anno)?\s*|anno\s*|[-/]?\s*)((?:19|20)\d{2})?\b", RegexOptions.Compiled);
     static readonly Regex RQ = new(@"\bq([1-4])\s*[-/]?\s*((?:19|20)\d{2})\b", RegexOptions.Compiled);
+    // «dal 15/11 al 15/12», «dal 15 novembre al 15 dicembre 2026», «dal 1° nov. al 30 nov. 26»: date senza anno o con il mese in lettere
+    const string GiornoRe = $@"(\d{{1,2}})(?:°|º)?\s*(?:[/.-]\s*(\d{{1,2}})|\s+{MeseRe}\.?)(?:\s*[/.-]?\s*((?:19|20)\d{{2}}|\d{{2}})(?!\d))?";
+    static readonly Regex RDalAl = new($@"\b(?:dal|da)\s*(?:giorno\s*)?{GiornoRe}\s*(?:\bal\b|\ba\b|-|–)\s*(?:giorno\s*)?{GiornoRe}", RegexOptions.Compiled);
     // «dal 15/09/2026», «a partire dal 15/09/2026», «con decorrenza 15/09/2026»: solo l'inizio del periodo
     static readonly Regex RSoloDal = new(@"\b(?:dal|a\s+partire\s+dal|con\s+decorrenza(?:\s+dal)?|decorrenza(?:\s+dal)?)\s*(?:giorno\s*)?$", RegexOptions.Compiled);
     static readonly Regex RAnno = new(@"\b(?:anno|annualita|annuale|annuo|annua|esercizio)\s*(?:solare\s*)?((?:19|20)\d{2})\b", RegexOptions.Compiled);
@@ -101,6 +104,9 @@ public static class CompetenzaFatture
             var (da, a) = d1 <= d2 ? (d1, d2) : (d2, d1);
             if (da != a && Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, t.Substring(date[0].m.Index, date[1].m.Index + date[1].m.Length - date[0].m.Index));
         }
+
+        // 1a. «dal … al …» con date senza anno o con il mese in lettere
+        if (DalAl(t, dataFattura) is { } dalAl) return dalAl;
 
         // 1b. solo «dal …» (una data sola, preceduta da «dal», «a partire dal», «decorrenza»): ratei dal giorno indicato alla data della fattura
         if (date.Count > 0 && date.All(x => x.d == date[0].d))
@@ -192,6 +198,29 @@ public static class CompetenzaFatture
         return null;
     }
 
+    /// <summary>«dal 15/11 al 15/12», «dal 15 novembre al 15 dicembre 2026»: l'anno mancante è quello scritto nell'altra data o il più vicino alla data della fattura.</summary>
+    static PeriodoCompetenza? DalAl(string t, DateTime dataFattura)
+    {
+        foreach (Match m in RDalAl.Matches(t))
+        {
+            int g1 = int.Parse(m.Groups[1].Value), g2 = int.Parse(m.Groups[5].Value);
+            var m1 = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : Mese(m.Groups[3].Value);
+            var m2 = m.Groups[6].Success ? int.Parse(m.Groups[6].Value) : Mese(m.Groups[7].Value);
+            if (m1 is < 1 or > 12 || m2 is < 1 or > 12) continue;
+            int? a1 = m.Groups[4].Success ? Anno(m.Groups[4].Value) : null, a2 = m.Groups[8].Success ? Anno(m.Groups[8].Value) : null;
+            var dopo = m2 * 100 + g2 >= m1 * 100 + g1; // la seconda data cade dopo nello stesso anno
+            int y1, y2;
+            if (a1 is { } x1 && a2 is { } x2) (y1, y2) = (x1, x2);
+            else if (a2 is { } b2) (y1, y2) = (dopo ? b2 : b2 - 1, b2);
+            else if (a1 is { } b1) (y1, y2) = (b1, dopo ? b1 : b1 + 1);
+            else { y1 = AnnoVicino(m1, dataFattura); y2 = dopo ? y1 : y1 + 1; }
+            if (g1 > DateTime.DaysInMonth(y1, m1) || g2 > DateTime.DaysInMonth(y2, m2) || g1 < 1 || g2 < 1) continue;
+            var da = new DateTime(y1, m1, g1); var a = new DateTime(y2, m2, g2);
+            if (da < a && Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, m.Value.Trim());
+        }
+        return null;
+    }
+
     /// <summary>
     /// Periodo con il solo inizio («dal»): i ratei vanno dal giorno indicato alla data della fattura (competenza maturata fino alla fatturazione),
     /// divisi per giorni da Quote. Se «dal» è il giorno della fattura o dopo (fatturazione anticipata), resta il mese di «dal».
@@ -220,7 +249,7 @@ public static class CompetenzaFatture
 
     /// <summary>
     /// Quote per mese: periodo di mesi interi = parti uguali (solo i mesi citati, se la descrizione ne cita alcuni non consecutivi);
-    /// altrimenti in proporzione ai giorni. Gli arrotondamenti finiscono sull'ultimo mese, così la somma è l'importo.
+    /// altrimenti in proporzione ai giorni contati come differenza tra le date (dal 15/11 al 15/12 = 30 giorni, 15 a novembre). Gli arrotondamenti finiscono sull'ultimo mese, così la somma è l'importo.
     /// </summary>
     public static Dictionary<string, decimal> Quote(decimal importo, PeriodoCompetenza p)
     {
@@ -230,8 +259,10 @@ public static class CompetenzaFatture
         for (var m = new DateTime(p.da.Year, p.da.Month, 1); m <= p.a; m = m.AddMonths(1))
         {
             if (interi) { mesi.Add((m, 1)); continue; }
-            var inizio = m < p.da ? p.da : m; var fine = Fine(m.Year, m.Month) > p.a ? p.a : Fine(m.Year, m.Month);
-            mesi.Add((m, (fine - inizio).Days + 1));
+            // giorni come differenza tra le date (il giorno di inizio non si conta): «dal 15/11 al 15/12» = 15 giorni a novembre e 15 a dicembre
+            var prima = m.AddDays(-1) < p.da ? p.da : m.AddDays(-1); var fine = Fine(m.Year, m.Month) > p.a ? p.a : Fine(m.Year, m.Month);
+            var gg = (fine - prima).Days;
+            if (gg > 0 || p.da == p.a) mesi.Add((m, Math.Max(gg, 1)));
         }
         if (interi && p.come == DaDescrizione && p.testo is { } tx && tx.Contains(" · "))
         {
