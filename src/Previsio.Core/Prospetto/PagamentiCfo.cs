@@ -217,6 +217,21 @@ public static class PagamentiCfo
         return r;
     }
 
+    /// <summary>Voci della griglia che prendono l'importo del mese da ifm.CostiMensili (stessa voce di IFM) e lo pagano il primo giorno lavorativo
+    /// (come nella tesoreria di IFM; richiesta di paolo 19/12/2026 per GRENKE).</summary>
+    public static readonly IReadOnlyDictionary<string, string> CostiIfmPrimoGiorno = new Dictionary<string, string> { ["GRENKE"] = "GRENKE" };
+
+    /// <summary>Importo del mese di una voce di ifm.CostiMensili (in valore assoluto), null se le tabelle o la riga mancano.</summary>
+    public static async Task<decimal?> CostoMensileIfmAsync(Db db, DateTime mese, string voceIfm)
+    {
+        using var c = await db.ApriAsync();
+        if (await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.CostiMensili') IS NULL THEN 0 ELSE 1 END") == 0) return null;
+        var dal = new DateTime(mese.Year, mese.Month, 1);
+        return await c.ExecuteScalarAsync<decimal?>(
+            "SELECT CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.CostiMensili WHERE voce = @voceIfm AND mese >= @dal AND mese < @al AND importo IS NOT NULL",
+            new { voceIfm, dal, al = dal.AddMonths(1) });
+    }
+
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
