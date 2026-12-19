@@ -223,11 +223,10 @@ public static class PagamentiCfo
 
     /// <summary>Voci che si riempiono da IFM dove la cella è vuota (richieste di paolo 19/12/2026: GRENKE ed erario).
     /// Prima la tesoreria giornaliera di IFM (ifm.TesoreriaPrevisione con le celle modificate di ifm.TesoreriaCelle), giorno per giorno;
-    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (F24 e saldo il 16, rate a fine mese).</summary>
+    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (F24 il 16, rate a fine mese; il saldo corrente resta a mano, scelta di paolo 19/12/2026).</summary>
     public static readonly CostoIfm[] CostiIfm =
     [
         new("GRENKE", ["GRENKE"], "u_grenke", 1),
-        new("ERARIO_SALDO", ["ERARIO SALDO CORRENTE"], "u_erario_saldo_corrente", 16),
         new("ERARIO_F24", ["ERARIO F24"], "u_erario_f24", 16),
         new("ERARIO_ROTTAMAZIONE", ["ERARIO ROTTAMAZIONE"], "u_erario_rottamazione", 0),
         new("ERARIO_RATEIZZAZIONE", ["ERARIO RATEIZZAZIONE"], "u_erario_rateizzazione", 0),
