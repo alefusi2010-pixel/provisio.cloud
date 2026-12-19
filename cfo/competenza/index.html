@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fatturato per competenza · Previsio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Pagina del CFO: stesso aspetto del prospetto finanziario, una sola colonna (bilancio 2025) e la simulazione del rating */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#0b0b10,#eef0f4);--mut:light-dark(#5b6170,#9aa1b0);--rule:light-dark(#e3e5ea,#252a33);--pane:light-dark(#f5f6f8,#161a21);--blu:light-dark(#0a5cff,#5b8fff);--red:light-dark(#e6261f,#ff6a63);--amb:#ffb400;--grn:light-dark(#00a05a,#2fd08a)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2{font-size:22px;margin:0 0 4px;font-weight:800}
+p{margin:0}.mut{color:var(--mut)}.small{font-size:13px}
+.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:end;border-bottom:3px solid var(--ink);padding-bottom:16px}
+.top a{color:var(--blu)}
+.up{color:var(--grn)}.dn{color:var(--red)}.rt-buono{color:var(--grn);font-weight:600}.rt-critico{color:var(--red);font-weight:600}.rt-attenzione{color:#b26a00;font-weight:600}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+button:hover{background:var(--pane)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blu);outline-offset:1px}
+button.primario{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.primario:hover{opacity:.88;background:var(--ink)}
+select{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bar-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0}
+.bar-tools .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto;border-top:2px solid var(--ink)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;vertical-align:top}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:11em}
+thead th{font-size:13px;color:var(--mut);font-weight:600}
+input.n{font:16px Figtree,system-ui,sans-serif;width:9em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
+.note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
+.dim{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;margin:4px 0 18px;border-top:2px solid var(--ink)}
+.dim>div{padding:10px 8px;border-left:1px solid var(--rule)}.dim>div:first-child{border-left:0}
+.dim b{display:block;font-size:clamp(15px,1.45vw,18px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim span{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:1020px){.dim{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
+th.blocc::after{content:" 🔒";font-size:12px}
+input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;color:var(--ink);cursor:not-allowed}
+#compTab tbody tr[data-m]{cursor:pointer}#compTab tbody tr[data-m]:hover{background:var(--pane)}#compTab tr.sel{background:color-mix(in srgb,var(--blu) 10%,var(--bg))}#compTab thead th{white-space:normal;vertical-align:bottom;min-width:6.5em}#compTab tfoot td{font-weight:800;border-top:2px solid var(--ink)}#compDetTab td:nth-child(3){white-space:normal;text-align:left;min-width:16em}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap" style="max-width:1440px">
+  <div class="top">
+    <div><h1>Fatturato per competenza</h1><p class="mut">Fatturato delle fatture attive per mese e quota di competenza di ogni mese</p></div>
+    <p class="small mut"><button type="button" id="torna">Torna al Cruscotto Chief Financial Officer</button> <a href="/esci">Esci</a></p>
+  </div>
+  <div class="bar-tools"><div class="g"><span class="small mut" id="compChi"></span></div>
+    <div class="g"><label class="small">Dal mese <input type="month" id="compDal" style="font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label><button id="compAgg">Aggiorna</button></div></div>
+  <div class="bar-tools" id="compXmlBox" hidden><div class="g"><span class="small mut">Righe delle fatture attive dagli XML FatturaPA (.xml, .p7m, .zip, anche più file): servono per le fatture che in BERP hanno solo i totali.</span></div>
+    <div class="g"><input type="file" id="compXml" multiple accept=".xml,.p7m,.zip" hidden><button id="compXmlBtn">Carica XML delle fatture</button></div></div>
+  <div class="note" id="compXmlEsito" hidden></div>
+  <p class="small mut" style="margin-bottom:10px">Per ogni mese: il fatturato (imponibile delle fatture attive di BERP, IVA esclusa, note di credito in meno) e quanta parte è di competenza del mese stesso; poi le quote di fatture di altri mesi riferite a quel mese. Il periodo di ogni riga viene dai campi di competenza della riga, se ci sono, altrimenti dalla descrizione della singola riga (date «dal … al …» in formato italiano, anche senza anno o col mese in lettere); i giorni si contano a mesi di 30 (dal 10 ottobre al 10 novembre: 20/30 a ottobre e 10/30 a novembre); se c'è solo l'inizio («dal …», o il solo campo di inizio della riga) i ratei vanno dal giorno indicato alla data della fattura, divisi per giorni; se la descrizione non indica un periodo vale il mese della fattura.<span id="compClic"> Fai clic su un mese per vedere le righe.</span></p>
+  <div class="scroll"><table id="compTab"></table></div>
+  <div class="note" id="compNota" hidden></div>
+  <div id="compDet" style="margin-top:18px" hidden><h2 id="compDetTit" style="font-size:18px"></h2><div class="scroll"><table id="compDetTab"></table></div></div>
+</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const API='/api/cfo';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('it-IT',{maximumFractionDigits:2});
+const eur=v=>v==null?'':new Intl.NumberFormat('it-IT',{maximumFractionDigits:0}).format(Math.round(v))+' €';
+const num=(v,d)=>new Intl.NumberFormat('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2600)}
+async function api(url,metodo,body){
+  const r=await fetch(url,{method:metodo||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2Fcompetenza%2F';throw new Error('Accesso scaduto')}
+  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  return r.json()}
+// Fatturato per competenza (solo ADMIN): GET /api/cfo/competenza?dal=aaaa-mm
+let C=null,compMese=null;
+const MESI=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+const nomeMese=k=>MESI[+k.slice(5,7)-1]+' '+k.slice(0,4);
+const gg=t=>t?new Date(String(t).slice(0,10)+'T00:00:00').toLocaleDateString('it-IT'):'';
+const mk=t=>String(t).slice(0,7);
+async function competenza(){
+  const dal=$('compDal').value;$('compTab').innerHTML='<tbody><tr><td>Calcolo in corso…</td></tr></tbody>';
+  C=await api(API+'/competenza'+(dal?'?dal='+encodeURIComponent(dal):''),'GET');
+  $('compDal').value=C.dal;
+  const cols=[['fatturato','Fatturato del mese'],['delMese','di cui di competenza del mese'],['pc','% del fatturato'],['mesiSuccessivi','di cui di mesi successivi'],['mesiPrecedenti','di cui di mesi passati'],
+    ['daFatturePrecedenti','+ da fatture di mesi precedenti'],['daFattureSuccessive','+ da fatture di mesi successivi'],['competenza','= Fatturato di competenza del mese'],['senzaPeriodo','di cui senza periodo indicato']];
+  const cella=(m,k)=>k==='pc'?(m.percentuale==null?'':num(m.percentuale*100,1)+'%'):k==='senzaPeriodo'?eur(m[k])+(m.fattureSenzaPeriodo?` <span class="small mut">(${m.fattureSenzaPeriodo} fatt.)</span>`:''):k==='competenza'?`<b>${eur(m[k])}</b>`:eur(m[k]);
+  const tot={};for(const [k] of cols)tot[k]=C.mesi.reduce((s,m)=>s+(m[k]||0),0);tot.percentuale=tot.fatturato?tot.delMese/tot.fatturato:null;tot.fattureSenzaPeriodo=C.mesi.reduce((s,m)=>s+m.fattureSenzaPeriodo,0);
+  $('compTab').innerHTML=`<thead><tr><th style="text-align:left">Mese</th>${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>`+
+    C.mesi.map(m=>`<tr${C.admin?` data-m="${m.mese}"`:''}${m.mese===compMese?' class="sel"':''}><td style="white-space:nowrap">${esc(nomeMese(m.mese))} <span class="small mut">${m.fatture} fatt.</span></td>${cols.map(c=>`<td>${cella(m,c[0])}</td>`).join('')}</tr>`).join('')+
+    `</tbody><tfoot><tr><td>Totale</td>${cols.map(c=>`<td>${cella(tot,c[0])}</td>`).join('')}</tr></tfoot>`;
+  const nd=C.mesi.reduce((s,m)=>s+m.senzaPeriodo,0);
+  $('compNota').hidden=false;$('compNota').innerHTML=`Lette ${C.fattureLette.toLocaleString('it-IT')} fatture e ${C.righeLette.toLocaleString('it-IT')} righe; ${C.righeConPeriodo.toLocaleString('it-IT')} righe con un periodo riconosciuto.`+
+    (C.fattureSenzaRighe?` <b>${C.fattureSenzaRighe.toLocaleString('it-IT')} fatture non hanno righe</b> (in BERP solo i totali e nessun XML caricato): vanno tutte nel mese della fattura; carica i loro XML per leggere le descrizioni.`:'')+(C.fattureDaXml?` ${C.fattureDaXml.toLocaleString('it-IT')} fatture con le righe prese dagli XML caricati.`:'')+
+    (nd?` Nei mesi della tabella ${eur(nd)} di fatturato non indicano un periodo «dal … al …» e restano nel mese della fattura.`:'')+
+    ` La riga «Fatturato di competenza» = quota del mese + quote da fatture di altri mesi. Le quote «di mesi successivi» sono fatturato anticipato; quelle «di mesi passati» recuperano mesi passati.`;
+  $('compXmlBox').hidden=!C.admin;
+  if(C.admin&&compMese&&C.mesi.some(m=>m.mese===compMese))dettaglio(compMese);else $('compDet').hidden=true;
+}
+function dettaglio(k){
+  compMese=k;document.querySelectorAll('#compTab tr[data-m]').forEach(tr=>tr.classList.toggle('sel',tr.dataset.m===k));
+  const rr=C.righe.filter(r=>mk(r.data)===k||r.quote[k]!=null);
+  $('compDetTit').textContent=`${nomeMese(k)}: righe con un periodo riconosciuto (${rr.length})`;
+  $('compDetTab').innerHTML=`<thead><tr><th style="text-align:left">Fattura</th><th style="text-align:left">Cliente</th><th style="text-align:left">Descrizione</th><th style="text-align:left">Periodo</th><th>Importo riga</th><th>Quota di ${esc(nomeMese(k))}</th><th style="text-align:left">Ruolo nel mese</th></tr></thead><tbody>`+
+    (rr.length?rr.map(r=>{const q=r.quote[k]||0,stesso=mk(r.data)===k;const ruolo=stesso?(q===r.importo?'tutta del mese':q?'in parte del mese':'tutta di altri mesi'):mk(r.data)<k?'fattura precedente':'fattura successiva';
+      return `<tr><td style="text-align:left">${esc(r.numero)}<br><span class="small mut">${gg(r.data)}${r.tipoDocumento==='TD04'?' · nota di credito':''}</span></td><td style="text-align:left;white-space:normal">${esc(r.cliente)}</td><td>${esc(r.descrizione)}</td>`+
+        `<td style="text-align:left">${gg(r.da)} – ${gg(r.a)}<br><span class="small mut">da ${esc(r.come)}${r.testo?': «'+esc(r.testo)+'»':''}</span></td><td>${eur(r.importo)}</td><td>${q?eur(q):''}</td><td style="text-align:left" class="small">${ruolo}</td></tr>`}).join('')
+      :`<tr><td colspan="7" class="mut">Nessuna riga con un periodo diverso dal mese della fattura.</td></tr>`)+'</tbody>';
+  $('compDet').hidden=false;
+}
+
+// caricamento degli XML delle fatture attive (solo ADMIN): POST /api/cfo/competenza/xml
+$('compXmlBtn').onclick=()=>$('compXml').click();
+$('compXml').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const fd=new FormData();for(const f of files)fd.append('file',f,f.name);
+  const b=$('compXmlBtn');b.disabled=true;b.textContent='Caricamento…';
+  try{
+    const r=await fetch(API+'/competenza/xml',{method:'POST',credentials:'same-origin',body:fd});
+    if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2Fcompetenza%2F';return}
+    const j=await r.json();if(!r.ok)throw new Error((j.errori||['Errore '+r.status]).join(' '));
+    const lst=(t,a)=>a.length?`<p>${t}: ${a.length}${a.length<=15?' · '+a.map(esc).join(' · '):''}</p>`:'';
+    $('compXmlEsito').hidden=false;$('compXmlEsito').innerHTML=lst('Fatture caricate',j.caricate)+lst('Già caricate prima',j.giaPresenti)+
+      lst('Caricate ma non trovate tra le fatture attive di BERP (numero, data o cliente diversi)',j.nonAbbinate)+lst('File con errori',j.errori)||'Nessuna fattura nei file.';
+    await competenza();
+  }catch(x){toast(x.message)}finally{b.disabled=false;b.textContent='Carica XML delle fatture';e.target.value=''}
+};
+$('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr&&C&&C.admin)dettaglio(tr.dataset.m)});
+$('compAgg').onclick=()=>competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)});
+$('torna').onclick=()=>{location.href='/cfo/'};
+competenza().then(()=>{$('compClic').hidden=!C.admin}).catch(x=>{$('compTab').innerHTML='';toast(x.message)});
+}
+</script>
+</body>
+</html>
