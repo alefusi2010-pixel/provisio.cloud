@@ -36,6 +36,7 @@ public static class PagamentiCfo
         Mkt = "Sponsorizzazioni, marketing e partner", Gest = "Altri costi di gestione", Cond = "Condomini", Altro = "Investimenti, rimborsi e insoluti";
 
     /// <summary>Voci nell'ordine dello schema di paolo (il doppione di «OPEN FIBER» è stato tolto, scelta di paolo 19/12/2026).</summary>
+    // «ERARIO SALDO CORRENTE» (codice ERARIO_SALDO) tolta dalla griglia su richiesta di paolo (19/12/2026): le celle già salvate restano nel database.
     public static readonly VocePagamento[] Voci =
     [
         new("RETELIT", "RETELIT", Rete), new("RETELIT_AMEX", "RETELIT AMERICAN EXPRESS", Rete), new("RICARICHE_RETELIT", "RICARICHE RETELIT", Rete),
@@ -52,7 +53,7 @@ public static class PagamentiCfo
         new("FINANZIAMENTI", "FINANZIAMENTI", Banche), new("INTERESSI_COMPETENZE", "INTERESSI PASSIVI E COMPETENZE", Banche),
         new("LEASING_IMMOBILIARI", "LEASING IMMOBILIARI", Banche), new("COMMISSIONI", "COMMISSIONI", Banche), new("RICHIAMI_SDD", "RICHIAMI SDD", Banche),
 
-        new("ERARIO_SALDO", "ERARIO SALDO CORRENTE", Erario), new("ERARIO_F24", "ERARIO F24", Erario), new("ERARIO_ROTTAMAZIONE", "ERARIO ROTTAMAZIONE", Erario),
+        new("ERARIO_F24", "ERARIO F24", Erario), new("ERARIO_ROTTAMAZIONE", "ERARIO ROTTAMAZIONE", Erario),
         new("ERARIO_RATEIZZAZIONE", "ERARIO RATEIZZAZIONE", Erario), new("ERARIO_RATEIZZAZIONE_2729", "ERARIO RATEIZZAZIONE 2027 2029", Erario),
         new("ONERI_REGOLATORI", "ONERI REGOLATORI", Erario),
 
@@ -223,7 +224,7 @@ public static class PagamentiCfo
 
     /// <summary>Voci che si riempiono da IFM dove la cella è vuota (richieste di paolo 19/12/2026: GRENKE ed erario).
     /// Prima la tesoreria giornaliera di IFM (ifm.TesoreriaPrevisione con le celle modificate di ifm.TesoreriaCelle), giorno per giorno;
-    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (F24 il 16, rate a fine mese; il saldo corrente resta a mano, scelta di paolo 19/12/2026).</summary>
+    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (F24 il 16, rate a fine mese).</summary>
     public static readonly CostoIfm[] CostiIfm =
     [
         new("GRENKE", ["GRENKE"], "u_grenke", 1),
