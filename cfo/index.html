@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Previsionale CFO · Previsio</title>
+<title>Cruscotto Chief Financial Officer · Previsio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -51,8 +51,8 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
 <body>
 <div class="band"><div class="wrap">
   <div class="top">
-    <div><h1>Previsionale per il CFO</h1><p class="mut" id="sotto">Bilanci 2025 e 2026 e simulazione del rating</p></div>
-    <p class="small mut"><a href="/cfo/pagamenti/" id="pagVai" hidden>Gestione pagamenti</a> <button id="compVai" hidden>Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
+    <div><h1>Cruscotto Chief Financial Officer</h1><p class="mut" id="sotto">Bilanci 2025 e 2026 e simulazione del rating</p></div>
+    <p class="small mut"><button id="pagVai" hidden>Gestione pagamenti</button> <button id="compVai" hidden>Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
   </div>
   <p class="note" id="orig" hidden></p>
   <div class="bar-tools">
@@ -146,7 +146,7 @@ async function carica(){
   $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('')+
     (D.admin?D.colonne.filter(c=>c.simulazione).map(c=>`<button data-blocca="${c.id}" style="margin-left:8px" title="L'ultima simulazione salvata diventa il ${esc(c.anno)} bloccato">Porta la simulazione nel ${esc(c.anno)} bloccato</button>`).join(''):'');
   $('chi').textContent=D.utente;origine();sporco=false;render();
-  $('compVai').hidden=false;$('pagVai').hidden=false;$('compChi').textContent=D.admin?'dettaglio delle righe solo per gli amministratori':'';$('compClic').hidden=!D.admin;
+  $('compVai').hidden=false;$('pagVai').hidden=false;$('pagVai').onclick=()=>{location.href='/cfo/pagamenti/'};$('compChi').textContent=D.admin?'dettaglio delle righe solo per gli amministratori':'';$('compClic').hidden=!D.admin;
 }
 $('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message));
   const k=e.target.closest('[data-blocca]');if(k)blocca(k.dataset.blocca).catch(x=>toast(x.message))});
