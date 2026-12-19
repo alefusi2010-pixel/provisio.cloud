@@ -121,7 +121,7 @@ public static class CfoApi
                 [PagamentiCfo.VoceFinanziamenti] = new { titolo = "Rate dal piano di IFM", giorni = rateIfm.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.dettaglio }) }
             };
             foreach (var (voce, (fonte, giorni)) in await PagamentiCfo.CostiIfmAsync(db, m))
-                daIfm[voce] = new { titolo = "Da IFM, " + fonte, giorni = giorni.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { totale = x.Value, dettaglio = new Dictionary<string, decimal> { [x.Key.ToString("dd/MM/yyyy")] = x.Value } }) };
+                daIfm[voce] = new { titolo = "Da IFM, " + fonte, giorni = giorni.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { totale = x.Value.Values.Sum(), dettaglio = x.Value }) };
             var giorniM = PagamentiCfo.GiorniLavorativi(m);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new

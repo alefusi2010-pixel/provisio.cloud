@@ -883,6 +883,20 @@ Console.WriteLine("Gestione pagamenti CFO");
         gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 1)] == new DateTime(2027, 1, 4) && gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 0)] == new DateTime(2027, 1, 29)
         && gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 16)] == new DateTime(2027, 1, 18)
         && Previsio.Core.Prospetto.PagamentiCfo.CostiIfm.All(v => Previsio.Core.Prospetto.PagamentiCfo.Voci.Any(x => x.codice == v.voce)), "");
+{
+    var R = Previsio.Core.Prospetto.ScadenzeIfm.Raggruppa(["INPS", "ERARIO_RATEIZZAZIONE"], new (string, DateTime, string?, decimal)[]
+    {
+        ("INPS", new DateTime(2027, 1, 5), "a", 100m),
+        ("ERARIO_RATEIZZAZIONE", new DateTime(2027, 1, 7), "b", 100m),
+        ("ERARIO_RATEIZZAZIONE", new DateTime(2027, 1, 31), "c", 200m),   // domenica: va al 1/2, fuori da gennaio
+        ("ERARIO_RATEIZZAZIONE", new DateTime(2027, 1, 6), "d", 50m),     // Epifania: va al 7/1
+    }, new DateTime(2027, 1, 1));
+    Verifica("scadenze con date esatte: giorno lavorativo dopo, voci valide",
+        R["INPS"][new DateTime(2027, 1, 5)].Values.Sum() == 100m
+        && R["ERARIO_RATEIZZAZIONE"].Count == 1 && R["ERARIO_RATEIZZAZIONE"][new DateTime(2027, 1, 7)].Values.Sum() == 150m
+        && Previsio.Core.Prospetto.ScadenzeIfm.Valida([new(1, "NON_ESISTE", new DateTime(2027, 1, 5), null, 1m)]) is not null
+        && Previsio.Core.Prospetto.ScadenzeIfm.Valida([new(1, "INPS", new DateTime(2027, 1, 5), null, 1m)]) is null, "");
+}
     int Ric(int g) => Previsio.Core.Prospetto.PagamentiCfo.GiornoRicorrente(gGen, g);
     var gNov = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2027, 11, 1));
     Verifica("pagamenti: incasso ricorrente nel suo giorno o nel primo lavorativo dopo",
