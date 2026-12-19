@@ -874,6 +874,15 @@ Console.WriteLine("Gestione pagamenti CFO");
         sdd.Count(x => x > 0) == 4 && sdd[0] == 32000m && sdd[gGen.IndexOf(new DateTime(2027, 1, 25))] == 32000m && sdd.Sum() == 128000m
         && !gApr.Contains(new DateTime(2028, 4, 17)) && sddApr[gApr.IndexOf(new DateTime(2028, 4, 18))] == 25000m && sddApr.Sum() == 100000m,
         string.Join(",", sdd) + " | " + string.Join(",", sddApr));
+    int Sc(string? t) => Previsio.Core.Prospetto.PagamentiCfo.GiornoScadenza(gGen, t);
+    Verifica("pagamenti: rate dei finanziamenti nel giorno di scadenza di IFM",
+        gGen[Sc("1 del mese")] == new DateTime(2027, 1, 4) && gGen[Sc("23 del mese")] == new DateTime(2027, 1, 25) && gGen[Sc("20 del mese")] == new DateTime(2027, 1, 20)
+        && gGen[Sc("fine mese")] == new DateTime(2027, 1, 29) && gGen[Sc("semestrale")] == new DateTime(2027, 1, 29) && gGen[Sc(null)] == new DateTime(2027, 1, 29),
+        $"{Sc("1 del mese")} {Sc("23 del mese")} {Sc("fine mese")}");
+    Verifica("pagamenti: giorno dei costi da IFM (primo, ultimo, il 16)",
+        gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 1)] == new DateTime(2027, 1, 4) && gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 0)] == new DateTime(2027, 1, 29)
+        && gGen[Previsio.Core.Prospetto.PagamentiCfo.GiornoCosto(gGen, 16)] == new DateTime(2027, 1, 18)
+        && Previsio.Core.Prospetto.PagamentiCfo.CostiIfm.All(v => Previsio.Core.Prospetto.PagamentiCfo.Voci.Any(x => x.codice == v.voce)), "");
     int Ric(int g) => Previsio.Core.Prospetto.PagamentiCfo.GiornoRicorrente(gGen, g);
     var gNov = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2027, 11, 1));
     Verifica("pagamenti: incasso ricorrente nel suo giorno o nel primo lavorativo dopo",

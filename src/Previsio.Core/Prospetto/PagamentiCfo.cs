@@ -36,6 +36,7 @@ public static class PagamentiCfo
         Mkt = "Sponsorizzazioni, marketing e partner", Gest = "Altri costi di gestione", Cond = "Condomini", Altro = "Investimenti, rimborsi e insoluti";
 
     /// <summary>Voci nell'ordine dello schema di paolo (il doppione di «OPEN FIBER» è stato tolto, scelta di paolo 19/12/2026).</summary>
+    // «ERARIO SALDO CORRENTE» (codice ERARIO_SALDO) tolta dalla griglia su richiesta di paolo (19/12/2026): le celle già salvate restano nel database.
     public static readonly VocePagamento[] Voci =
     [
         new("RETELIT", "RETELIT", Rete), new("RETELIT_AMEX", "RETELIT AMERICAN EXPRESS", Rete), new("RICARICHE_RETELIT", "RICARICHE RETELIT", Rete),
@@ -52,7 +53,7 @@ public static class PagamentiCfo
         new("FINANZIAMENTI", "FINANZIAMENTI", Banche), new("INTERESSI_COMPETENZE", "INTERESSI PASSIVI E COMPETENZE", Banche),
         new("LEASING_IMMOBILIARI", "LEASING IMMOBILIARI", Banche), new("COMMISSIONI", "COMMISSIONI", Banche), new("RICHIAMI_SDD", "RICHIAMI SDD", Banche),
 
-        new("ERARIO_SALDO", "ERARIO SALDO CORRENTE", Erario), new("ERARIO_F24", "ERARIO F24", Erario), new("ERARIO_ROTTAMAZIONE", "ERARIO ROTTAMAZIONE", Erario),
+        new("ERARIO_F24", "ERARIO F24", Erario), new("ERARIO_ROTTAMAZIONE", "ERARIO ROTTAMAZIONE", Erario),
         new("ERARIO_RATEIZZAZIONE", "ERARIO RATEIZZAZIONE", Erario), new("ERARIO_RATEIZZAZIONE_2729", "ERARIO RATEIZZAZIONE 2027 2029", Erario),
         new("ONERI_REGOLATORI", "ONERI REGOLATORI", Erario),
 
@@ -178,6 +179,102 @@ public static class PagamentiCfo
         await c.ExecuteAsync(@"INSERT INTO prospetto.CfoIncassiRicorrentiStorico (ricorrenteId, giornoPrima, importoPrima, attivoPrima, giornoDopo, importoDopo, attivoDopo, modificatoDa)
             VALUES (@id, @g, @ip, @ap, @g, @importo, @attivo, @utente)", new { prima.id, g = giorno, ip = prima.importo, ap = prima.attivo, importo, attivo, utente }, tx);
         tx.Commit(); return (prima.id, false);
+    }
+
+    /// <summary>Voce della griglia che riceve le rate dei finanziamenti dal piano di IFM (richiesta di paolo 19/12/2026).</summary>
+    public const string VoceFinanziamenti = "FINANZIAMENTI";
+
+    /// <summary>Indice del giorno lavorativo in cui si paga una rata secondo la «scadenza_rata» di IFM: «N del mese» = giorno N o il primo lavorativo dopo;
+    /// tutto il resto («fine mese», «fine trimestre», «semestrale»: il piano ha già la rata solo nei mesi in cui scade) = ultimo giorno lavorativo.</summary>
+    public static int GiornoScadenza(IReadOnlyList<DateTime> giorni, string? scadenza)
+    {
+        if (giorni.Count == 0) return -1;
+        var m = System.Text.RegularExpressions.Regex.Match(scadenza ?? "", @"(\d{1,2})\s*(del|di ogni)?\s*mese", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success && int.TryParse(m.Groups[1].Value, out var g) && g is >= 1 and <= 31 ? GiornoRicorrente(giorni, g) : giorni.Count - 1;
+    }
+
+    /// <summary>Rate dei finanziamenti del mese dal piano di IFM (ifm.RateFinanziamenti + ifm.Finanziamenti), per giorno lavorativo di scadenza, con il dettaglio per finanziamento.
+    /// Vuoto se le tabelle di IFM non ci sono. Le tabelle ifm.* non cambiano.</summary>
+    public static async Task<Dictionary<DateTime, (decimal totale, Dictionary<string, decimal> dettaglio)>> RateIfmAsync(Db db, DateTime mese)
+    {
+        var r = new Dictionary<DateTime, (decimal totale, Dictionary<string, decimal> dettaglio)>();
+        using var c = await db.ApriAsync();
+        if (await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.Finanziamenti') IS NULL OR OBJECT_ID(N'ifm.RateFinanziamenti') IS NULL THEN 0 ELSE 1 END") == 0) return r;
+        var dal = new DateTime(mese.Year, mese.Month, 1);
+        var righe = await c.QueryAsync<(string? id, decimal rata, string? banca, string? scadenza)>(
+            @"SELECT r.id_finanziamento, CAST(ABS(r.rata) AS DECIMAL(15,2)), f.banca, f.scadenza_rata FROM ifm.RateFinanziamenti r
+              LEFT JOIN ifm.Finanziamenti f ON f.id = r.id_finanziamento
+              WHERE r.mese >= @dal AND r.mese < @al AND r.rata IS NOT NULL AND r.rata <> 0", new { dal, al = dal.AddMonths(1) });
+        var giorni = GiorniLavorativi(mese);
+        foreach (var x in righe)
+        {
+            var i = GiornoScadenza(giorni, x.scadenza); if (i < 0) continue;
+            var d = giorni[i];
+            if (!r.TryGetValue(d, out var v)) v = (0m, new Dictionary<string, decimal>());
+            var nome = $"{x.banca ?? "?"} {x.id}".Trim();
+            v.dettaglio[nome] = v.dettaglio.GetValueOrDefault(nome) + x.rata;
+            r[d] = (v.totale + x.rata, v.dettaglio);
+        }
+        return r;
+    }
+
+    /// <summary>Voce della griglia riempita da IFM: voci di ifm.CostiMensili (modelli LIKE), riga della tesoreria giornaliera di IFM e giorno di pagamento
+    /// quando la tesoreria non copre il mese (1 = primo giorno lavorativo, 0 = ultimo, altrimenti quel giorno o il primo lavorativo dopo).</summary>
+    public sealed record CostoIfm(string voce, string[] vociIfm, string? codiceTesoreria, int giorno);
+
+    /// <summary>Voci che si riempiono da IFM dove la cella è vuota (richieste di paolo 19/12/2026: GRENKE ed erario).
+    /// Prima la tesoreria giornaliera di IFM (ifm.TesoreriaPrevisione con le celle modificate di ifm.TesoreriaCelle), giorno per giorno;
+    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (oneri il 16, rate a fine mese; l'F24 del 16 non si riempie: si paga con il credito d'imposta, scelta di paolo 19/12/2026).</summary>
+    public static readonly CostoIfm[] CostiIfm =
+    [
+        new("GRENKE", ["GRENKE"], "u_grenke", 1),
+        new("ERARIO_ROTTAMAZIONE", ["ERARIO ROTTAMAZIONE"], "u_erario_rottamazione", 0),
+        new("ERARIO_RATEIZZAZIONE", ["ERARIO RATEIZZAZIONE"], "u_erario_rateizzazione", 0),
+        new("ERARIO_RATEIZZAZIONE_2729", ["ERARIO RATEIZZAZIONE 2026%"], "u_erario_rateizzazione_2027_2029", 0),
+        new("ONERI_REGOLATORI", ["ONERI REGOLATORI"], null, 16),
+    ];
+
+    /// <summary>Indice del giorno lavorativo per un costo mensile: 1 = primo, 0 = ultimo, altrimenti quel giorno o il primo lavorativo dopo.</summary>
+    public static int GiornoCosto(IReadOnlyList<DateTime> giorni, int giorno) =>
+        giorni.Count == 0 ? -1 : giorno == 0 ? giorni.Count - 1 : giorno == 1 ? 0 : GiornoRicorrente(giorni, giorno);
+
+    /// <summary>Importi da IFM per le voci di <see cref="CostiIfm"/> nel mese: voce → (fonte, importo per giorno lavorativo). Le tabelle ifm.* non cambiano.</summary>
+    public static async Task<Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>> CostiIfmAsync(Db db, DateTime mese)
+    {
+        var r = new Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>();
+        var giorni = GiorniLavorativi(mese);
+        if (giorni.Count == 0) return r;
+        using var c = await db.ApriAsync();
+        var dal = new DateTime(mese.Year, mese.Month, 1); var al = dal.AddMonths(1);
+        var haTes = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.TesoreriaPrevisione') IS NULL THEN 0 ELSE 1 END") == 1;
+        var haCelle = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.TesoreriaCelle') IS NULL THEN 0 ELSE 1 END") == 1;
+        var haCosti = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.CostiMensili') IS NULL THEN 0 ELSE 1 END") == 1;
+        // un giorno non lavorativo passa al primo lavorativo dopo (o all'ultimo del mese)
+        DateTime Lav(DateTime d) { var i = giorni.FindIndex(g => g >= d.Date); return giorni[i < 0 ? giorni.Count - 1 : i]; }
+        foreach (var v in CostiIfm)
+        {
+            var g = new Dictionary<DateTime, decimal>();
+            if (v.codiceTesoreria is { } cod && haTes)
+            {
+                var prev = (await c.QueryAsync<(DateTime data, decimal importo)>(
+                    "SELECT data, CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.TesoreriaPrevisione WHERE codice = @cod AND data >= @dal AND data < @al AND importo IS NOT NULL GROUP BY data",
+                    new { cod, dal, al })).ToDictionary(x => x.data.Date, x => x.importo);
+                if (haCelle)
+                    foreach (var x in await c.QueryAsync<(DateTime data, decimal valore)>(
+                        "SELECT Data, ABS(Valore) FROM ifm.TesoreriaCelle WHERE Codice = @cod AND Data >= @dal AND Data < @al", new { cod, dal, al }))
+                        prev[x.data.Date] = x.valore;
+                foreach (var (d, x) in prev.Where(x => x.Value != 0)) g[Lav(d)] = g.GetValueOrDefault(Lav(d)) + x;
+                if (g.Count > 0) { r[v.voce] = ("tesoreria giornaliera di IFM", g); continue; }
+            }
+            if (!haCosti) continue;
+            decimal tot = 0;
+            foreach (var modello in v.vociIfm)
+                tot += await c.ExecuteScalarAsync<decimal?>(
+                    "SELECT CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.CostiMensili WHERE voce LIKE @modello AND mese >= @dal AND mese < @al AND importo IS NOT NULL",
+                    new { modello, dal, al }) ?? 0m;
+            if (tot > 0) r[v.voce] = ($"costo del mese in IFM ({(v.giorno == 0 ? "ultimo giorno lavorativo" : v.giorno == 1 ? "primo giorno lavorativo" : $"il {v.giorno}")})", new() { [giorni[GiornoCosto(giorni, v.giorno)]] = tot });
+        }
+        return r;
     }
 
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
