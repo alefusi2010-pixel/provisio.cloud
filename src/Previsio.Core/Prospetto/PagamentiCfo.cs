@@ -22,12 +22,12 @@ public static class PagamentiCfo
         Banche = "Banche e finanziamenti", Erario = "Erario e oneri regolatori", Pers = "Personale e amministratori",
         Mkt = "Sponsorizzazioni, marketing e partner", Gest = "Altri costi di gestione", Cond = "Condomini", Altro = "Investimenti, rimborsi e insoluti";
 
-    /// <summary>Voci nell'ordine dello schema di paolo. «OPEN FIBER» compare due volte: due righe distinte.</summary>
+    /// <summary>Voci nell'ordine dello schema di paolo (il doppione di «OPEN FIBER» è stato tolto, scelta di paolo 19/12/2026).</summary>
     public static readonly VocePagamento[] Voci =
     [
         new("RETELIT", "RETELIT", Rete), new("RETELIT_AMEX", "RETELIT AMERICAN EXPRESS", Rete), new("RICARICHE_RETELIT", "RICARICHE RETELIT", Rete),
         new("RETELIT_X", "RETELIT X", Rete), new("FIBERCOP", "FIBERCOP", Rete), new("UNIDATA", "UNIDATA", Rete), new("VODAFONE", "VODAFONE", Rete),
-        new("FASTWEB", "FASTWEB", Rete), new("FIBERTELECOM", "FIBERTELECOM", Rete), new("OPEN_FIBER", "OPEN FIBER", Rete), new("OPEN_FIBER_2", "OPEN FIBER (2)", Rete),
+        new("FASTWEB", "FASTWEB", Rete), new("FIBERTELECOM", "FIBERTELECOM", Rete), new("OPEN_FIBER", "OPEN FIBER", Rete),
         new("CARRIER_SMS", "CARRIER ITALIA SMS", Rete), new("EAGLECOM", "Eaglecom", Rete), new("BOLD", "BOLD", Rete), new("MFT_ITALIA", "MFT - ITALIA", Rete),
         new("EOLO", "EOLO", Rete), new("OPNET", "OPNET", Rete), new("FIBRECONNECT", "FIBRECONNECT", Rete), new("ALTRI_COSTI_FORNITORI", "ALTRI COSTI FORNITORI", Rete),
 
