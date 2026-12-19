@@ -58,6 +58,8 @@ input.t{font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;bo
 #pagTab tr.gr td{background:var(--pane);font-weight:800;font-size:14px}#pagTab td.tot{font-weight:800}
 #pagTab td.oltre{color:var(--red);font-weight:800}#pagTab td.ok{color:var(--grn)}
 #pagTab tfoot td{font-weight:800;border-top:2px solid var(--ink);background:var(--bg)}#pagTab tfoot tr.cassa td{font-weight:600;border-top:1px solid var(--rule)}#pagTab tfoot tr.ent td{font-weight:400}#pagTab tfoot tr.castit td{background:var(--pane);font-weight:800;border-top:2px solid var(--ink)}#pagTab input.p::placeholder{color:var(--mut);font-style:italic}#pagTab tfoot tr.prev td{border-top:1px solid var(--ink)}#pagTab tfoot tr.resid td{border-top:2px solid var(--ink);font-size:15px}#pagTab tfoot td.oltre{color:var(--red)}
+.imp{margin:10px 0;padding:8px 12px;border:1px solid var(--line,#ccc);border-radius:8px}.imp summary{cursor:pointer;font-weight:600}.imp textarea{width:100%;box-sizing:border-box;font:13px ui-monospace,monospace;margin:6px 0}
+td.db{background:rgba(0,120,80,.07);text-align:right;cursor:help}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -80,6 +82,11 @@ input.t{font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;bo
     <div class="g"><button id="tgSalva" hidden>Salva target</button><button class="primario" id="pagSalva">Salva pagamenti</button></div>
   </div>
   <p class="small mut" style="margin-bottom:10px" id="spiega"></p>
+  <details class="imp" id="scD"><summary>Importa scaricamenti dei castelletti</summary>
+    <p class="small mut">Incolla l'elenco della banca, una riga per scaricamento: data scarico, data anticipo (facoltativa), banca, importo, tipo (facoltativo), separati da tabulazioni come in Excel. Le righe si conservano nel database da gennaio in poi; quelle già caricate si saltano e nulla si cancella. Gli scaricamenti di un giorno festivo vanno sul giorno lavorativo dopo.</p>
+    <textarea id="scTesto" rows="6" spellcheck="false" aria-label="Elenco degli scaricamenti"></textarea>
+    <div class="g"><button class="primario" id="scImporta">Importa scaricamenti</button><span class="small" id="scEsito" role="status"></span></div>
+  </details>
   <div class="scroll"><table id="pagTab"><tbody><tr><td>Caricamento…</td></tr></tbody></table></div>
   <div class="note" id="pagNota" hidden></div>
 </div></div>
@@ -117,7 +124,7 @@ async function apri(mese){
   tv={...P.target};to={...P.target};
   const g=$('fGruppo').value;$('fGruppo').innerHTML=P.gruppi.map(x=>`<option${x===g?' selected':''}>${esc(x)}</option>`).join('');
   $('tgSalva').hidden=!P.admin;
-  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno, anticipi previsti (ogni 4 giorni lavorativi la somma degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
+  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno (dal database caricato con «Importa scaricamenti», altrimenti scritti a mano), anticipi previsti (ogni 4 giorni lavorativi la somma degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
     (P.admin?'Come amministratore puoi scrivere il target di spesa massimo del mese per ogni voce (colonna verde): il CFO lo vede ma non lo può cambiare.':'Il target di spesa massimo (colonna verde) lo decide l\'amministratore: «Residuo» dice quanto resta prima di superarlo.');
   render()}
 const cellaCassa=(d,c,j,nome)=>{const x=pv[pk(d,c)];return `<td><input class="p${x!=null?' set':''}${(x??null)!==(po[pk(d,c)]??null)?' mod':''}" data-d="${d}" data-v="${c}" data-j="${j}" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="${esc(nome)} ${d}"></td>`};
@@ -138,7 +145,7 @@ function render(){
     `<tr class="resid"><td>Cassa residua dopo le spese</td><td class="tg"></td>${G.map(d=>`<td data-cr="${d}"></td>`).join('')}<td data-tcr></td><td></td></tr>`+
     `<tr class="castit"><td colspan="${G.length+4}">Castelletto anticipi</td></tr>`+
     `<tr class="cassa"><td>Castelletto residuo a inizio mese<br><span class="small mut">disponibile al giorno prima (es. al 31/12)</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,P.castelletto.iniziale,0,'Castelletto residuo a inizio mese'):'<td></td>').join('')}<td></td><td></td></tr>`+
-    `<tr class="cassa"><td>Scaricamenti castelletto</td><td class="tg"></td>${G.map((d,j)=>cellaCassa(d,P.castelletto.scaricamenti,j,'Scaricamenti castelletto')).join('')}<td data-tsc></td><td></td></tr>`+
+    `<tr class="cassa"><td>Scaricamenti castelletto<br><span class="small mut">dal database (sfondo verde, passa sopra per le banche) o scritti a mano</span></td><td class="tg"></td>${G.map((d,j)=>{const s=P.scaricamenti[d];return s?`<td class="db" title="${esc(Object.entries(s.banche).map(([b,v])=>b+': '+eur(v)).join('\n'))}">${eur(s.totale)}</td>`:cellaCassa(d,P.castelletto.scaricamenti,j,'Scaricamenti castelletto')}).join('')}<td data-tsc></td><td></td></tr>`+
     `<tr class="ent"><td>Anticipi previsti<br><span class="small mut">ogni ${P.castelletto.giorni} giorni lavorativi: somma degli scaricamenti dei ${P.castelletto.giorni} giorni prima</span></td><td class="tg"></td>${G.map(d=>`<td data-ap="${d}"></td>`).join('')}<td data-tap></td><td></td></tr>`+
     `<tr class="prev"><td>Castelletto residuo<br><span class="small mut">residuo prima + scaricamenti − anticipi</span></td><td class="tg"></td>${G.map(d=>`<td data-cres="${d}"></td>`).join('')}<td></td><td></td></tr></tfoot>`;
   $('pagTab').innerHTML=h;totali()}
@@ -157,7 +164,7 @@ function totali(){
   q('[data-gr]').forEach(td=>{const cc=gr[td.dataset.gr].filter(c=>tv[c]!=null);residuo(td,tgt(cc),cc.reduce((s,c)=>s+spesoV(c),0))});
   // cassa: iniziale del giorno (il primo giorno quella del mese, poi la residua del giorno prima) + entrate = prevista; prevista − uscite = residua
   // castelletto: anticipi previsti ogni 4 giorni lavorativi = scaricamenti dei 4 giorni prima; valgono come «Anticipi SDD» dove la cella è vuota
-  const K=P.castelletto,sc=G.map(d=>val(d,K.scaricamenti)),ap=sc.map((_,i)=>i>0&&i%K.giorni===0?sc.slice(i-K.giorni,i).reduce((a,b)=>a+b,0):0); // a blocchi: = PagamentiCfo.AnticipiPrevisti
+  const K=P.castelletto,sc=G.map(d=>P.scaricamenti[d]?P.scaricamenti[d].totale:val(d,K.scaricamenti)),ap=sc.map((_,i)=>i>0&&i%K.giorni===0?sc.slice(i-K.giorni,i).reduce((a,b)=>a+b,0):0); // a blocchi: = PagamentiCfo.AnticipiPrevisti
   const antEff=i=>pv[pk(G[i],K.anticipi)]??ap[i];
   let cres=pv[pk(G[0],K.iniziale)]||0;G.forEach((d,i)=>{one(`[data-ap="${d}"]`).textContent=ap[i]?eur(ap[i]):'';cres+=sc[i]-antEff(i);const c=one(`[data-cres="${d}"]`);c.textContent=eur(cres);c.className=cres<0?'oltre':'';
     const inp=one(`input[data-d="${d}"][data-v="${K.anticipi}"]`);if(inp)inp.placeholder=ap[i]?fmt.format(Math.round(ap[i]*100)/100):''});
@@ -193,6 +200,14 @@ $('pagTab').addEventListener('paste',e=>{const el=e.target.closest('input.p[data
   e.preventDefault();const r0=riga(el),j0=+el.dataset.j;let ko=0;
   t.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((rr,i)=>rr.split('\t').forEach((c,j)=>{const x=cella(r0+i,j0+j);if(x&&!scrivi(x,c))ko++}));
   totali();if(ko)toast(ko+' celle incollate non erano importi validi')});
+$('scImporta').onclick=async()=>{
+  const testo=$('scTesto').value;if(!testo.trim()){toast('Incolla prima l\'elenco');return}
+  if(sporco()){toast('Salva prima i pagamenti modificati');return}
+  const b=$('scImporta');b.disabled=true;$('scEsito').textContent='Importazione…';
+  try{const r=await api(API+'/pagamenti/scaricamenti','POST',{testo});
+    $('scEsito').textContent=`${r.inseriti} scaricamenti caricati, ${r.giaPresenti} già presenti (totale del testo ${eur(r.totale)})`+(r.errori.length?` · righe non lette: ${r.errori.slice(0,5).join(' ')}`:'');
+    if(r.inseriti)$('scTesto').value='';await apri(P.mese)}
+  catch(x){$('scEsito').textContent='Errore: '+x.message}finally{b.disabled=false}};
 $('pagSalva').onclick=async()=>{
   const importi=diversi(pv,po).map(k=>{const [data,voce]=k.split('|');return{data,voce,importo:pv[k]??null}});
   if(!importi.length){toast('Nessun pagamento da salvare');return}

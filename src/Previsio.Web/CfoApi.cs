@@ -111,13 +111,15 @@ public static class CfoApi
             if (!string.IsNullOrWhiteSpace(mese) && !PagamentiCfo.LeggiMese(mese, out m)) return Errore("Mese non valido (aaaa-mm).");
             var righe = await PagamentiCfo.LeggiAsync(db, m);
             var voci = await PagamentiCfo.VociAsync(db);
+            var scar = Scaricamenti.PerGiorno(await Scaricamenti.LeggiAsync(db, m), m);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new
             {
                 mese = m.ToString("yyyy-MM"),
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
                 voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo },
-                target = await PagamentiCfo.TargetAsync(db, m), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
+                target = await PagamentiCfo.TargetAsync(db, m),
+                scaricamenti = scar.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.banche }), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
                 importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
                 aggiornatoIl = righe.Count == 0 ? (DateTime?)null : ultima.aggiornatoIl,
                 aggiornatoDa = ultima.aggiornatoDa
@@ -142,6 +144,18 @@ public static class CfoApi
             if (cambiati > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti-target", $"{m:MM/yyyy}: {cambiati} target modificati");
             return Results.Json(new { mese = m.ToString("yyyy-MM"), cambiati });
         }).RequireAuthorization(Accesso.Admin);
+
+        // Scaricamenti dei castelletti (richiesta di paolo 19/12/2026): si incolla l'elenco della banca; le righe già caricate si saltano, nulla si cancella.
+        api.MapPost("/pagamenti/scaricamenti", async (ImportaScaricamenti req, Db db, HttpContext ctx) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.testo)) return Errore("Incolla l'elenco degli scaricamenti.");
+            if (req.testo.Length > 2_000_000) return Errore("Testo troppo lungo: caricalo in più volte.");
+            var (righe, errori) = Scaricamenti.Leggi(req.testo);
+            if (righe.Count == 0) return Errore(errori.Count > 0 ? string.Join(" ", errori.Take(5)) : "Nessuno scaricamento nel testo.");
+            var (inseriti, giaPresenti) = await Scaricamenti.ImportaAsync(db, righe, Accesso.Utente(ctx));
+            if (inseriti > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-scaricamenti", $"{inseriti} scaricamenti caricati, {giaPresenti} già presenti");
+            return Results.Json(new { inseriti, giaPresenti, totale = righe.Sum(r => r.importo), errori });
+        });
 
         // «Nuovo fornitore» in alto nella pagina dei pagamenti (richiesta di paolo 19/12/2026): una voce in più in fondo al gruppo scelto.
         api.MapPost("/pagamenti/fornitori", async (NuovoFornitore req, Db db, HttpContext ctx) =>
