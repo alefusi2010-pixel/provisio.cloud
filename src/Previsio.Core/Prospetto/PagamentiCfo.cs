@@ -14,6 +14,12 @@ public sealed record SalvaPagamenti(string? mese, List<ImportoPagamento>? import
 public sealed record NuovoFornitore(string? nome, string? gruppo);
 
 /// <summary>Target di spesa massimo del mese per voce (null = tolto).</summary>
+/// <summary>Incasso che entra ogni mese nello stesso giorno (richiesta di paolo 19/12/2026), in prospetto.CfoIncassiRicorrenti.</summary>
+public sealed record IncassoRicorrente(int id, string codice, string nome, int giorno, decimal importo);
+
+/// <summary>Nuovo incasso ricorrente o modifica di uno con lo stesso nome; importo 0 lo toglie (attivo = 0, nulla si cancella).</summary>
+public sealed record SalvaIncassoRicorrente(string? nome, int? giorno, decimal? importo);
+
 public sealed record TargetVoce(string voce, decimal? importo);
 
 public sealed record SalvaTarget(string? mese, List<TargetVoce>? target);
@@ -104,6 +110,74 @@ public static class PagamentiCfo
         if (giorni.Count == 0 || totale == 0) return giorni.Select(_ => 0m).ToList();
         var q = Math.Round(totale / giorni.Count, 2);
         return giorni.Select((_, i) => i < giorni.Count - 1 ? q : totale - q * (giorni.Count - 1)).ToList();
+    }
+
+    /// <summary>Totale degli incassi SDD del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026): in parti uguali sui lunedì del mese,
+    /// il lunedì festivo passa al primo giorno lavorativo dopo; l'ultimo prende i centesimi che restano (<see cref="SddPrevisti"/>).</summary>
+    public const string SddMese = "_SDD_MESE";
+
+    public static List<decimal> SddPrevisti(IReadOnlyList<DateTime> giorni, decimal totale)
+    {
+        var r = giorni.Select(_ => 0m).ToList();
+        if (giorni.Count == 0 || totale == 0) return r;
+        var m = giorni[0];
+        var lunedi = Enumerable.Range(1, DateTime.DaysInMonth(m.Year, m.Month)).Select(d => new DateTime(m.Year, m.Month, d)).Where(d => d.DayOfWeek == DayOfWeek.Monday)
+            .Select(d => { var i = giorni.ToList().FindIndex(g => g >= d); return i < 0 ? giorni.Count - 1 : i; }).ToList();
+        var q = Math.Round(totale / lunedi.Count, 2);
+        for (var k = 0; k < lunedi.Count; k++) r[lunedi[k]] += k < lunedi.Count - 1 ? q : totale - q * (lunedi.Count - 1);
+        return r;
+    }
+
+    /// <summary>Indice del giorno lavorativo in cui entra un incasso ricorrente del giorno <paramref name="giorno"/>:
+    /// quel giorno o il primo lavorativo dopo (31 in un mese di 30 giorni = l'ultimo del mese); oltre l'ultimo lavorativo, l'ultimo lavorativo.</summary>
+    public static int GiornoRicorrente(IReadOnlyList<DateTime> giorni, int giorno)
+    {
+        if (giorni.Count == 0) return -1;
+        var m = giorni[0];
+        var d = new DateTime(m.Year, m.Month, Math.Clamp(giorno, 1, DateTime.DaysInMonth(m.Year, m.Month)));
+        var i = giorni.ToList().FindIndex(g => g >= d);
+        return i < 0 ? giorni.Count - 1 : i;
+    }
+
+    public static string? ValidaRicorrente(SalvaIncassoRicorrente r)
+    {
+        var n = Normalizza(r.nome);
+        if (n.Length == 0) return "Scrivi il nome dell'incasso (es. il cliente).";
+        if (n.Length > 100) return "Nome troppo lungo (massimo 100 caratteri).";
+        if (r.giorno is not (>= 1 and <= 31)) return "Il giorno del mese va da 1 a 31.";
+        if (r.importo is not { } x || x < 0 || x >= 1_000_000_000m) return "Scrivi l'importo mensile in euro (0 per togliere l'incasso).";
+        return null;
+    }
+
+    public static async Task<List<IncassoRicorrente>> RicorrentiAsync(Db db)
+    {
+        using var c = await db.ApriAsync();
+        return (await c.QueryAsync<IncassoRicorrente>(
+            "SELECT id, codice, nome, CAST(giorno AS INT) AS giorno, importo FROM prospetto.CfoIncassiRicorrenti WHERE attivo = 1 ORDER BY giorno, id")).ToList();
+    }
+
+    /// <summary>Aggiunge l'incasso o, se c'è già uno con lo stesso nome e lo stesso giorno, ne cambia l'importo (0 = tolto, attivo = 0); la modifica resta nello storico.
+    /// Restituisce l'incasso e se è nuovo.</summary>
+    public static async Task<(int id, bool nuovo)> SalvaRicorrenteAsync(Db db, SalvaIncassoRicorrente r, string utente)
+    {
+        using var c = await db.ApriAsync();
+        using var tx = c.BeginTransaction();
+        var nome = Normalizza(r.nome); var giorno = r.giorno!.Value; var importo = r.importo!.Value; var attivo = importo > 0;
+        var prima = await c.QueryFirstOrDefaultAsync<(int id, int giorno, decimal importo, bool attivo)>(
+            "SELECT TOP 1 id, CAST(giorno AS INT), importo, attivo FROM prospetto.CfoIncassiRicorrenti WITH (UPDLOCK) WHERE nome = @nome AND giorno = @giorno ORDER BY attivo DESC, id",
+            new { nome, giorno }, tx);
+        if (prima.id == 0)
+        {
+            if (!attivo) { tx.Rollback(); return (0, false); }
+            var id = await c.ExecuteScalarAsync<int>("INSERT INTO prospetto.CfoIncassiRicorrenti (nome, giorno, importo, creatoDa) OUTPUT INSERTED.id VALUES (@nome, @giorno, @importo, @utente)",
+                new { nome, giorno, importo, utente }, tx);
+            tx.Commit(); return (id, true);
+        }
+        await c.ExecuteAsync("UPDATE prospetto.CfoIncassiRicorrenti SET importo = CASE WHEN @attivo = 1 THEN @importo ELSE importo END, attivo = @attivo WHERE id = @id",
+            new { prima.id, importo, attivo }, tx);
+        await c.ExecuteAsync(@"INSERT INTO prospetto.CfoIncassiRicorrentiStorico (ricorrenteId, giornoPrima, importoPrima, attivoPrima, giornoDopo, importoDopo, attivoDopo, modificatoDa)
+            VALUES (@id, @g, @ip, @ap, @g, @importo, @attivo, @utente)", new { prima.id, g = giorno, ip = prima.importo, ap = prima.attivo, importo, attivo, utente }, tx);
+        tx.Commit(); return (prima.id, false);
     }
 
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
@@ -213,15 +287,15 @@ public static class PagamentiCfo
         return new VocePagamento(codice!, Normalizza(nome), gruppo);
     }
 
-    public static string? Valida(SalvaPagamenti req, DateTime mese, IEnumerable<VocePagamento> voci)
+    public static string? Valida(SalvaPagamenti req, DateTime mese, IEnumerable<VocePagamento> voci, IEnumerable<string>? ricorrenti = null)
     {
         var giorni = GiorniLavorativi(mese).ToHashSet();
-        var codici = voci.Select(v => v.codice).Concat(Entrate.Select(e => e.codice)).Append(Scaricamenti).ToHashSet();
+        var codici = voci.Select(v => v.codice).Concat(Entrate.Select(e => e.codice)).Append(Scaricamenti).Concat(ricorrenti ?? []).ToHashSet();
         var primo = giorni.Count > 0 ? giorni.Min() : default;
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
-            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese or CarteMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e totali del mese vanno sul primo giorno lavorativo del mese."; continue; }
+            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese or CarteMese or SddMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e totali del mese vanno sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }
