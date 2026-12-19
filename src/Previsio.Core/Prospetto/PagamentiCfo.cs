@@ -77,6 +77,25 @@ public static class PagamentiCfo
     /// scaricamenti dei 4 giorni lavorativi prima, a blocchi (<see cref="AnticipiPrevisti"/>); valgono come «Anticipi SDD» del giorno se la cella è vuota.
     /// Castelletto residuo del giorno = residuo del giorno prima + scaricamenti − anticipi.
     /// </summary>
+    /// <summary>
+    /// Totale dei bonifici in entrata del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026, per tutti i mesi):
+    /// 20% il 2° giorno lavorativo, 50% il 10 del mese o il primo giorno lavorativo dopo, 30% il penultimo giorno lavorativo.
+    /// Valgono come «Bonifici» del giorno dove la cella è vuota (<see cref="BonificiPrevisti"/>).
+    /// </summary>
+    public const string BonificiMese = "_BONIFICI_MESE";
+
+    public static List<decimal> BonificiPrevisti(IReadOnlyList<DateTime> giorni, decimal totale)
+    {
+        var r = giorni.Select(_ => 0m).ToList();
+        if (giorni.Count == 0 || totale == 0) return r;
+        void Metti(int i, decimal q) { if (i >= 0 && i < r.Count) r[i] += q; }
+        var q20 = Math.Round(totale * 0.20m, 2); var q50 = Math.Round(totale * 0.50m, 2);
+        Metti(Math.Min(1, giorni.Count - 1), q20);
+        var i10 = giorni.ToList().FindIndex(d => d.Day >= 10); Metti(i10 < 0 ? giorni.Count - 1 : i10, q50);
+        Metti(Math.Max(giorni.Count - 2, 0), totale - q20 - q50);
+        return r;
+    }
+
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
@@ -189,7 +208,7 @@ public static class PagamentiCfo
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
-            if (i.voce is CassaIniziale or CastellettoIniziale) { if (i.data.Date != primo) return "Cassa e castelletto iniziali vanno sul primo giorno lavorativo del mese."; continue; }
+            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e bonifici del mese vanno sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }

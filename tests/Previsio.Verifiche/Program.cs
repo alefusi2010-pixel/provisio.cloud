@@ -858,6 +858,11 @@ Console.WriteLine("Gestione pagamenti CFO");
     Verifica("pagamenti: cassa iniziale solo sul primo giorno lavorativo",
         Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_ENT_BONIFICI", 10m)]), new DateTime(2027, 1, 1), voci) is null
         && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "_CASSA_INIZIALE", 5000m)]), new DateTime(2027, 1, 1), voci) is not null);
+    var gGen = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2027, 1, 1));
+    var bon = Previsio.Core.Prospetto.PagamentiCfo.BonificiPrevisti(gGen, 178000m);
+    Verifica("pagamenti: bonifici del mese 20% 2° giorno, 50% il 10 o dopo, 30% penultimo",
+        bon[1] == 35600m && bon[gGen.IndexOf(new DateTime(2027, 1, 11))] == 89000m && bon[gGen.Count - 2] == 53400m && bon.Sum() == 178000m && gGen[1] == new DateTime(2027, 1, 5) && gGen[gGen.Count - 2] == new DateTime(2027, 1, 28),
+        string.Join(",", bon));
     var ant = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m, 60m, 70m, 80m, 90m]);
     Verifica("pagamenti: anticipi a blocchi = 98% degli scaricamenti dei 4 giorni prima", ant.SequenceEqual([0m, 0m, 0m, 0m, 98m, 0m, 0m, 0m, 254.8m]), string.Join(",", ant));
     var (sc, scErr) = Previsio.Core.Prospetto.Scaricamenti.Leggi("04/01/2027\t06/07/2026\tINTESA\t1.099,51 €\tanticipi\tdettaglio\n\n06/01/2027\t\tORVIETO\t26.500,00 €\taggiunto\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\nriga sbagliata");
