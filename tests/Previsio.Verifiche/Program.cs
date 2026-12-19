@@ -868,7 +868,7 @@ Console.WriteLine("Gestione pagamenti CFO");
     Verifica("pagamenti: quota anticipata oltre il 100% accettata, oltre il 1000% no",
         Previsio.Core.Prospetto.PagamentiCfo.ValidaTarget(new("2027-01", [new("_QUOTA_ANTICIPO", 150m)]), voci) is null
         && Previsio.Core.Prospetto.PagamentiCfo.ValidaTarget(new("2027-01", [new("_QUOTA_ANTICIPO", 1500m)]), voci) is not null);
-    var ant90 = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m], Previsio.Core.Prospetto.PagamentiCfo.Quota(new Dictionary<string, decimal> { ["_QUOTA_ANTICIPO"] = 90m }));
+    var ant90 = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m], [4], Previsio.Core.Prospetto.PagamentiCfo.Quota(new Dictionary<string, decimal> { ["_QUOTA_ANTICIPO"] = 90m }));
     Verifica("pagamenti: quota anticipata impostata dall'amministratore", ant90[4] == 90m && Previsio.Core.Prospetto.PagamentiCfo.Quota(new Dictionary<string, decimal>()) == 0.98m, string.Join(",", ant90));
     var sdd = Previsio.Core.Prospetto.PagamentiCfo.SddPrevisti(gGen, 128000m);
     var gApr = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2028, 4, 1));
@@ -908,8 +908,13 @@ Console.WriteLine("Gestione pagamenti CFO");
         && Previsio.Core.Prospetto.PagamentiCfo.ValidaRicorrente(new("IRIS", 5, 80000m)) is null && Previsio.Core.Prospetto.PagamentiCfo.ValidaRicorrente(new("IRIS", 32, 1m)) is not null
         && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "RIC_1", 80000m)]), new DateTime(2027, 1, 1), [], ["RIC_1"]) is null,
         $"{Ric(5)} {Ric(6)} {Ric(10)} {Ric(22)} {Ric(31)}");
-    var ant = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m, 60m, 70m, 80m, 90m]);
-    Verifica("pagamenti: anticipi a blocchi = 98% degli scaricamenti dei 4 giorni prima", ant.SequenceEqual([0m, 0m, 0m, 0m, 98m, 0m, 0m, 0m, 254.8m]), string.Join(",", ant));
+    var gA = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2027, 1, 1));
+    var iA = Previsio.Core.Prospetto.PagamentiCfo.GiorniAnticipi(gA);
+    var scA = gA.Select(_ => 100m).ToList();
+    var ant = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti(scA, iA);
+    Verifica("pagamenti: anticipi il 3° giorno lavorativo, il 16 (o dopo) e il penultimo, sugli scaricamenti dopo l'anticipo precedente",
+        iA.Select(i => gA[i].Day).SequenceEqual([7, 18, 28]) && ant[iA[0]] == 196m && ant[iA[1]] == 686m && ant[iA[2]] == 784m && ant.Count(x => x != 0) == 3,
+        string.Join(",", iA.Select(i => gA[i].Day)) + " | " + string.Join(",", ant.Where(x => x != 0)));
     var (sc, scErr) = Previsio.Core.Prospetto.Scaricamenti.Leggi("04/01/2027\t06/07/2026\tINTESA\t1.099,51 €\tanticipi\tdettaglio\n\n06/01/2027\t\tORVIETO\t26.500,00 €\taggiunto\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\nriga sbagliata");
     Verifica("castelletti: righe lette, anticipo facoltativo, errore segnalato", sc.Count == 4 && sc[0].importo == 1099.51m && sc[0].dataAnticipo == new DateTime(2026, 7, 6) && sc[1].dataAnticipo is null && sc[1].banca == "ORVIETO" && scErr.Count == 1, $"{sc.Count} {string.Join(";", scErr)}");
     Verifica("castelletti: righe uguali numerate", Previsio.Core.Prospetto.Scaricamenti.Occorrenze(sc).Select(x => x.occorrenza).SequenceEqual([1, 1, 1, 2]));
