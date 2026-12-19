@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestione pagamenti · Previsio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Gestione pagamenti del CFO: uscite previste per giorno lavorativo e voce, target di spesa massimo (solo ADMIN), nuovi fornitori */
+
+/* Pagina del CFO: stesso aspetto del prospetto finanziario, una sola colonna (bilancio 2025) e la simulazione del rating */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#0b0b10,#eef0f4);--mut:light-dark(#5b6170,#9aa1b0);--rule:light-dark(#e3e5ea,#252a33);--pane:light-dark(#f5f6f8,#161a21);--blu:light-dark(#0a5cff,#5b8fff);--red:light-dark(#e6261f,#ff6a63);--amb:#ffb400;--grn:light-dark(#00a05a,#2fd08a)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h2{font-size:22px;margin:0 0 4px;font-weight:800}
+p{margin:0}.mut{color:var(--mut)}.small{font-size:13px}
+.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:end;border-bottom:3px solid var(--ink);padding-bottom:16px}
+.top a{color:var(--blu)}
+.up{color:var(--grn)}.dn{color:var(--red)}.rt-buono{color:var(--grn);font-weight:600}.rt-critico{color:var(--red);font-weight:600}.rt-attenzione{color:#b26a00;font-weight:600}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+button:hover{background:var(--pane)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blu);outline-offset:1px}
+button.primario{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.primario:hover{opacity:.88;background:var(--ink)}
+select{font:600 15px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bar-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0}
+.bar-tools .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scroll{overflow-x:auto;border-top:2px solid var(--ink)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;vertical-align:top}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:11em}
+thead th{font-size:13px;color:var(--mut);font-weight:600}
+input.n{font:16px Figtree,system-ui,sans-serif;width:9em;min-height:36px;padding:2px 6px;text-align:right;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}
+.note{border-left:3px solid var(--amb);padding:8px 12px;background:var(--pane);font-size:14px;margin-top:14px}
+.dim{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;margin:4px 0 18px;border-top:2px solid var(--ink)}
+.dim>div{padding:10px 8px;border-left:1px solid var(--rule)}.dim>div:first-child{border-left:0}
+.dim b{display:block;font-size:clamp(15px,1.45vw,18px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim span{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:1020px){.dim{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.dim{grid-template-columns:repeat(2,minmax(0,1fr))}.dim>div{border-left:0;border-bottom:1px solid var(--rule)}}
+th.blocc::after{content:" 🔒";font-size:12px}
+input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;color:var(--ink);cursor:not-allowed}
+#compTab tbody tr[data-m]{cursor:pointer}#compTab tbody tr[data-m]:hover{background:var(--pane)}#compTab tr.sel{background:color-mix(in srgb,var(--blu) 10%,var(--bg))}#compTab thead th{white-space:normal;vertical-align:bottom;min-width:6.5em}#compTab tfoot td{font-weight:800;border-top:2px solid var(--ink)}#compDetTab td:nth-child(3){white-space:normal;text-align:left;min-width:16em}
+.wrap{max-width:none}
+input.t{font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+.forn{display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding:12px 14px;background:var(--pane);border-radius:10px;margin:14px 0}
+.forn label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:2px}
+#pagTab{width:auto}#pagTab th,#pagTab td{padding:3px 4px}#pagTab th:first-child,#pagTab td:first-child{position:sticky;left:0;z-index:1;background:var(--bg);min-width:15em;max-width:17em;box-shadow:1px 0 0 var(--rule)}
+#pagTab thead th{white-space:normal;vertical-align:bottom;text-align:center;min-width:6.4em}
+#pagTab input.p{font:14px Figtree,system-ui,sans-serif;width:6.4em;min-height:30px;padding:1px 4px;text-align:right;border:1px solid var(--rule);border-radius:5px;background:var(--bg);color:var(--ink)}
+#pagTab input.p.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}#pagTab input.p.mod{border-color:var(--amb);background:color-mix(in srgb,var(--amb) 14%,var(--bg))}
+#pagTab input.p:disabled{background:transparent;border-color:transparent;color:var(--ink);opacity:1}
+#pagTab th.tg,#pagTab td.tg{background:color-mix(in srgb,var(--grn) 7%,var(--bg));border-right:2px solid var(--rule)}
+#pagTab tr.gr td{background:var(--pane);font-weight:800;font-size:14px}#pagTab td.tot{font-weight:800}
+#pagTab td.oltre{color:var(--red);font-weight:800}#pagTab td.ok{color:var(--grn)}
+#pagTab tfoot td{font-weight:800;border-top:2px solid var(--ink);background:var(--bg)}#pagTab tfoot tr.cassa td{font-weight:600;border-top:1px solid var(--rule)}#pagTab tfoot tr.resid td{border-top:2px solid var(--ink);font-size:15px}#pagTab tfoot td.oltre{color:var(--red)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div><h1>Gestione pagamenti</h1><p class="mut">Uscite previste per ogni giorno lavorativo del mese, voce per voce, con il target di spesa massimo deciso dall'amministratore</p></div>
+    <p class="small mut"><a href="/cfo/">Torna al previsionale CFO</a> · <span id="chi"></span> · <a href="/esci">Esci</a></p>
+  </div>
+  <form class="forn" id="forn" autocomplete="off">
+    <b style="align-self:center;margin-right:6px">Nuovo fornitore</b>
+    <label>Nome <input class="t" id="fNome" maxlength="100" required style="width:18em"></label>
+    <label>Gruppo <select id="fGruppo"></select></label>
+    <button class="primario" type="submit">Aggiungi fornitore</button>
+    <span class="small mut" style="align-self:center">Compare in fondo al gruppo scelto, per tutti i mesi.</span>
+  </form>
+  <div class="bar-tools">
+    <div class="g"><label class="small">Mese <input type="month" id="pagMese" class="t"></label><button id="pagApri">Apri</button></div>
+    <div class="g"><button id="tgSalva" hidden>Salva target</button><button class="primario" id="pagSalva">Salva pagamenti</button></div>
+  </div>
+  <p class="small mut" style="margin-bottom:10px" id="spiega"></p>
+  <div class="scroll"><table id="pagTab"><tbody><tr><td>Caricamento…</td></tr></tbody></table></div>
+  <div class="note" id="pagNota" hidden></div>
+</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const API='/api/cfo';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('it-IT',{maximumFractionDigits:2});
+const eur=v=>v==null?'':new Intl.NumberFormat('it-IT',{maximumFractionDigits:0}).format(Math.round(v))+' €';
+const parse=t=>{t=String(t).trim().replace(/\s|€/g,'');if(!t)return null;if(/,/.test(t))t=t.replace(/\./g,'').replace(',','.');else if(/^-?\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');const n=Number(t);return Number.isFinite(n)?n:NaN};
+const fd=t=>t?new Date(String(t).endsWith('Z')?t:t+'Z').toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'}):'';
+const MESI=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+const nomeMese=k=>MESI[+k.slice(5,7)-1]+' '+k.slice(0,4);
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2600)}
+async function api(url,metodo,body){
+  const r=await fetch(url,{method:metodo||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2Fpagamenti%2F';throw new Error('Accesso scaduto')}
+  if(!r.ok){let m='Errore '+r.status;try{const j=await r.json();if(j.errori)m=j.errori.join(' ')}catch(_){}throw new Error(m)}
+  return r.json()}
+
+// P = dati del mese; pv/po = importi in pagina / salvati (chiave giorno|voce); tv/to = target in pagina / salvati (chiave voce)
+let P=null,pv={},po={},tv={},to={};
+const GS=['dom','lun','mar','mer','gio','ven','sab'];
+const pk=(d,c)=>d+'|'+c;
+const CI='_CASSA_INIZIALE',CP='_CASSA_PREVISTA';
+const diversi=(a,b)=>Object.keys({...a,...b}).filter(k=>(a[k]??null)!==(b[k]??null));
+const sporco=()=>diversi(pv,po).length+(P&&P.admin?diversi(tv,to).length:0)>0;
+async function apri(mese){
+  if(sporco()&&!confirm('Ci sono modifiche non salvate: si perdono. Continuare?'))return;
+  P=await api(API+'/pagamenti'+(mese?'?mese='+encodeURIComponent(mese):''));
+  $('pagMese').value=P.mese;$('chi').textContent=P.utente||'';
+  pv={};po={};for(const i of P.importi){pv[pk(i.data,i.voce)]=i.importo;po[pk(i.data,i.voce)]=i.importo}
+  tv={...P.target};to={...P.target};
+  const g=$('fGruppo').value;$('fGruppo').innerHTML=P.gruppi.map(x=>`<option${x===g?' selected':''}>${esc(x)}</option>`).join('');
+  $('tgSalva').hidden=!P.admin;
+  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), cassa prevista del giorno (entrate) e cassa residua dopo le spese, che passa al giorno dopo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
+    (P.admin?'Come amministratore puoi scrivere il target di spesa massimo del mese per ogni voce (colonna verde): il CFO lo vede ma non lo può cambiare.':'Il target di spesa massimo (colonna verde) lo decide l\'amministratore: «Residuo» dice quanto resta prima di superarlo.');
+  render()}
+function render(){
+  const G=P.giorni,gruppi=[...new Set(P.voci.map(v=>v.gruppo))];
+  let h=`<thead><tr><th style="text-align:left">Voce</th><th class="tg">Target max<br>del mese</th>${G.map(d=>{const x=new Date(d+'T00:00:00');return `<th>${GS[x.getDay()]}<br>${x.getDate()}/${x.getMonth()+1}</th>`}).join('')}<th>Totale</th><th>Residuo<br>sul target</th></tr></thead><tbody>`;
+  for(const g of gruppi){
+    h+=`<tr class="gr"><td>${esc(g)}</td><td class="tg" data-gtg="${esc(g)}"></td>${G.map(d=>`<td data-gd="${d}" data-g="${esc(g)}"></td>`).join('')}<td data-gt="${esc(g)}"></td><td data-gr="${esc(g)}"></td></tr>`;
+    for(const v of P.voci.filter(v=>v.gruppo===g)){
+      const t=tv[v.codice];
+      h+=`<tr><td>${esc(v.nome)}</td><td class="tg"><input class="p${t!=null?' set':''}" data-tg="${v.codice}" inputmode="decimal" value="${t==null?'':fmt.format(t)}" aria-label="Target massimo ${esc(v.nome)}"${P.admin?'':' disabled placeholder="—"'}></td>`+G.map((d,j)=>{const k=pk(d,v.codice),x=pv[k];
+        return `<td><input class="p${x!=null?' set':''}${(x??null)!==(po[k]??null)?' mod':''}" data-d="${d}" data-v="${v.codice}" data-j="${j}" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="${esc(v.nome)} ${d}"></td>`}).join('')+
+        `<td class="tot" data-vt="${v.codice}"></td><td data-vr="${v.codice}"></td></tr>`}}
+  h+=`</tbody><tfoot><tr><td>Totale uscite del giorno</td><td class="tg" data-ttg></td>${G.map(d=>`<td data-td="${d}"></td>`).join('')}<td data-tt></td><td data-tr></td></tr>`+
+    `<tr class="cassa"><td>Cassa iniziale del giorno<br><span class="small mut">il primo giorno: cassa iniziale del mese</span></td><td class="tg"></td>${G.map((d,j)=>j===0?`<td><input class="p${pv[pk(d,CI)]!=null?' set':''}" data-d="${d}" data-v="${CI}" data-j="0" data-cassa="1" inputmode="decimal" value="${pv[pk(d,CI)]==null?'':fmt.format(pv[pk(d,CI)])}" aria-label="Cassa iniziale del mese"></td>`:`<td data-ci="${d}"></td>`).join('')}<td></td><td></td></tr>`+
+    `<tr class="cassa"><td>Cassa prevista del giorno<br><span class="small mut">entrate previste</span></td><td class="tg"></td>${G.map((d,j)=>{const x=pv[pk(d,CP)];return `<td><input class="p${x!=null?' set':''}" data-d="${d}" data-v="${CP}" data-j="${j}" data-cassa="2" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="Cassa prevista ${d}"></td>`}).join('')}<td data-tcp></td><td></td></tr>`+
+    `<tr class="resid"><td>Cassa residua dopo le spese</td><td class="tg"></td>${G.map(d=>`<td data-cr="${d}"></td>`).join('')}<td data-tcr></td><td></td></tr></tfoot>`;
+  $('pagTab').innerHTML=h;totali()}
+// residuo = target − speso: rosso se il target è superato
+function residuo(td,target,speso){td.className='';if(target==null){td.textContent='';return}const r=target-speso;td.textContent=eur(r);td.classList.add(r<0?'oltre':'ok');td.title=r<0?'Target superato di '+eur(-r):''}
+function totali(){
+  const G=P.giorni,val=(d,c)=>pv[pk(d,c)]||0,gr={};for(const v of P.voci)(gr[v.gruppo]??=[]).push(v.codice);
+  const q=s=>$('pagTab').querySelectorAll(s),one=s=>$('pagTab').querySelector(s);
+  const spesoV=c=>G.reduce((s,d)=>s+val(d,c),0),tgt=cc=>{const t=cc.filter(c=>tv[c]!=null);return t.length?t.reduce((s,c)=>s+tv[c],0):null};
+  q('[data-vt]').forEach(td=>{const t=spesoV(td.dataset.vt);td.textContent=t?eur(t):''});
+  q('[data-vr]').forEach(td=>residuo(td,tv[td.dataset.vr]??null,spesoV(td.dataset.vr)));
+  q('[data-gd]').forEach(td=>{const t=gr[td.dataset.g].reduce((s,c)=>s+val(td.dataset.gd,c),0);td.textContent=t?eur(t):''});
+  q('[data-gt]').forEach(td=>{const t=gr[td.dataset.gt].reduce((s,c)=>s+spesoV(c),0);td.textContent=t?eur(t):''});
+  q('[data-gtg]').forEach(td=>{const t=tgt(gr[td.dataset.gtg]);td.textContent=t==null?'':eur(t)});
+  // residuo del gruppo: solo sulle voci che hanno un target
+  q('[data-gr]').forEach(td=>{const cc=gr[td.dataset.gr].filter(c=>tv[c]!=null);residuo(td,tgt(cc),cc.reduce((s,c)=>s+spesoV(c),0))});
+  // cassa: iniziale del giorno (il primo giorno quella del mese, poi la residua del giorno prima) + cassa prevista − uscite = residua
+  let cum=0,cassa=pv[pk(G[0],CI)]||0,ent=0;for(const d of G){const t=P.voci.reduce((s,v)=>s+val(d,v.codice),0);cum+=t;one(`[data-td="${d}"]`).textContent=t?eur(t):'';
+    const ci=one(`[data-ci="${d}"]`);if(ci)ci.textContent=eur(cassa);const e=pv[pk(d,CP)]||0;ent+=e;cassa+=e-t;
+    const cr=one(`[data-cr="${d}"]`);cr.textContent=eur(cassa);cr.className=cassa<0?'oltre':''}
+  one('[data-tcp]').textContent=ent?eur(ent):'';const tcr=one('[data-tcr]');tcr.textContent=eur(cassa);tcr.className=cassa<0?'oltre':'';
+  one('[data-tt]').textContent=eur(cum);
+  const tutte=P.voci.map(v=>v.codice),tt=tgt(tutte),conT=tutte.filter(c=>tv[c]!=null);
+  one('[data-ttg]').textContent=tt==null?'':eur(tt);residuo(one('[data-tr]'),tt,conT.reduce((s,c)=>s+spesoV(c),0));
+  const n=diversi(pv,po).length,nt=diversi(tv,to).length;
+  $('pagSalva').textContent='Salva pagamenti'+(n?` (${n})`:'');$('tgSalva').textContent='Salva target'+(nt?` (${nt})`:'');
+  const oltre=conT.filter(c=>spesoV(c)>tv[c]).map(c=>P.voci.find(v=>v.codice===c).nome);
+  $('pagNota').hidden=false;$('pagNota').innerHTML=esc(`${G.length} giorni lavorativi a ${nomeMese(P.mese)} · ${P.voci.length} voci · totale uscite previste ${eur(cum)}`+(tt!=null?` · target massimo del mese ${eur(tt)} su ${conT.length} voci`:' · nessun target impostato')+
+    (P.aggiornatoIl?` · ultima modifica salvata da ${P.aggiornatoDa||'?'} il ${fd(P.aggiornatoIl)}`:'')+'.')+(oltre.length?` <b class="dn">Target superato: ${oltre.map(esc).join(', ')}.</b>`:'')}
+function scrivi(el,testo){const n=parse(testo);if(Number.isNaN(n))return false;
+  if(el.dataset.tg){if(n!=null&&n<0)return false;tv[el.dataset.tg]=n;el.classList.toggle('mod',(n??null)!==(to[el.dataset.tg]??null))}
+  else{const k=pk(el.dataset.d,el.dataset.v);pv[k]=n;el.classList.toggle('mod',(n??null)!==(po[k]??null))}
+  el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);return true}
+const valore=el=>el.dataset.tg?tv[el.dataset.tg]:pv[pk(el.dataset.d,el.dataset.v)];
+$('pagTab').addEventListener('change',e=>{const el=e.target.closest('input.p');if(!el)return;if(!scrivi(el,el.value)){toast('Importo non valido');const x=valore(el);el.value=x==null?'':fmt.format(x)}totali()});
+const righe=()=>[...$('pagTab').querySelectorAll('tbody tr:not(.gr), tfoot tr.cassa')];
+const cella=(r,j)=>righe()[r]?.querySelector(j==='t'?'input[data-tg]':`input[data-j="${j}"]`);
+const riga=el=>righe().indexOf(el.closest('tr'));
+$('pagTab').addEventListener('keydown',e=>{const el=e.target.closest('input.p');if(!el||e.key!=='Enter')return;e.preventDefault();el.dispatchEvent(new Event('change',{bubbles:true}));
+  const n=cella(riga(el)+(e.shiftKey?-1:1),el.dataset.tg?'t':+el.dataset.j);if(n&&!n.disabled){n.focus();n.select()}});
+// incolla un blocco copiato da Excel (righe = voci, colonne = giorni) a partire dalla cella selezionata
+$('pagTab').addEventListener('paste',e=>{const el=e.target.closest('input.p[data-d]');if(!el)return;const t=(e.clipboardData||window.clipboardData).getData('text');if(!/[\t\n]/.test(t.trim()))return;
+  e.preventDefault();const r0=riga(el),j0=+el.dataset.j;let ko=0;
+  t.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((rr,i)=>rr.split('\t').forEach((c,j)=>{const x=cella(r0+i,j0+j);if(x&&!scrivi(x,c))ko++}));
+  totali();if(ko)toast(ko+' celle incollate non erano importi validi')});
+$('pagSalva').onclick=async()=>{
+  const importi=diversi(pv,po).map(k=>{const [data,voce]=k.split('|');return{data,voce,importo:pv[k]??null}});
+  if(!importi.length){toast('Nessun pagamento da salvare');return}
+  const b=$('pagSalva');b.disabled=true;
+  try{const r=await api(API+'/pagamenti','PUT',{mese:P.mese,importi});for(const i of importi)po[pk(i.data,i.voce)]=i.importo;
+    P.aggiornatoIl=new Date().toISOString().slice(0,19);P.aggiornatoDa=P.utente;$('pagTab').querySelectorAll('input[data-d].mod').forEach(x=>x.classList.remove('mod'));totali();toast(`Pagamenti salvati (${r.cambiate} celle)`)}
+  catch(x){toast(x.message)}finally{b.disabled=false}};
+$('tgSalva').onclick=async()=>{
+  const target=diversi(tv,to).map(voce=>({voce,importo:tv[voce]??null}));
+  if(!target.length){toast('Nessun target da salvare');return}
+  const b=$('tgSalva');b.disabled=true;
+  try{const r=await api(API+'/pagamenti/target','PUT',{mese:P.mese,target});for(const t of target)to[t.voce]=t.importo;
+    $('pagTab').querySelectorAll('input[data-tg].mod').forEach(x=>x.classList.remove('mod'));totali();toast(`Target salvati (${r.cambiati})`)}
+  catch(x){toast(x.message)}finally{b.disabled=false}};
+$('forn').addEventListener('submit',async e=>{e.preventDefault();
+  const nome=$('fNome').value.trim(),gruppo=$('fGruppo').value;if(!nome){toast('Scrivi il nome del fornitore');return}
+  try{const v=await api(API+'/pagamenti/fornitori','POST',{nome,gruppo});
+    // la voce nuova va in fondo al suo gruppo, senza perdere le modifiche non salvate
+    const i=P.voci.map(x=>x.gruppo).lastIndexOf(v.gruppo);P.voci.splice(i<0?P.voci.length:i+1,0,v);
+    $('fNome').value='';render();toast(`«${v.nome}» aggiunto in ${v.gruppo}`);
+    const x=$('pagTab').querySelector(`input[data-v="${v.codice}"]`);if(x){x.scrollIntoView({block:'center'});x.focus()}}
+  catch(x){toast(x.message)}});
+$('pagApri').onclick=()=>apri($('pagMese').value).catch(x=>toast(x.message));
+window.addEventListener('beforeunload',e=>{if(P&&sporco()){e.preventDefault();e.returnValue=''}});
+apri().catch(x=>{$('pagTab').innerHTML='';$('pagNota').hidden=false;$('pagNota').textContent='Pagina non disponibile: '+x.message});
+}
+</script>
+</body>
+</html>

@@ -27,3 +27,41 @@ CREATE TABLE prospetto.CfoPagamentiStorico (
     modificatoDa  NVARCHAR(100)  NULL
 );
 GO
+
+/* Fornitori aggiunti dalla pagina «Gestione pagamenti» («Nuovo fornitore»): si aggiungono alle voci di PagamentiCfo.Voci,
+   in fondo al gruppo scelto. Codice della voce = FORN_ + id. Nulla si cancella. */
+IF OBJECT_ID(N'prospetto.CfoPagamentiFornitori') IS NULL
+CREATE TABLE prospetto.CfoPagamentiFornitori (
+    id        INT IDENTITY(1,1) CONSTRAINT PK_CfoPagamentiFornitori PRIMARY KEY,
+    codice    AS ('FORN_' + CAST(id AS VARCHAR(10))) PERSISTED,
+    nome      NVARCHAR(100)  NOT NULL,
+    gruppo    NVARCHAR(100)  NOT NULL,
+    creatoIl  DATETIME2(0)   NOT NULL CONSTRAINT DF_CfoPagamentiFornitori_Il DEFAULT (SYSUTCDATETIME()),
+    creatoDa  NVARCHAR(100)  NULL
+);
+GO
+
+/* Target di spesa massimo per voce e mese, deciso dall'amministratore (solo ADMIN lo scrive; il CFO lo vede).
+   mese = primo giorno del mese. Un target tolto resta come riga NULL; ogni modifica resta in CfoPagamentiTargetStorico. */
+IF OBJECT_ID(N'prospetto.CfoPagamentiTarget') IS NULL
+CREATE TABLE prospetto.CfoPagamentiTarget (
+    mese          DATE           NOT NULL,
+    voce          VARCHAR(40)    NOT NULL,
+    importo       DECIMAL(15,2)  NULL,
+    aggiornatoIl  DATETIME2(0)   NOT NULL CONSTRAINT DF_CfoPagamentiTarget_Il DEFAULT (SYSUTCDATETIME()),
+    aggiornatoDa  NVARCHAR(100)  NULL,
+    CONSTRAINT PK_CfoPagamentiTarget PRIMARY KEY (mese, voce)
+);
+GO
+
+IF OBJECT_ID(N'prospetto.CfoPagamentiTargetStorico') IS NULL
+CREATE TABLE prospetto.CfoPagamentiTargetStorico (
+    id            INT IDENTITY(1,1) CONSTRAINT PK_CfoPagamentiTargetStorico PRIMARY KEY,
+    mese          DATE           NOT NULL,
+    voce          VARCHAR(40)    NOT NULL,
+    prima         DECIMAL(15,2)  NULL,
+    dopo          DECIMAL(15,2)  NULL,
+    modificatoIl  DATETIME2(0)   NOT NULL CONSTRAINT DF_CfoPagamentiTargetStorico_Il DEFAULT (SYSUTCDATETIME()),
+    modificatoDa  NVARCHAR(100)  NULL
+);
+GO

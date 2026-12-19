@@ -851,8 +851,19 @@ Console.WriteLine("Gestione pagamenti CFO");
     Verifica("pagamenti: Pasquetta festiva", !Previsio.Core.Prospetto.PagamentiCfo.Lavorativo(new DateTime(2027, 3, 29)) && Previsio.Core.Prospetto.PagamentiCfo.Lavorativo(new DateTime(2027, 3, 30)));
     var voci = Previsio.Core.Prospetto.PagamentiCfo.Voci;
     Verifica("pagamenti: codici delle voci distinti", voci.Select(v => v.codice).Distinct().Count() == voci.Length && voci.All(v => v.codice.Length <= 40), voci.Length.ToString());
-    Verifica("pagamenti: rifiuta un sabato", Previsio.Core.Prospetto.PagamentiCfo.Valida(new(null, [new(new DateTime(2027, 1, 9), "RETELIT", 10m)]), new DateTime(2027, 1, 1)) is not null
-        && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 11), "RETELIT", 10m)]), new DateTime(2027, 1, 1)) is null);
+    Verifica("pagamenti: rifiuta un sabato", Previsio.Core.Prospetto.PagamentiCfo.Valida(new(null, [new(new DateTime(2027, 1, 9), "RETELIT", 10m)]), new DateTime(2027, 1, 1), voci) is not null
+        && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 11), "RETELIT", 10m)]), new DateTime(2027, 1, 1), voci) is null);
+    var res = Previsio.Core.Prospetto.PagamentiCfo.CassaResidua(1000m, [0m, 500m, 0m], [200m, 100m, 1500m]);
+    Verifica("pagamenti: cassa residua giorno per giorno", res.SequenceEqual([800m, 1200m, -300m]), string.Join(",", res));
+    Verifica("pagamenti: cassa iniziale solo sul primo giorno lavorativo",
+        Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_CASSA_PREVISTA", 10m)]), new DateTime(2027, 1, 1), voci) is null
+        && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "_CASSA_INIZIALE", 5000m)]), new DateTime(2027, 1, 1), voci) is not null);
+    var unite = Previsio.Core.Prospetto.PagamentiCfo.Unisci([new("FORN_1", "NUOVO TLC", "Fornitori di rete e servizi")]);
+    var iFib = unite.FindIndex(v => v.codice == "ALTRI_COSTI_FORNITORI");
+    Verifica("pagamenti: nuovo fornitore in fondo al suo gruppo", unite.Count == voci.Length + 1 && unite[iFib + 1].codice == "FORN_1" && unite[iFib + 2].codice == "GRENKE");
+    Verifica("pagamenti: nuovo fornitore già presente o senza gruppo", Previsio.Core.Prospetto.PagamentiCfo.ValidaFornitore(" open  fiber ", "Condomini", unite) is not null
+        && Previsio.Core.Prospetto.PagamentiCfo.ValidaFornitore("Nuovo", "Gruppo inventato", unite) is not null
+        && Previsio.Core.Prospetto.PagamentiCfo.ValidaFornitore("Nuovo", "Condomini", unite) is null);
 }
 
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");

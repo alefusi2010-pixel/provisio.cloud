@@ -105,17 +105,19 @@ public static class CfoApi
 
         // Gestione pagamenti (richiesta di paolo 19/12/2026): uscite previste per giorno lavorativo e per voce (schema RETELIT).
         // mese = «aaaa-mm», predefinito gennaio dell'anno dopo. Le scrive l'utente del CFO o un ADMIN; ogni modifica resta nello storico.
-        api.MapGet("/pagamenti", async (string? mese, Db db) =>
+        api.MapGet("/pagamenti", async (string? mese, Db db, HttpContext ctx) =>
         {
             var m = PagamentiCfo.MesePredefinito(DateTime.Today);
             if (!string.IsNullOrWhiteSpace(mese) && !PagamentiCfo.LeggiMese(mese, out m)) return Errore("Mese non valido (aaaa-mm).");
             var righe = await PagamentiCfo.LeggiAsync(db, m);
+            var voci = await PagamentiCfo.VociAsync(db);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new
             {
                 mese = m.ToString("yyyy-MM"),
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
-                voci = PagamentiCfo.Voci,
+                voci, gruppi = PagamentiCfo.Gruppi,
+                target = await PagamentiCfo.TargetAsync(db, m), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
                 importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
                 aggiornatoIl = righe.Count == 0 ? (DateTime?)null : ultima.aggiornatoIl,
                 aggiornatoDa = ultima.aggiornatoDa
@@ -125,10 +127,29 @@ public static class CfoApi
         api.MapPut("/pagamenti", async (SalvaPagamenti req, Db db, HttpContext ctx) =>
         {
             if (!PagamentiCfo.LeggiMese(req.mese, out var m)) return Errore("Mese non valido (aaaa-mm).");
-            if (PagamentiCfo.Valida(req, m) is { } err) return Errore(err);
+            if (PagamentiCfo.Valida(req, m, await PagamentiCfo.VociAsync(db)) is { } err) return Errore(err);
             var cambiate = await PagamentiCfo.SalvaAsync(db, req.importi ?? [], Accesso.Utente(ctx));
             if (cambiate > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti", $"{m:MM/yyyy}: {cambiate} celle modificate");
             return Results.Json(new { mese = m.ToString("yyyy-MM"), cambiate });
+        });
+
+        // Target di spesa massimo per voce e mese: lo decide l'amministratore (solo ADMIN scrive, richiesta di paolo 19/12/2026); il CFO lo vede.
+        api.MapPut("/pagamenti/target", async (SalvaTarget req, Db db, HttpContext ctx) =>
+        {
+            if (!PagamentiCfo.LeggiMese(req.mese, out var m)) return Errore("Mese non valido (aaaa-mm).");
+            if (PagamentiCfo.ValidaTarget(req, await PagamentiCfo.VociAsync(db)) is { } err) return Errore(err);
+            var cambiati = await PagamentiCfo.SalvaTargetAsync(db, m, req.target ?? [], Accesso.Utente(ctx));
+            if (cambiati > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti-target", $"{m:MM/yyyy}: {cambiati} target modificati");
+            return Results.Json(new { mese = m.ToString("yyyy-MM"), cambiati });
+        }).RequireAuthorization(Accesso.Admin);
+
+        // «Nuovo fornitore» in alto nella pagina dei pagamenti (richiesta di paolo 19/12/2026): una voce in più in fondo al gruppo scelto.
+        api.MapPost("/pagamenti/fornitori", async (NuovoFornitore req, Db db, HttpContext ctx) =>
+        {
+            if (PagamentiCfo.ValidaFornitore(req.nome, req.gruppo, await PagamentiCfo.VociAsync(db)) is { } err) return Errore(err);
+            var v = await PagamentiCfo.AggiungiFornitoreAsync(db, req.nome!, req.gruppo!, Accesso.Utente(ctx));
+            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti-fornitore", $"{v.nome} ({v.gruppo})");
+            return Results.Json(v);
         });
 
         // Fatturato per competenza mese per mese dalle fatture attive di BERP (richiesta di paolo 18/12/2026; sola lettura).

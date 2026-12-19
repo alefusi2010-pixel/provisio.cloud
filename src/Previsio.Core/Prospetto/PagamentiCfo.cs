@@ -11,6 +11,13 @@ public sealed record ImportoPagamento(DateTime data, string voce, decimal? impor
 
 public sealed record SalvaPagamenti(string? mese, List<ImportoPagamento>? importi);
 
+public sealed record NuovoFornitore(string? nome, string? gruppo);
+
+/// <summary>Target di spesa massimo del mese per voce (null = tolto).</summary>
+public sealed record TargetVoce(string voce, decimal? importo);
+
+public sealed record SalvaTarget(string? mese, List<TargetVoce>? target);
+
 /// <summary>
 /// «Gestione pagamenti» della pagina CFO (richiesta di paolo 19/12/2026): per ogni giorno lavorativo del mese il CFO scrive le uscite
 /// previste per voce (schema RETELIT). Tabelle prospetto.CfoPagamenti e prospetto.CfoPagamentiStorico (database/62_cfo_pagamenti.sql).
@@ -56,6 +63,21 @@ public static class PagamentiCfo
         new("ALWAYS_ON", "ALWAYS ON SRL", Altro), new("INVESTIMENTO", "INVESTIMENTO", Altro), new("RIMBORSI_PDR", "RIMBORSI E PDR", Altro), new("INSOLUTI", "INSOLUTI", Altro),
     ];
 
+    /// <summary>
+    /// Righe di cassa sotto la griglia, salvate in prospetto.CfoPagamenti con codici riservati (non sono voci di spesa):
+    /// cassa iniziale del mese sul primo giorno lavorativo, entrate previste («cassa prevista») per ogni giorno.
+    /// Cassa residua del giorno = cassa iniziale del giorno (il primo giorno quella del mese, poi la residua del giorno prima) + entrate − uscite.
+    /// </summary>
+    public const string CassaIniziale = "_CASSA_INIZIALE", CassaPrevista = "_CASSA_PREVISTA";
+
+    /// <summary>Cassa residua dopo le spese, giorno per giorno.</summary>
+    public static List<decimal> CassaResidua(decimal cassaIniziale, IReadOnlyList<decimal> entrate, IReadOnlyList<decimal> uscite)
+    {
+        var r = new List<decimal>(); var c = cassaIniziale;
+        for (var i = 0; i < uscite.Count; i++) { c += (i < entrate.Count ? entrate[i] : 0) - uscite[i]; r.Add(c); }
+        return r;
+    }
+
     /// <summary>Mese proposto all'apertura: gennaio dell'anno dopo (la richiesta è per gennaio).</summary>
     public static DateTime MesePredefinito(DateTime oggi) => new(oggi.Year + 1, 1, 1);
 
@@ -92,13 +114,55 @@ public static class PagamentiCfo
             System.Globalization.DateTimeStyles.None, out mese) && mese.Year is >= 2000 and <= 2100;
     }
 
-    public static string? Valida(SalvaPagamenti req, DateTime mese)
+    /// <summary>Gruppi nell'ordine della griglia.</summary>
+    public static IReadOnlyList<string> Gruppi => Voci.Select(v => v.gruppo).Distinct().ToList();
+
+    /// <summary>Voci della griglia: quelle dello schema più i fornitori aggiunti dalla pagina, in fondo al loro gruppo (in ordine di inserimento).</summary>
+    public static List<VocePagamento> Unisci(IEnumerable<VocePagamento> aggiunte)
+    {
+        var agg = aggiunte.ToList();
+        var gruppi = Gruppi.Concat(agg.Select(a => a.gruppo)).Distinct().ToList();
+        return gruppi.SelectMany(g => Voci.Where(v => v.gruppo == g).Concat(agg.Where(a => a.gruppo == g))).ToList();
+    }
+
+    public static async Task<List<VocePagamento>> VociAsync(Db db)
+    {
+        using var c = await db.ApriAsync();
+        var agg = await c.QueryAsync<VocePagamento>("SELECT codice, nome, gruppo FROM prospetto.CfoPagamentiFornitori ORDER BY id");
+        return Unisci(agg);
+    }
+
+    /// <summary>Controlla un nuovo fornitore: nome non vuoto e non già presente (maiuscole e spazi non contano), gruppo tra quelli della griglia.</summary>
+    public static string? ValidaFornitore(string? nome, string? gruppo, IEnumerable<VocePagamento> voci)
+    {
+        var n = Normalizza(nome);
+        if (n.Length == 0) return "Scrivi il nome del fornitore.";
+        if (n.Length > 100) return "Nome del fornitore troppo lungo (massimo 100 caratteri).";
+        if (gruppo is null || !Gruppi.Contains(gruppo)) return "Scegli il gruppo del fornitore.";
+        if (voci.Any(v => string.Equals(Normalizza(v.nome), n, StringComparison.OrdinalIgnoreCase))) return $"«{n}» c'è già nella griglia.";
+        return null;
+    }
+
+    public static string Normalizza(string? nome) => System.Text.RegularExpressions.Regex.Replace(nome ?? "", @"\s+", " ").Trim();
+
+    public static async Task<VocePagamento> AggiungiFornitoreAsync(Db db, string nome, string gruppo, string utente)
+    {
+        using var c = await db.ApriAsync();
+        var codice = await c.ExecuteScalarAsync<string>(
+            "INSERT INTO prospetto.CfoPagamentiFornitori (nome, gruppo, creatoDa) OUTPUT INSERTED.codice VALUES (@nome, @gruppo, @utente)",
+            new { nome = Normalizza(nome), gruppo, utente });
+        return new VocePagamento(codice!, Normalizza(nome), gruppo);
+    }
+
+    public static string? Valida(SalvaPagamenti req, DateTime mese, IEnumerable<VocePagamento> voci)
     {
         var giorni = GiorniLavorativi(mese).ToHashSet();
-        var codici = Voci.Select(v => v.codice).ToHashSet();
+        var codici = voci.Select(v => v.codice).Append(CassaPrevista).ToHashSet();
+        var primo = giorni.Count > 0 ? giorni.Min() : default;
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
+            if (i.voce == CassaIniziale) { if (i.data.Date != primo) return "La cassa iniziale va sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }
@@ -137,5 +201,48 @@ public static class PagamentiCfo
         }
         tx.Commit();
         return cambiate;
+    }
+
+    public static string? ValidaTarget(SalvaTarget req, IEnumerable<VocePagamento> voci)
+    {
+        var codici = voci.Select(v => v.codice).ToHashSet();
+        foreach (var t in req.target ?? [])
+        {
+            if (!codici.Contains(t.voce)) return $"Voce sconosciuta: {t.voce}.";
+            if (t.importo is { } x && (x < 0 || x >= 1_000_000_000m)) return $"Target non valido per {t.voce}: scrivi un importo positivo.";
+        }
+        return null;
+    }
+
+    public static async Task<Dictionary<string, decimal>> TargetAsync(Db db, DateTime mese)
+    {
+        using var c = await db.ApriAsync();
+        return (await c.QueryAsync<(string voce, decimal importo)>(
+            "SELECT voce, importo FROM prospetto.CfoPagamentiTarget WHERE mese = @mese AND importo IS NOT NULL", new { mese = new DateTime(mese.Year, mese.Month, 1) }))
+            .ToDictionary(x => x.voce, x => x.importo);
+    }
+
+    /// <summary>Salva i target cambiati del mese (aggiorna o aggiunge; tolto = NULL) con lo storico. Restituisce quanti sono cambiati.</summary>
+    public static async Task<int> SalvaTargetAsync(Db db, DateTime mese, IEnumerable<TargetVoce> target, string utente)
+    {
+        using var c = await db.ApriAsync();
+        using var tx = c.BeginTransaction();
+        var m = new DateTime(mese.Year, mese.Month, 1); var cambiati = 0;
+        foreach (var t in target)
+        {
+            var dato = new { mese = m, t.voce, importo = t.importo is { } x ? Math.Round(x, 2) : (decimal?)null, utente };
+            var prima = await c.QueryFirstOrDefaultAsync<(bool esiste, decimal? importo)>(
+                "SELECT CAST(1 AS bit), importo FROM prospetto.CfoPagamentiTarget WITH (UPDLOCK, HOLDLOCK) WHERE mese = @mese AND voce = @voce", dato, tx);
+            if ((prima.esiste && prima.importo == dato.importo) || (!prima.esiste && dato.importo is null)) continue;
+            if (prima.esiste)
+                await c.ExecuteAsync("UPDATE prospetto.CfoPagamentiTarget SET importo = @importo, aggiornatoIl = SYSUTCDATETIME(), aggiornatoDa = @utente WHERE mese = @mese AND voce = @voce", dato, tx);
+            else
+                await c.ExecuteAsync("INSERT INTO prospetto.CfoPagamentiTarget (mese, voce, importo, aggiornatoDa) VALUES (@mese, @voce, @importo, @utente)", dato, tx);
+            await c.ExecuteAsync("INSERT INTO prospetto.CfoPagamentiTargetStorico (mese, voce, prima, dopo, modificatoDa) VALUES (@mese, @voce, @prima, @importo, @utente)",
+                new { dato.mese, dato.voce, prima = prima.importo, dato.importo, utente }, tx);
+            cambiati++;
+        }
+        tx.Commit();
+        return cambiati;
     }
 }
