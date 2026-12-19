@@ -112,13 +112,14 @@ public static class CfoApi
             var righe = await PagamentiCfo.LeggiAsync(db, m);
             var voci = await PagamentiCfo.VociAsync(db);
             var scar = Scaricamenti.PerGiorno(await Scaricamenti.LeggiAsync(db, m), m);
+            var target = await PagamentiCfo.TargetAsync(db, m);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new
             {
                 mese = m.ToString("yyyy-MM"),
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
-                voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo, quota = PagamentiCfo.QuotaAnticipo },
-                target = await PagamentiCfo.TargetAsync(db, m), targetTotale = PagamentiCfo.TargetTotale,
+                voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo, quota = PagamentiCfo.Quota(target), quotaCodice = PagamentiCfo.QuotaAnticipoCodice, quotaPredefinita = PagamentiCfo.QuotaAnticipo },
+                target, targetTotale = PagamentiCfo.TargetTotale,
                 scaricamenti = scar.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.banche }), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
                 importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
                 aggiornatoIl = righe.Count == 0 ? (DateTime?)null : ultima.aggiornatoIl,
