@@ -54,7 +54,7 @@ public static class PagamentiCfo
         new("LEASING_IMMOBILIARI", "LEASING IMMOBILIARI", Banche), new("COMMISSIONI", "COMMISSIONI", Banche), new("RICHIAMI_SDD", "RICHIAMI SDD", Banche),
 
         new("ERARIO_F24", "ERARIO F24", Erario), new("ERARIO_ROTTAMAZIONE", "ERARIO ROTTAMAZIONE", Erario),
-        new("ERARIO_RATEIZZAZIONE", "ERARIO RATEIZZAZIONE", Erario), new("ERARIO_RATEIZZAZIONE_2729", "ERARIO RATEIZZAZIONE 2027 2029", Erario),
+        new("ERARIO_RATEIZZAZIONE", "ERARIO RATEIZZAZIONE", Erario), new("ERARIO_RATEIZZAZIONE_2729", "ERARIO RATEIZZAZIONE 2027 2029", Erario), new("INPS", "INPS", Erario),
         new("ONERI_REGOLATORI", "ONERI REGOLATORI", Erario),
 
         new("STIPENDI", "STIPENDI", Pers), new("COMPENSI_AMMINISTRATORI", "COMPENSI AMMINISTRATORI", Pers), new("AUTO_COLLABORATORI", "AUTO COLLABORATORI", Pers),
@@ -239,11 +239,15 @@ public static class PagamentiCfo
         giorni.Count == 0 ? -1 : giorno == 0 ? giorni.Count - 1 : giorno == 1 ? 0 : GiornoRicorrente(giorni, giorno);
 
     /// <summary>Importi da IFM per le voci di <see cref="CostiIfm"/> nel mese: voce → (fonte, importo per giorno lavorativo). Le tabelle ifm.* non cambiano.</summary>
-    public static async Task<Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>> CostiIfmAsync(Db db, DateTime mese)
+    public static async Task<Dictionary<string, (string fonte, Dictionary<DateTime, Dictionary<string, decimal>> giorni)>> CostiIfmAsync(Db db, DateTime mese)
     {
-        var r = new Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>();
+        var r = new Dictionary<string, (string fonte, Dictionary<DateTime, Dictionary<string, decimal>> giorni)>();
         var giorni = GiorniLavorativi(mese);
         if (giorni.Count == 0) return r;
+        // scadenze con le date esatte (ifm.Scadenze): per le voci del lotto vale solo il lotto
+        var scad = await ScadenzeIfm.PerMeseAsync(db, mese);
+        if (scad is not null)
+            foreach (var (voce, g) in scad.Where(x => x.Value.Count > 0)) r[voce] = ("scadenze con le date esatte", g);
         using var c = await db.ApriAsync();
         var dal = new DateTime(mese.Year, mese.Month, 1); var al = dal.AddMonths(1);
         var haTes = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.TesoreriaPrevisione') IS NULL THEN 0 ELSE 1 END") == 1;
@@ -253,6 +257,7 @@ public static class PagamentiCfo
         DateTime Lav(DateTime d) { var i = giorni.FindIndex(g => g >= d.Date); return giorni[i < 0 ? giorni.Count - 1 : i]; }
         foreach (var v in CostiIfm)
         {
+            if (scad is not null && scad.ContainsKey(v.voce)) continue;
             var g = new Dictionary<DateTime, decimal>();
             if (v.codiceTesoreria is { } cod && haTes)
             {
@@ -264,7 +269,7 @@ public static class PagamentiCfo
                         "SELECT Data, ABS(Valore) FROM ifm.TesoreriaCelle WHERE Codice = @cod AND Data >= @dal AND Data < @al", new { cod, dal, al }))
                         prev[x.data.Date] = x.valore;
                 foreach (var (d, x) in prev.Where(x => x.Value != 0)) g[Lav(d)] = g.GetValueOrDefault(Lav(d)) + x;
-                if (g.Count > 0) { r[v.voce] = ("tesoreria giornaliera di IFM", g); continue; }
+                if (g.Count > 0) { r[v.voce] = ("tesoreria giornaliera di IFM", g.ToDictionary(x => x.Key, x => new Dictionary<string, decimal> { [x.Key.ToString("dd/MM/yyyy")] = x.Value })); continue; }
             }
             if (!haCosti) continue;
             decimal tot = 0;
@@ -272,7 +277,7 @@ public static class PagamentiCfo
                 tot += await c.ExecuteScalarAsync<decimal?>(
                     "SELECT CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.CostiMensili WHERE voce LIKE @modello AND mese >= @dal AND mese < @al AND importo IS NOT NULL",
                     new { modello, dal, al }) ?? 0m;
-            if (tot > 0) r[v.voce] = ($"costo del mese in IFM ({(v.giorno == 0 ? "ultimo giorno lavorativo" : v.giorno == 1 ? "primo giorno lavorativo" : $"il {v.giorno}")})", new() { [giorni[GiornoCosto(giorni, v.giorno)]] = tot });
+            if (tot > 0) r[v.voce] = ($"costo del mese in IFM ({(v.giorno == 0 ? "ultimo giorno lavorativo" : v.giorno == 1 ? "primo giorno lavorativo" : $"il {v.giorno}")})", new() { [giorni[GiornoCosto(giorni, v.giorno)]] = new() { ["costo del mese"] = tot } });
         }
         return r;
     }

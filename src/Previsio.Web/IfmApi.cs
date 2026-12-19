@@ -42,6 +42,23 @@ public static class IfmApi
             return Results.Json(new { salvate = valide.Count, celle = await tes.ElencoAsync() }, Web);
         }).RequireAuthorization(Accesso.Scrittura);
 
+        // scadenze con le date esatte per la griglia dei pagamenti (richiesta di paolo 19/12/2026): ogni caricamento è un lotto nuovo, vale l'ultimo completo
+        api.MapGet("/scadenze", async (Db db) => Results.Json(new { ultimo = await Previsio.Core.Prospetto.ScadenzeIfm.RiepilogoAsync(db) }, Web));
+        api.MapPost("/scadenze", async (Previsio.Core.Prospetto.CaricaScadenzeIfm req, Db db, HttpContext ctx) =>
+        {
+            var righe = req.righe ?? [];
+            if (righe.Count == 0 && req.caricamentoId is null) return Results.Json(new { errore = "Nessuna scadenza da caricare." }, Web, statusCode: 400);
+            if (Previsio.Core.Prospetto.ScadenzeIfm.Valida(righe) is { } errore) return Results.Json(new { errore }, Web, statusCode: 400);
+            if ((req.fonte?.Length ?? 0) > 300) return Results.Json(new { errore = "Fonte troppo lunga." }, Web, statusCode: 400);
+            try
+            {
+                var (id, inserite, giaPresenti) = await Previsio.Core.Prospetto.ScadenzeIfm.CaricaAsync(db, req, Accesso.Utente(ctx));
+                await Accesso.Registro(db, Accesso.Utente(ctx), "ifm-scadenze", $"lotto {id}: {inserite} righe, {giaPresenti} già presenti{(req.completo ? ", completo" : "")}");
+                return Results.Json(new { caricamentoId = id, inserite, giaPresenti, completo = req.completo }, Web);
+            }
+            catch (InvalidOperationException ex) { return Results.Json(new { errore = ex.Message }, Web, statusCode: 400); }
+        }).RequireAuthorization(Accesso.Admin);
+
         api.MapGet("/dati", async (IDatiIfm dati) =>
             Results.Json(new { tabelle = SchemaDatiIfm.Tabelle.Select(t => t.Nome), caricamenti = await dati.CaricamentiAsync() }, Web));
         api.MapGet("/dati/{tabella}", async (string tabella, IDatiIfm dati, Db db, ILoggerFactory log) =>
