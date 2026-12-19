@@ -22,7 +22,7 @@ public sealed record RisultatoCompetenza(string dal, List<MeseCompetenza> mesi, 
 /// <summary>
 /// Fatturato per competenza mese per mese (sezione della pagina CFO, solo ADMIN, richiesta di paolo 18/12/2026).
 /// Per ogni riga delle fatture attive di BERP il periodo di competenza viene da competenzaDa/competenzaA della riga, se ci sono,
-/// altrimenti dalla descrizione (date «dal … al …», mesi per nome o in cifre, trimestri, semestri, «anno 2026»), altrimenti è il mese della fattura.
+/// altrimenti dalla descrizione di ogni riga (solo date «dal … al …» in formato italiano, anche senza anno o col mese in lettere, o «dal …»), altrimenti è il mese della fattura (scelta di paolo).
 /// L'importo è l'imponibile della fattura (IVA esclusa, note di credito TD04 in negativo), diviso tra le righe in proporzione al loro valore,
 /// poi tra i mesi del periodo: in parti uguali se il periodo è fatto di mesi interi, altrimenti in proporzione ai giorni.
 /// Sola lettura: non scrive niente.
@@ -38,24 +38,14 @@ public static class CompetenzaFatture
         ("gen(?:naio|n)?", 1), ("feb(?:braio|b)?", 2), ("mar(?:zo)?", 3), ("apr(?:ile)?", 4), ("mag(?:gio)?", 5), ("giu(?:gno)?", 6),
         ("lug(?:lio)?", 7), ("ago(?:sto)?", 8), ("set(?:tembre|t)?", 9), ("ott(?:obre)?", 10), ("nov(?:embre)?", 11), ("dic(?:embre)?", 12),
     ];
-    static readonly string[] MesiInteri = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
     const string MeseRe = "(gen(?:naio|n)?|feb(?:braio|b)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)";
-    const string AnnoRe = @"(?:'|’)?((?:19|20)\d{2}|\d{2})";
 
     static readonly Regex RData = new(@"(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2}|\d{2})(?![\d/.-]?\d)|(?<!\d)((?:19|20)\d{2})-(\d{2})-(\d{2})(?!\d)", RegexOptions.Compiled);
-    // «ottobre-dicembre 2026», «da ottobre a dicembre 2026», «ott/dic 26», «dicembre 2026 - febbraio 2027»
-    static readonly Regex RIntervalloMesi = new($@"\b{MeseRe}\.?(?:\s*{AnnoRe})?\s*(?:-|–|/|\ba\b|\bal\b)\s*{MeseRe}\.?\s*[-/.]?\s*{AnnoRe}\b", RegexOptions.Compiled);
-    static readonly Regex RMeseAnno = new($@"\b{MeseRe}\.?\s*[-/.]?\s*{AnnoRe}\b", RegexOptions.Compiled);
-    static readonly Regex RMeseIntero = new(@"\b(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b", RegexOptions.Compiled);
-    static readonly Regex RMeseCifre = new(@"(?<![\d/.-])(0?[1-9]|1[0-2])[/.-]((?:19|20)\d{2})(?![\d/.-]?\d)|(?<![\d/.-])((?:19|20)\d{2})[/.-](0[1-9]|1[0-2])(?![\d/.-]?\d)", RegexOptions.Compiled);
-    static readonly Regex RPeriodoN = new(@"\b(?:([1-6])\s*(?:°|o|º)?|(i{1,3}|iv|v|vi)|(primo|secondo|terzo|quarto|quinto|sesto))\s*(trim(?:estre|\.)?|bim(?:estre|\.)?|sem(?:estre|\.)?|quadrim(?:estre|\.)?)\s*(?:del(?:l'anno)?\s*|anno\s*|[-/]?\s*)((?:19|20)\d{2})?\b", RegexOptions.Compiled);
-    static readonly Regex RQ = new(@"\bq([1-4])\s*[-/]?\s*((?:19|20)\d{2})\b", RegexOptions.Compiled);
     // «dal 15/11 al 15/12», «dal 15 novembre al 15 dicembre 2026», «dal 1° nov. al 30 nov. 26»: date senza anno o con il mese in lettere
     const string GiornoRe = $@"(\d{{1,2}})(?:°|º)?\s*(?:[/.-]\s*(\d{{1,2}})|\s+{MeseRe}\.?)(?:\s*[/.-]?\s*((?:19|20)\d{{2}}|\d{{2}})(?!\d))?";
     static readonly Regex RDalAl = new($@"\b(?:dal|da)\s*(?:giorno\s*)?{GiornoRe}\s*(?:\bal\b|\ba\b|-|–)\s*(?:giorno\s*)?{GiornoRe}", RegexOptions.Compiled);
     // «dal 15/09/2026», «a partire dal 15/09/2026», «con decorrenza 15/09/2026»: solo l'inizio del periodo
     static readonly Regex RSoloDal = new(@"\b(?:dal|a\s+partire\s+dal|con\s+decorrenza(?:\s+dal)?|decorrenza(?:\s+dal)?)\s*(?:giorno\s*)?$", RegexOptions.Compiled);
-    static readonly Regex RAnno = new(@"\b(?:anno|annualita|annuale|annuo|annua|esercizio)\s*(?:solare\s*)?((?:19|20)\d{2})\b", RegexOptions.Compiled);
 
     static int Mese(string s) { foreach (var (re, m) in MesiNomi) if (Regex.IsMatch(s, "^" + re + "$")) return m; return 0; }
     static int Anno(string s) => s.Length == 2 ? 2000 + int.Parse(s) : int.Parse(s);
@@ -116,84 +106,7 @@ public static class CompetenzaFatture
                 return new(sd.da, sd.a, DaDescrizione, t[md.Index..(date[0].m.Index + date[0].m.Length)]);
         }
 
-        // 2. mesi: intervalli e mesi singoli, anche più di uno («ottobre e novembre 2026»)
-        var mesi = new SortedSet<DateTime>(); var testi = new List<string>();
-        var resto = t;
-        foreach (Match m in RIntervalloMesi.Matches(t))
-        {
-            int m1 = Mese(m.Groups[1].Value), m2 = Mese(m.Groups[3].Value), y2 = Anno(m.Groups[4].Value);
-            var y1 = m.Groups[2].Success ? Anno(m.Groups[2].Value) : m1 <= m2 ? y2 : y2 - 1;
-            if (m1 == 0 || m2 == 0) continue;
-            var da = new DateTime(y1, m1, 1); var a = new DateTime(y2, m2, 1);
-            if (!Plausibile(da, Fine(y2, m2), dataFattura)) continue;
-            for (var d = da; d <= a; d = d.AddMonths(1)) mesi.Add(d);
-            testi.Add(m.Value); resto = resto.Replace(m.Value, " ");
-        }
-        foreach (Match m in RMeseAnno.Matches(resto))
-        {
-            var mm = Mese(m.Groups[1].Value); if (mm == 0) continue;
-            // un'abbreviazione seguita da due cifre può essere altro («set 12», «mar 10»): per le abbreviazioni serve l'anno a 4 cifre o un separatore
-            var abbreviato = !MesiInteri.Contains(m.Groups[1].Value);
-            if (abbreviato && m.Groups[2].Value.Length == 2 && !Regex.IsMatch(m.Value, @"[-/.'’]")) continue;
-            var d = new DateTime(Anno(m.Groups[2].Value), mm, 1);
-            if (!Plausibile(d, Fine(d.Year, d.Month), dataFattura)) continue;
-            mesi.Add(d); testi.Add(m.Value); resto = resto.Replace(m.Value, " ");
-        }
-        foreach (Match m in RMeseCifre.Matches(resto))
-        {
-            var (mm, yy) = m.Groups[1].Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) : (int.Parse(m.Groups[4].Value), int.Parse(m.Groups[3].Value));
-            var d = new DateTime(yy, mm, 1);
-            if (!Plausibile(d, Fine(yy, mm), dataFattura)) continue;
-            mesi.Add(d); testi.Add(m.Value); resto = resto.Replace(m.Value, " ");
-        }
-        // mesi scritti per intero senza anno («canone di ottobre»): l'anno più vicino alla data della fattura
-        if (mesi.Count == 0)
-            foreach (Match m in RMeseIntero.Matches(resto))
-            {
-                var mm = Array.IndexOf(MesiInteri, m.Groups[1].Value) + 1;
-                mesi.Add(new DateTime(AnnoVicino(mm, dataFattura), mm, 1)); testi.Add(m.Value);
-            }
-        if (mesi.Count > 0)
-        {
-            var da = mesi.Min; var a = mesi.Max;
-            // mesi non consecutivi: il periodo va dal primo all'ultimo, le quote solo sui mesi citati (vedi Quote)
-            return new(da, Fine(a.Year, a.Month), DaDescrizione, string.Join(" · ", testi));
-        }
-
-        // 3. trimestri, bimestri, quadrimestri, semestri: «4° trimestre 2026», «II semestre», «Q4 2026»
-        var p = RPeriodoN.Match(t);
-        if (p.Success)
-        {
-            var n = p.Groups[1].Success ? int.Parse(p.Groups[1].Value)
-                : p.Groups[2].Success ? Array.IndexOf(new[] { "i", "ii", "iii", "iv", "v", "vi" }, p.Groups[2].Value) + 1
-                : Array.IndexOf(new[] { "primo", "secondo", "terzo", "quarto", "quinto", "sesto" }, p.Groups[3].Value) + 1;
-            var tipo = p.Groups[4].Value;
-            var durata = tipo.StartsWith("trim") ? 3 : tipo.StartsWith("bim") ? 2 : tipo.StartsWith("quadrim") ? 4 : 6;
-            if (n >= 1 && n * durata <= 12)
-            {
-                var m1 = (n - 1) * durata + 1;
-                var y = p.Groups[5].Success ? int.Parse(p.Groups[5].Value) : AnnoVicino(m1 + durata / 2, dataFattura);
-                var da = new DateTime(y, m1, 1); var a = Fine(y, m1 + durata - 1);
-                if (Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, p.Value.Trim());
-            }
-        }
-        var q = RQ.Match(t);
-        if (q.Success)
-        {
-            int n = int.Parse(q.Groups[1].Value), y = int.Parse(q.Groups[2].Value);
-            var da = new DateTime(y, (n - 1) * 3 + 1, 1); var a = Fine(y, n * 3);
-            if (Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, q.Value);
-        }
-
-        // 4. anno intero: «canone anno 2026», «annualità 2027»
-        var an = RAnno.Match(t);
-        if (an.Success)
-        {
-            var y = int.Parse(an.Groups[1].Value);
-            var da = new DateTime(y, 1, 1); var a = new DateTime(y, 12, 31);
-            if (Plausibile(da, a, dataFattura)) return new(da, a, DaDescrizione, an.Value);
-        }
-
+        // senza «dal … al …» (scelta di paolo, 19/12/2026): mesi, trimestri o anni scritti in lettere non contano, la riga resta nel mese della fattura
         // 5. una sola data con «al»/«fino al» e niente altro: non basta per un periodo, resta il mese della fattura
         return null;
     }
@@ -248,27 +161,24 @@ public static class CompetenzaFatture
     }
 
     /// <summary>
-    /// Quote per mese: periodo di mesi interi = parti uguali (solo i mesi citati, se la descrizione ne cita alcuni non consecutivi);
-    /// altrimenti in proporzione ai giorni contati come differenza tra le date (dal 15/11 al 15/12 = 30 giorni, 15 a novembre). Gli arrotondamenti finiscono sull'ultimo mese, così la somma è l'importo.
+    /// Quote per mese (scelta di paolo, 19/12/2026): mesi commerciali di 30 giorni. Periodo di mesi interi = parti uguali; altrimenti
+    /// al primo mese 30 − giorno di inizio (30 se inizia il 1°), ai mesi in mezzo 30, all'ultimo il giorno di fine (30 se è l'ultimo del mese).
+    /// «dal 10 ottobre al 10 novembre» = 20/30 a ottobre e 10/30 a novembre; «dal 15/11 al 15/12» = 15 e 15. Un periodo dentro un solo mese va tutto a quel mese.
+    /// Gli arrotondamenti finiscono sull'ultimo mese, così la somma è l'importo.
     /// </summary>
     public static Dictionary<string, decimal> Quote(decimal importo, PeriodoCompetenza p)
     {
         var ris = new Dictionary<string, decimal>();
         var interi = p.da.Day == 1 && p.a.Day == DateTime.DaysInMonth(p.a.Year, p.a.Month);
+        var primo = new DateTime(p.da.Year, p.da.Month, 1); var ultimo = new DateTime(p.a.Year, p.a.Month, 1);
         var mesi = new List<(DateTime m, decimal peso)>();
-        for (var m = new DateTime(p.da.Year, p.da.Month, 1); m <= p.a; m = m.AddMonths(1))
+        for (var m = primo; m <= ultimo; m = m.AddMonths(1))
         {
-            if (interi) { mesi.Add((m, 1)); continue; }
-            // giorni come differenza tra le date (il giorno di inizio non si conta): «dal 15/11 al 15/12» = 15 giorni a novembre e 15 a dicembre
-            var prima = m.AddDays(-1) < p.da ? p.da : m.AddDays(-1); var fine = Fine(m.Year, m.Month) > p.a ? p.a : Fine(m.Year, m.Month);
-            var gg = (fine - prima).Days;
-            if (gg > 0 || p.da == p.a) mesi.Add((m, Math.Max(gg, 1)));
-        }
-        if (interi && p.come == DaDescrizione && p.testo is { } tx && tx.Contains(" · "))
-        {
-            // mesi citati uno per uno («ottobre 2026 · dicembre 2026»): solo quelli
-            var citati = DaTestoMesi(tx, p.da);
-            if (citati.Count > 0) mesi = mesi.Where(x => citati.Contains(x.m)).ToList();
+            if (interi || primo == ultimo) { mesi.Add((m, 1)); continue; }
+            var gg = m == primo ? (p.da.Day == 1 ? 30 : 30 - Math.Min(p.da.Day, 30))
+                : m == ultimo ? (p.a.Day == DateTime.DaysInMonth(p.a.Year, p.a.Month) ? 30 : Math.Min(p.a.Day, 30))
+                : 30;
+            if (gg > 0) mesi.Add((m, gg));
         }
         var tot = mesi.Sum(x => x.peso); var resto = importo;
         for (var i = 0; i < mesi.Count; i++)
@@ -277,18 +187,6 @@ public static class CompetenzaFatture
             ris[Chiave(mesi[i].m)] = v; resto -= v;
         }
         return ris;
-    }
-
-    static HashSet<DateTime> DaTestoMesi(string testi, DateTime rif)
-    {
-        var set = new HashSet<DateTime>();
-        foreach (var parte in testi.Split(" · "))
-        {
-            var p = DaTesto(parte, rif);
-            if (p is null) continue;
-            for (var m = new DateTime(p.da.Year, p.da.Month, 1); m <= p.a; m = m.AddMonths(1)) set.Add(m);
-        }
-        return set;
     }
 
     sealed record FatturaDb(int id, string numeroCompleto, DateTime data, string? ragioneSociale, string tipoDocumento, decimal imponibile, string? origine, string? note);
