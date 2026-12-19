@@ -113,6 +113,8 @@ public static class CfoApi
             var voci = await PagamentiCfo.VociAsync(db);
             var scar = Scaricamenti.PerGiorno(await Scaricamenti.LeggiAsync(db, m), m);
             var target = await PagamentiCfo.TargetAsync(db, m);
+            var ricorrenti = await PagamentiCfo.RicorrentiAsync(db);
+            var giorniM = PagamentiCfo.GiorniLavorativi(m);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new
             {
@@ -120,6 +122,7 @@ public static class CfoApi
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
                 voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, sddMese = PagamentiCfo.SddMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo, quota = PagamentiCfo.Quota(target), quotaCodice = PagamentiCfo.QuotaAnticipoCodice, quotaPredefinita = PagamentiCfo.QuotaAnticipo },
                 target, targetTotale = PagamentiCfo.TargetTotale,
+                ricorrenti = ricorrenti.Select(r => new { r.codice, r.nome, r.giorno, r.importo, indice = PagamentiCfo.GiornoRicorrente(giorniM, r.giorno) }),
                 scaricamenti = scar.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.banche }), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
                 importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
                 aggiornatoIl = righe.Count == 0 ? (DateTime?)null : ultima.aggiornatoIl,
@@ -130,7 +133,7 @@ public static class CfoApi
         api.MapPut("/pagamenti", async (SalvaPagamenti req, Db db, HttpContext ctx) =>
         {
             if (!PagamentiCfo.LeggiMese(req.mese, out var m)) return Errore("Mese non valido (aaaa-mm).");
-            if (PagamentiCfo.Valida(req, m, await PagamentiCfo.VociAsync(db)) is { } err) return Errore(err);
+            if (PagamentiCfo.Valida(req, m, await PagamentiCfo.VociAsync(db), (await PagamentiCfo.RicorrentiAsync(db)).Select(r => r.codice)) is { } err) return Errore(err);
             var cambiate = await PagamentiCfo.SalvaAsync(db, req.importi ?? [], Accesso.Utente(ctx));
             if (cambiate > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti", $"{m:MM/yyyy}: {cambiate} celle modificate");
             return Results.Json(new { mese = m.ToString("yyyy-MM"), cambiate });
@@ -165,6 +168,16 @@ public static class CfoApi
             var v = await PagamentiCfo.AggiungiFornitoreAsync(db, req.nome!, req.gruppo!, Accesso.Utente(ctx));
             await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti-fornitore", $"{v.nome} ({v.gruppo})");
             return Results.Json(v);
+        });
+
+        // Incassi ricorrenti (richiesta di paolo 19/12/2026): stesso importo ogni mese nello stesso giorno; stesso nome e giorno = modifica, importo 0 = tolto.
+        api.MapPost("/pagamenti/ricorrenti", async (SalvaIncassoRicorrente req, Db db, HttpContext ctx) =>
+        {
+            if (PagamentiCfo.ValidaRicorrente(req) is { } err) return Errore(err);
+            var (id, nuovo) = await PagamentiCfo.SalvaRicorrenteAsync(db, req, Accesso.Utente(ctx));
+            if (id == 0) return Errore("Non c'è un incasso ricorrente con questo nome e questo giorno da togliere.");
+            await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-incasso-ricorrente", $"{PagamentiCfo.Normalizza(req.nome)} il {req.giorno}: {req.importo:N2}{(nuovo ? " (nuovo)" : "")}");
+            return Results.Json(new { id, nuovo });
         });
 
         // Fatturato per competenza mese per mese dalle fatture attive di BERP (richiesta di paolo 18/12/2026; sola lettura).

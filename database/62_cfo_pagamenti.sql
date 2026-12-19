@@ -65,3 +65,34 @@ CREATE TABLE prospetto.CfoPagamentiTargetStorico (
     modificatoDa  NVARCHAR(100)  NULL
 );
 GO
+
+/* Incassi ricorrenti (richiesta di paolo 19/12/2026): un importo che entra ogni mese nello stesso giorno (giorno non lavorativo → il primo lavorativo dopo).
+   Nomi e importi sono dati aziendali: si inseriscono dalla pagina, non stanno nel repository. Un incasso tolto resta con attivo = 0;
+   ogni modifica resta in CfoIncassiRicorrentiStorico. Le celle del giorno scritte a mano stanno in CfoPagamenti con voce = codice. */
+IF OBJECT_ID(N'prospetto.CfoIncassiRicorrenti') IS NULL
+CREATE TABLE prospetto.CfoIncassiRicorrenti (
+    id        INT IDENTITY(1,1) CONSTRAINT PK_CfoIncassiRicorrenti PRIMARY KEY,
+    codice    AS ('RIC_' + CAST(id AS VARCHAR(10))) PERSISTED,
+    nome      NVARCHAR(100)  NOT NULL,
+    giorno    TINYINT        NOT NULL,
+    importo   DECIMAL(15,2)  NOT NULL,
+    attivo    BIT            NOT NULL CONSTRAINT DF_CfoIncassiRicorrenti_Attivo DEFAULT (1),
+    creatoIl  DATETIME2(0)   NOT NULL CONSTRAINT DF_CfoIncassiRicorrenti_Il DEFAULT (SYSUTCDATETIME()),
+    creatoDa  NVARCHAR(100)  NULL
+);
+GO
+
+IF OBJECT_ID(N'prospetto.CfoIncassiRicorrentiStorico') IS NULL
+CREATE TABLE prospetto.CfoIncassiRicorrentiStorico (
+    id              INT IDENTITY(1,1) CONSTRAINT PK_CfoIncassiRicorrentiStorico PRIMARY KEY,
+    ricorrenteId    INT            NOT NULL,
+    giornoPrima     TINYINT        NULL,
+    importoPrima    DECIMAL(15,2)  NULL,
+    attivoPrima     BIT            NULL,
+    giornoDopo      TINYINT        NULL,
+    importoDopo     DECIMAL(15,2)  NULL,
+    attivoDopo      BIT            NULL,
+    modificatoIl    DATETIME2(0)   NOT NULL CONSTRAINT DF_CfoIncassiRicorrentiStorico_Il DEFAULT (SYSUTCDATETIME()),
+    modificatoDa    NVARCHAR(100)  NULL
+);
+GO

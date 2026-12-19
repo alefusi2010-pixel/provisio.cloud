@@ -58,6 +58,7 @@ input.t{font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 10px;bo
 #pagTab tr.gr td{background:var(--pane);font-weight:800;font-size:14px}#pagTab td.tot{font-weight:800}
 #pagTab td.oltre{color:var(--red);font-weight:800}#pagTab td.ok{color:var(--grn)}
 #pagTab tfoot td{font-weight:800;border-top:2px solid var(--ink);background:var(--bg)}#pagTab tfoot tr.cassa td{font-weight:600;border-top:1px solid var(--rule)}#pagTab tfoot tr.ent td{font-weight:400}#pagTab tfoot tr.castit td{background:var(--pane);font-weight:800;border-top:2px solid var(--ink)}#pagTab input.p::placeholder{color:var(--mut);font-style:italic}#pagTab tfoot tr.prev td{border-top:1px solid var(--ink)}#pagTab tfoot tr.resid td{border-top:2px solid var(--ink);font-size:15px}#pagTab tfoot td.oltre{color:var(--red)}
+.ricApri{padding:0 6px;min-width:1.7em;font-weight:800;line-height:1.3}#ricF{margin-top:8px}
 .imp{margin:10px 0;padding:8px 12px;border:1px solid var(--line,#ccc);border-radius:8px}.imp summary{cursor:pointer;font-weight:600}.imp textarea{width:100%;box-sizing:border-box;font:13px ui-monospace,monospace;margin:6px 0}
 td.db{background:rgba(0,120,80,.07);text-align:right;cursor:help}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -76,6 +77,14 @@ td.db{background:rgba(0,120,80,.07);text-align:right;cursor:help}
     <label>Gruppo <select id="fGruppo"></select></label>
     <button class="primario" type="submit">Aggiungi fornitore</button>
     <span class="small mut" style="align-self:center">Compare in fondo al gruppo scelto, per tutti i mesi.</span>
+  </form>
+  <form class="forn" id="ricF" autocomplete="off">
+    <b style="align-self:center;margin-right:6px">Incasso ricorrente</b>
+    <label>Nome <input class="t" id="rNome" maxlength="100" required style="width:14em" placeholder="es. il cliente"></label>
+    <label>Giorno del mese <input class="t" id="rGiorno" inputmode="numeric" required style="width:4em"></label>
+    <label>Importo mensile <input class="t" id="rImporto" inputmode="decimal" required style="width:8em"></label>
+    <button class="primario" type="submit">Salva incasso</button>
+    <span class="small mut" style="align-self:center">Entra ogni mese quel giorno (se non è lavorativo, il primo giorno lavorativo dopo). Stesso nome e giorno: cambia l'importo; 0 lo toglie.</span>
   </form>
   <div class="bar-tools">
     <div class="g"><label class="small">Mese <input type="month" id="pagMese" class="t"></label><button id="pagApri">Apri</button></div>
@@ -113,7 +122,7 @@ async function api(url,metodo,body){
 let P=null,pv={},po={},tv={},to={};
 const GS=['dom','lun','mar','mer','gio','ven','sab'];
 const pk=(d,c)=>d+'|'+c;
-const CI='_CASSA_INIZIALE';
+const CI='_CASSA_INIZIALE';let ricAperto=false;
 const K_Q=()=>P.castelletto.quotaCodice;
 const diversi=(a,b)=>Object.keys({...a,...b}).filter(k=>(a[k]??null)!==(b[k]??null));
 const sporco=()=>diversi(pv,po).length+(P&&P.admin?diversi(tv,to).length:0)>0;
@@ -125,7 +134,7 @@ async function apri(mese){
   tv={...P.target};to={...P.target};
   const g=$('fGruppo').value;$('fGruppo').innerHTML=P.gruppi.map(x=>`<option${x===g?' selected':''}>${esc(x)}</option>`).join('');
   $('tgSalva').hidden=!P.admin;
-  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), bonifici del mese (il totale nel primo giorno: si dividono da soli 20/50/30 e valgono dove la cella «Bonifici» è vuota, in grigio), carte di credito del mese (il totale nel primo giorno: in parti uguali sui giorni lavorativi dove la cella è vuota), incassi SDD del mese (il totale nel primo giorno: in parti uguali sui lunedì), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno (dal database caricato con «Importa scaricamenti», altrimenti scritti a mano), anticipi previsti (ogni 4 giorni lavorativi la quota decisa dall\'amministratore, 98% se vuota, degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
+  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), bonifici del mese (il totale nel primo giorno: si dividono da soli 20/50/30 e valgono dove la cella «Bonifici» è vuota, in grigio), carte di credito del mese (il totale nel primo giorno: in parti uguali sui giorni lavorativi dove la cella è vuota), incassi SDD del mese (il totale nel primo giorno: in parti uguali sui lunedì), incassi ricorrenti (riga apribile con +: ognuno entra ogni mese nel suo giorno, si aggiungono in alto), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno (dal database caricato con «Importa scaricamenti», altrimenti scritti a mano), anticipi previsti (ogni 4 giorni lavorativi la quota decisa dall\'amministratore, 98% se vuota, degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
     (P.admin?'Come amministratore puoi scrivere il target di spesa massimo del mese per ogni voce (colonna verde) e, in fondo nella riga «Totale uscite del giorno», il target della spesa totale del mese: il CFO lo vede ma non lo può cambiare.':'Il target di spesa massimo (colonna verde) lo decide l\'amministratore: «Residuo» dice quanto resta prima di superarlo.');
   render()}
 const cellaCassa=(d,c,j,nome)=>{const x=pv[pk(d,c)];return `<td><input class="p${x!=null?' set':''}${(x??null)!==(po[pk(d,c)]??null)?' mod':''}" data-d="${d}" data-v="${c}" data-j="${j}" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="${esc(nome)} ${d}"></td>`};
@@ -145,6 +154,9 @@ function render(){
     `<tr class="cassa"><td>Incassi SDD del mese (totale)<br><span class="small mut">divisi in parti uguali sui lunedì (lunedì festivo: il primo giorno lavorativo dopo)</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,P.sddMese,0,'Incassi SDD del mese'):'<td></td>').join('')}<td></td><td></td></tr>`+
     `<tr class="cassa"><td>Carte di credito del mese (totale)<br><span class="small mut">divise in parti uguali sui giorni lavorativi</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,P.carteMese,0,'Carte di credito del mese'):'<td></td>').join('')}<td></td><td></td></tr>`+
     P.entrate.map(e=>`<tr class="cassa ent"><td>+ ${esc(e.nome)}</td><td class="tg"></td>${G.map((d,j)=>cellaCassa(d,e.codice,j,e.nome)).join('')}<td data-et="${e.codice}"></td><td></td></tr>`).join('')+
+    // incassi ricorrenti: una riga di totale apribile con + e una sottoriga per incasso (importo nel suo giorno, in grigio dove la cella è vuota)
+    `<tr class="cassa ent ricT"><td><button type="button" class="ricApri" aria-expanded="${ricAperto}" title="Mostra o nascondi gli incassi ricorrenti">${ricAperto?'−':'+'}</button> Incassi ricorrenti <span class="small mut">(${P.ricorrenti.length})</span></td><td class="tg"></td>${G.map(d=>`<td data-rt="${d}"></td>`).join('')}<td data-rtt></td><td></td></tr>`+
+    P.ricorrenti.map(r=>`<tr class="cassa ent ric"${ricAperto?'':' hidden'}><td style="padding-left:2em">${esc(r.nome)} <span class="small mut">il ${r.giorno} · ${eur(r.importo)}</span></td><td class="tg"></td>${G.map((d,j)=>cellaCassa(d,r.codice,j,r.nome)).join('')}<td data-et="${r.codice}"></td><td></td></tr>`).join('')+
     `<tr class="prev"><td>Cassa prevista del giorno<br><span class="small mut">cassa iniziale + entrate</span></td><td class="tg"></td>${G.map(d=>`<td data-cp="${d}"></td>`).join('')}<td data-tcp></td><td></td></tr>`+
     `<tr class="resid"><td>Cassa residua dopo le spese</td><td class="tg"></td>${G.map(d=>`<td data-cr="${d}"></td>`).join('')}<td data-tcr></td><td></td></tr>`+
     `<tr class="castit"><td colspan="${G.length+4}">Castelletto anticipi</td></tr>`+
@@ -185,11 +197,16 @@ function totali(){
     const q=Math.round(st/idx.length*100)/100;idx.forEach((i,k)=>sp[i]+=k<idx.length-1?q:Math.round((st-q*(idx.length-1))*100)/100)}
   const sddEff=i=>pv[pk(G[i],SDD)]??sp[i];
   G.forEach((d,i)=>{const inp=one(`input[data-d="${d}"][data-v="${SDD}"]`);if(inp)inp.placeholder=sp[i]?fmt.format(Math.round(sp[i]*100)/100):''});
-  const entEff=(c,i,d)=>c===K.anticipi?antEff(i):c===BON?bonEff(i):c===CAR?carEff(i):c===SDD?sddEff(i):val(d,c);
+  // incassi ricorrenti: l'importo nel giorno indicato dal server (= PagamentiCfo.GiornoRicorrente) dove la cella è vuota
+  const RIC=Object.fromEntries((P.ricorrenti||[]).map(r=>[r.codice,r]));
+  const ricEff=(c,i)=>pv[pk(G[i],c)]??(RIC[c].indice===i?RIC[c].importo:0);
+  for(const r of P.ricorrenti||[])G.forEach((d,i)=>{const inp=one(`input[data-d="${d}"][data-v="${r.codice}"]`);if(inp)inp.placeholder=r.indice===i?fmt.format(r.importo):''});
+  const entEff=(c,i,d)=>c===K.anticipi?antEff(i):c===BON?bonEff(i):c===CAR?carEff(i):c===SDD?sddEff(i):RIC[c]?ricEff(c,i):val(d,c);
+  {let tot=0;G.forEach((d,i)=>{const t=(P.ricorrenti||[]).reduce((s,r)=>s+ricEff(r.codice,i),0);tot+=t;one(`[data-rt="${d}"]`).textContent=t?eur(t):''});one('[data-rtt]').textContent=tot?eur(tot):''}
   let cres=pv[pk(G[0],K.iniziale)]||0;G.forEach((d,i)=>{one(`[data-ap="${d}"]`).textContent=ap[i]?eur(ap[i]):'';cres+=sc[i]-antEff(i);const c=one(`[data-cres="${d}"]`);c.textContent=eur(cres);c.className=cres<0?'oltre':'';
     const inp=one(`input[data-d="${d}"][data-v="${K.anticipi}"]`);if(inp)inp.placeholder=ap[i]?fmt.format(Math.round(ap[i]*100)/100):''});
   {const f=one('[data-cfin]');f.innerHTML=G.length?`<b>${eur(cres)}</b><br><span class="small mut">a fine mese</span>`:'';f.className=cres<0?'oltre':''}one('[data-tsc]').textContent=sc.reduce((a,b)=>a+b,0)?eur(sc.reduce((a,b)=>a+b,0)):'';one('[data-tap]').textContent=ap.reduce((a,b)=>a+b,0)?eur(ap.reduce((a,b)=>a+b,0)):'';
-  const E=P.entrate.map(e=>e.codice);let cum=0,cassa=pv[pk(G[0],CI)]||0,ent=0;
+  const E=P.entrate.map(e=>e.codice).concat((P.ricorrenti||[]).map(r=>r.codice));let cum=0,cassa=pv[pk(G[0],CI)]||0,ent=0;
   for(const d of G){const t=P.voci.reduce((s,v)=>s+val(d,v.codice),0);cum+=t;one(`[data-td="${d}"]`).textContent=t?eur(t):'';
     const ci=one(`[data-ci="${d}"]`);if(ci)ci.textContent=eur(cassa);const i=G.indexOf(d),e=E.reduce((s,c)=>s+entEff(c,i,d),0);ent+=e;cassa+=e;
     const cp=one(`[data-cp="${d}"]`);cp.textContent=eur(cassa);cp.className=cassa<0?'oltre':'';cassa-=t;
@@ -210,7 +227,7 @@ function scrivi(el,testo){const n=parse(testo);if(Number.isNaN(n))return false;
   el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);return true}
 const valore=el=>el.dataset.tg?tv[el.dataset.tg]:pv[pk(el.dataset.d,el.dataset.v)];
 $('pagTab').addEventListener('change',e=>{const el=e.target.closest('input.p');if(!el)return;if(!scrivi(el,el.value)){toast('Importo non valido');const x=valore(el);el.value=x==null?'':fmt.format(x)}totali()});
-const righe=()=>[...$('pagTab').querySelectorAll('tbody tr:not(.gr), tfoot tr.cassa')];
+const righe=()=>[...$('pagTab').querySelectorAll('tbody tr:not(.gr), tfoot tr.cassa:not([hidden])')];
 const cella=(r,j)=>righe()[r]?.querySelector(j==='t'?'input[data-tg]':`input[data-j="${j}"]`);
 const riga=el=>righe().indexOf(el.closest('tr'));
 $('pagTab').addEventListener('keydown',e=>{const el=e.target.closest('input.p');if(!el||e.key!=='Enter')return;e.preventDefault();el.dispatchEvent(new Event('change',{bubbles:true}));
@@ -250,6 +267,16 @@ $('forn').addEventListener('submit',async e=>{e.preventDefault();
     const i=P.voci.map(x=>x.gruppo).lastIndexOf(v.gruppo);P.voci.splice(i<0?P.voci.length:i+1,0,v);
     $('fNome').value='';render();toast(`«${v.nome}» aggiunto in ${v.gruppo}`);
     const x=$('pagTab').querySelector(`input[data-v="${v.codice}"]`);if(x){x.scrollIntoView({block:'center'});x.focus()}}
+  catch(x){toast(x.message)}});
+$('pagTab').addEventListener('click',e=>{if(!e.target.closest('.ricApri'))return;ricAperto=!ricAperto;
+  $('pagTab').querySelectorAll('tr.ric').forEach(tr=>tr.hidden=!ricAperto);const b=$('pagTab').querySelector('.ricApri');b.textContent=ricAperto?'−':'+';b.setAttribute('aria-expanded',ricAperto)});
+$('ricF').addEventListener('submit',async e=>{e.preventDefault();
+  const nome=$('rNome').value.trim(),giorno=parseInt($('rGiorno').value,10),importo=parse($('rImporto').value);
+  if(!nome||!(giorno>=1&&giorno<=31)||importo==null||Number.isNaN(importo)){toast('Scrivi nome, giorno del mese (1–31) e importo');return}
+  try{const r=await api(API+'/pagamenti/ricorrenti','POST',{nome,giorno,importo});
+    // si ricaricano solo gli incassi ricorrenti, senza perdere le modifiche non salvate
+    const n=await api(API+'/pagamenti?mese='+encodeURIComponent(P.mese));P.ricorrenti=n.ricorrenti;ricAperto=true;
+    $('rNome').value=$('rGiorno').value=$('rImporto').value='';render();toast(importo?(r.nuovo?`«${nome}» aggiunto`:`«${nome}» aggiornato`):`«${nome}» tolto`)}
   catch(x){toast(x.message)}});
 $('pagApri').onclick=()=>apri($('pagMese').value).catch(x=>toast(x.message));
 window.addEventListener('beforeunload',e=>{if(P&&sporco()){e.preventDefault();e.returnValue=''}});
