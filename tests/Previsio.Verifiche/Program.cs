@@ -865,6 +865,9 @@ Console.WriteLine("Gestione pagamenti CFO");
         string.Join(",", bon));
     var car = Previsio.Core.Prospetto.PagamentiCfo.CartePreviste(gGen, 18000m);
     Verifica("pagamenti: carte del mese in parti uguali", car.Count == 19 && car[0] == 947.37m && car[18] == 947.34m && car.Sum() == 18000m, string.Join(",", car));
+    Verifica("pagamenti: quota anticipata oltre il 100% accettata, oltre il 1000% no",
+        Previsio.Core.Prospetto.PagamentiCfo.ValidaTarget(new("2027-01", [new("_QUOTA_ANTICIPO", 150m)]), voci) is null
+        && Previsio.Core.Prospetto.PagamentiCfo.ValidaTarget(new("2027-01", [new("_QUOTA_ANTICIPO", 1500m)]), voci) is not null);
     var ant90 = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m], Previsio.Core.Prospetto.PagamentiCfo.Quota(new Dictionary<string, decimal> { ["_QUOTA_ANTICIPO"] = 90m }));
     Verifica("pagamenti: quota anticipata impostata dall'amministratore", ant90[4] == 90m && Previsio.Core.Prospetto.PagamentiCfo.Quota(new Dictionary<string, decimal>()) == 0.98m, string.Join(",", ant90));
     var sdd = Previsio.Core.Prospetto.PagamentiCfo.SddPrevisti(gGen, 128000m);

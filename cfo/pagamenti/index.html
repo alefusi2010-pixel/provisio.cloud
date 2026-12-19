@@ -226,7 +226,7 @@ function totali(){
   $('pagNota').hidden=false;$('pagNota').innerHTML=esc(`${G.length} giorni lavorativi a ${nomeMese(P.mese)} · ${P.voci.length} voci · totale uscite previste ${eur(cum)}`+(TT!=null?` · target della spesa totale del mese ${eur(TT)}`:'')+(tt!=null?` · target per voce ${eur(tt)} su ${conT.length} voci`:'')+(TT==null&&tt==null?' · nessun target impostato':'')+
     (P.aggiornatoIl?` · ultima modifica salvata da ${P.aggiornatoDa||'?'} il ${fd(P.aggiornatoIl)}`:'')+'.')+(TT!=null&&cum>TT?` <b class="dn">Spesa totale del mese oltre il target di ${eur(cum-TT)}.</b>`:'')+(oltre.length?` <b class="dn">Target superato: ${oltre.map(esc).join(', ')}.</b>`:'')}
 function scrivi(el,testo){const n=parse(testo);if(Number.isNaN(n))return false;
-  if(el.dataset.tg){if(n!=null&&(n<0||(el.dataset.tg===K_Q()&&n>100)))return false;tv[el.dataset.tg]=n;el.classList.toggle('mod',(n??null)!==(to[el.dataset.tg]??null))}
+  if(el.dataset.tg){if(n!=null&&(n<0||(el.dataset.tg===K_Q()&&n>1000)))return false;tv[el.dataset.tg]=n;el.classList.toggle('mod',(n??null)!==(to[el.dataset.tg]??null))}
   else{const k=pk(el.dataset.d,el.dataset.v);pv[k]=n;el.classList.toggle('mod',(n??null)!==(po[k]??null))}
   el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);return true}
 const valore=el=>el.dataset.tg?tv[el.dataset.tg]:pv[pk(el.dataset.d,el.dataset.v)];
