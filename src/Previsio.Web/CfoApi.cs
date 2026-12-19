@@ -128,7 +128,7 @@ public static class CfoApi
             {
                 mese = m.ToString("yyyy-MM"),
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
-                voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, sddMese = PagamentiCfo.SddMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo, quota = PagamentiCfo.Quota(target), quotaCodice = PagamentiCfo.QuotaAnticipoCodice, quotaPredefinita = PagamentiCfo.QuotaAnticipo },
+                voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, sddMese = PagamentiCfo.SddMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipi(giorniM), quota = PagamentiCfo.Quota(target), quotaCodice = PagamentiCfo.QuotaAnticipoCodice, quotaPredefinita = PagamentiCfo.QuotaAnticipo },
                 target, targetTotale = PagamentiCfo.TargetTotale,
                 daIfm,
                 ricorrenti = ricorrenti.Select(r => new { r.codice, r.nome, r.giorno, r.importo, indice = PagamentiCfo.GiornoRicorrente(giorniM, r.giorno) }),

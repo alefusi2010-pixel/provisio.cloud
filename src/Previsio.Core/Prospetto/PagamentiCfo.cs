@@ -80,8 +80,8 @@ public static class PagamentiCfo
 
     /// <summary>
     /// Castelletto anticipi (richiesta di paolo 19/12/2026): scaricamenti del giorno (scadenze delle fatture anticipate, una riga) e castelletto
-    /// residuo (disponibile) al giorno prima del mese, scritto sul primo giorno lavorativo. Gli anticipi previsti del giorno = somma degli
-    /// scaricamenti dei 4 giorni lavorativi prima, a blocchi (<see cref="AnticipiPrevisti"/>); valgono come «Anticipi SDD» del giorno se la cella è vuota.
+    /// residuo (disponibile) al giorno prima del mese, scritto sul primo giorno lavorativo. Gli anticipi previsti = quota degli scaricamenti
+    /// dall'anticipo precedente, il 3° giorno lavorativo, il 16 e il penultimo (<see cref="AnticipiPrevisti"/>); valgono come «Anticipi SDD» del giorno se la cella è vuota.
     /// Castelletto residuo del giorno = residuo del giorno prima + scaricamenti − anticipi.
     /// </summary>
     /// <summary>
@@ -286,7 +286,6 @@ public static class PagamentiCfo
     }
 
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
-    public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
     public const decimal QuotaAnticipo = 0.98m;
     /// <summary>Codice riservato (in prospetto.CfoPagamentiTarget, per mese, solo ADMIN) della quota anticipata in %, al posto del 98% predefinito (richiesta di paolo 19/12/2026).</summary>
@@ -296,12 +295,31 @@ public static class PagamentiCfo
     public static decimal Quota(IReadOnlyDictionary<string, decimal> target) => target.TryGetValue(QuotaAnticipoCodice, out var q) ? q / 100m : QuotaAnticipo;
 
     /// <summary>
-    /// Anticipi a blocchi di 4 giorni lavorativi: il 5°, 9°, 13°… giorno lavorativo si anticipa la somma degli scaricamenti dei 4 giorni prima
-    /// (ogni scaricamento si rianticipa una volta sola; con una somma «mobile» ogni giorno lo stesso importo entrerebbe 4 volte).
-    /// Gli scaricamenti degli ultimi giorni del mese che non chiudono un blocco si anticipano il mese dopo.
+    /// Giorni degli anticipi SDD del mese (regola di paolo 19/12/2026): il 3° giorno lavorativo, il 16 (o il primo giorno lavorativo dopo)
+    /// e il penultimo giorno lavorativo. Restituisce gli indici nei giorni lavorativi, in ordine e senza doppioni.
     /// </summary>
-    public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti, decimal quota = QuotaAnticipo) =>
-        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? Math.Round(scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() * quota, 2) : 0m).ToList();
+    public static List<int> GiorniAnticipi(IReadOnlyList<DateTime> giorni)
+    {
+        var l = giorni.ToList();
+        var r = new List<int> { 2, l.FindIndex(d => d.Day >= 16), l.Count - 2 };
+        return r.Where(i => i > 0 && i < l.Count).Distinct().Order().ToList();
+    }
+
+    /// <summary>
+    /// Anticipi previsti: in ogni giorno di <see cref="GiorniAnticipi"/> la quota degli scaricamenti dal giorno dell'anticipo precedente
+    /// (compreso; il primo dall'inizio del mese) al giorno prima. Ogni scaricamento si anticipa una volta sola; quelli dal penultimo giorno in poi restano nel castelletto.
+    /// </summary>
+    public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti, IReadOnlyList<int> giorniAnticipo, decimal quota = QuotaAnticipo)
+    {
+        var r = scaricamenti.Select(_ => 0m).ToList();
+        var prima = 0;
+        foreach (var a in giorniAnticipo.Where(i => i > 0 && i < scaricamenti.Count).Order())
+        {
+            r[a] = Math.Round(scaricamenti.Skip(prima).Take(a - prima).Sum() * quota, 2);
+            prima = a;
+        }
+        return r;
+    }
 
     public static readonly VocePagamento[] Entrate =
     [
