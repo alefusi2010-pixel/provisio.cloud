@@ -17,7 +17,7 @@ public sealed record RigaCompetenza(int fatturaId, string numero, DateTime data,
 public sealed record MeseCompetenza(string mese, decimal fatturato, decimal delMese, decimal mesiSuccessivi, decimal mesiPrecedenti,
     decimal daFatturePrecedenti, decimal daFattureSuccessive, decimal competenza, decimal? percentuale, decimal senzaPeriodo, int fatture, int fattureSenzaPeriodo);
 
-public sealed record RisultatoCompetenza(string dal, List<MeseCompetenza> mesi, List<RigaCompetenza> righe, int fattureLette, int righeLette, DateTime calcolatoIl);
+public sealed record RisultatoCompetenza(string dal, List<MeseCompetenza> mesi, List<RigaCompetenza> righe, int fattureLette, int righeLette, DateTime calcolatoIl, int fattureSenzaRighe = 0, int fattureDaXml = 0);
 
 /// <summary>
 /// Fatturato per competenza mese per mese (sezione della pagina CFO, solo ADMIN, richiesta di paolo 18/12/2026).
@@ -202,12 +202,14 @@ public static class CompetenzaFatture
     {
         dal = new DateTime(dal.Year, dal.Month, 1);
         var perFattura = righe.GroupBy(r => r.fatturaId).ToDictionary(g => g.Key, g => g.ToList());
-        var lista = new List<RigaCompetenza>(); var nFatt = 0; var nRighe = 0;
+        var lista = new List<RigaCompetenza>(); var nFatt = 0; var nRighe = 0; var nSenza = 0;
         foreach (var f in fatture)
         {
             nFatt++;
             var imp = f.tipo == "TD04" ? -Math.Abs(f.imponibile) : f.imponibile;
-            var rr = perFattura.TryGetValue(f.id, out var x) && x.Count > 0 ? x : [(f.id, f.note, imp, (DateTime?)null, (DateTime?)null)];
+            var conRighe = perFattura.TryGetValue(f.id, out var x) && x.Count > 0;
+            if (!conRighe) nSenza++;
+            var rr = conRighe ? x! : [(f.id, f.note, imp, (DateTime?)null, (DateTime?)null)];
             nRighe += rr.Count;
             // l'imponibile della fattura si divide tra le righe in proporzione al loro valore (sconti, segno delle note di credito e bolli restano coerenti con il totale)
             var somma = rr.Sum(r => r.valore);
@@ -253,31 +255,96 @@ public static class CompetenzaFatture
         bool Dentro(string q) => string.CompareOrdinal(q, primo) >= 0 && string.CompareOrdinal(q, ult) <= 0;
         var righeVis = lista.Where(r => r.come != DaData && (Dentro(Chiave(r.data)) || r.quote.Keys.Any(Dentro)))
             .OrderBy(r => r.data).ThenBy(r => r.fatturaId).ToList();
-        return new(primo, mesi, righeVis, nFatt, nRighe, DateTime.UtcNow);
+        return new(primo, mesi, righeVis, nFatt, nRighe, DateTime.UtcNow, nSenza);
     }
+
+    /// <summary>XML caricato (alias x) che corrisponde alla fattura attiva (alias f): abbinata al caricamento, oppure stessa data e numero.</summary>
+    public const string AbbinaXml = "(x.fatturaAttivaId = f.id OR (x.fatturaAttivaId IS NULL AND x.data = f.data AND (x.numero = f.numeroCompleto OR x.numero = CAST(f.numero AS NVARCHAR(50)))))";
+
+    sealed record RigaXmlDb(int fatturaId, int numeroLinea, string descrizione, decimal prezzoTotale, DateTime? dataInizioPeriodo, DateTime? dataFinePeriodo);
 
     /// <summary>
     /// Legge da berp.FattureAttive e berp.FattureAttiveRighe: tutte le fatture dal primo mese in poi; delle fatture dei 24 mesi prima
-    /// solo quelle con righe o note (le altre stanno nel loro mese e non toccano la sezione). Bozze e scartate escluse.
+    /// solo quelle con righe, note o XML caricato (le altre stanno nel loro mese e non toccano la sezione). Bozze e scartate escluse.
+    /// Le fatture senza righe in BERP (importate dal CRM o del 2025) prendono le righe dall'XML FatturaPA caricato (berp.FattureAttiveXml), se c'è.
     /// </summary>
     public static async Task<RisultatoCompetenza> CalcolaAsync(Db db, DateTime dal, DateTime oggi)
     {
         dal = new DateTime(dal.Year, dal.Month, 1);
         using var c = await db.ApriAsync();
-        var fatt = (await c.QueryAsync<FatturaDb>(@"
+        var par = new { dal, prima = dal.AddMonths(-24), esclusi = StatiEsclusi };
+        var fatt = (await c.QueryAsync<FatturaDb>($@"
             SELECT f.id, f.numeroCompleto, f.data, f.ragioneSociale, f.tipoDocumento, f.imponibile, f.origine, f.note
             FROM berp.FattureAttive f
             WHERE f.riepilogo = 0 AND f.stato NOT IN @esclusi
-              AND (f.data >= @dal OR (f.data >= @prima AND (f.note IS NOT NULL OR EXISTS (SELECT 1 FROM berp.FattureAttiveRighe r WHERE r.fatturaId = f.id))))",
-            new { dal, prima = dal.AddMonths(-24), esclusi = StatiEsclusi }, commandTimeout: 300)).ToList();
+              AND (f.data >= @dal OR (f.data >= @prima AND (f.note IS NOT NULL OR EXISTS (SELECT 1 FROM berp.FattureAttiveRighe r WHERE r.fatturaId = f.id)
+                   OR EXISTS (SELECT 1 FROM berp.FattureAttiveXml x WHERE {AbbinaXml}))))", par, commandTimeout: 300)).ToList();
         var righe = (await c.QueryAsync<RigaDb>(@"
             SELECT r.fatturaId, r.numeroLinea, r.descrizione, r.quantita, r.prezzoUnitario, r.scontoPerc, r.competenzaDa, r.competenzaA
             FROM berp.FattureAttiveRighe r JOIN berp.FattureAttive f ON f.id = r.fatturaId
             WHERE f.riepilogo = 0 AND f.stato NOT IN @esclusi AND f.data >= @prima
-            ORDER BY r.fatturaId, r.numeroLinea", new { prima = dal.AddMonths(-24), esclusi = StatiEsclusi }, commandTimeout: 300)).ToList();
+            ORDER BY r.fatturaId, r.numeroLinea", par, commandTimeout: 300)).ToList();
+        var righeXml = (await c.QueryAsync<RigaXmlDb>($@"
+            SELECT f.id AS fatturaId, xr.numeroLinea, xr.descrizione, xr.prezzoTotale, xr.dataInizioPeriodo, xr.dataFinePeriodo
+            FROM berp.FattureAttive f
+            CROSS APPLY (SELECT TOP (1) x.id FROM berp.FattureAttiveXml x WHERE {AbbinaXml} ORDER BY CASE WHEN x.fatturaAttivaId = f.id THEN 0 ELSE 1 END, x.id) xa
+            JOIN berp.FattureAttiveXmlRighe xr ON xr.fatturaXmlId = xa.id
+            WHERE f.riepilogo = 0 AND f.stato NOT IN @esclusi AND f.data >= @prima
+            ORDER BY f.id, xr.numeroLinea", par, commandTimeout: 300)).ToList();
         var ids = fatt.Select(f => f.id).ToHashSet();
-        return Calcola(dal, oggi,
-            fatt.Select(f => (f.id, f.numeroCompleto, f.data, f.ragioneSociale, f.tipoDocumento, f.imponibile, f.note)),
-            righe.Where(r => ids.Contains(r.fatturaId)).Select(r => (r.fatturaId, r.descrizione, r.quantita * r.prezzoUnitario * (1 - r.scontoPerc / 100m), r.competenzaDa, r.competenzaA)));
+        var conRigheBerp = righe.Select(r => r.fatturaId).ToHashSet();
+        var tutte = righe.Where(r => ids.Contains(r.fatturaId))
+            .Select(r => (r.fatturaId, r.descrizione, r.quantita * r.prezzoUnitario * (1 - r.scontoPerc / 100m), r.competenzaDa, r.competenzaA))
+            .Concat(righeXml.Where(r => ids.Contains(r.fatturaId) && !conRigheBerp.Contains(r.fatturaId))
+                .Select(r => (r.fatturaId, (string?)r.descrizione, r.prezzoTotale, r.dataInizioPeriodo, r.dataFinePeriodo)))
+            .ToList();
+        var ris = Calcola(dal, oggi, fatt.Select(f => (f.id, f.numeroCompleto, f.data, f.ragioneSociale, f.tipoDocumento, f.imponibile, f.note)), tutte);
+        var daXml = righeXml.Where(r => ids.Contains(r.fatturaId) && !conRigheBerp.Contains(r.fatturaId)).Select(r => r.fatturaId).Distinct().Count();
+        return ris with { fattureDaXml = daXml };
+    }
+
+    /// <summary>Esito del caricamento degli XML delle fatture attive.</summary>
+    public sealed record EsitoXml(List<string> caricate, List<string> giaPresenti, List<string> nonAbbinate, List<string> errori);
+
+    /// <summary>
+    /// Salva gli XML FatturaPA delle fatture attive (testata e righe) e li abbina a berp.FattureAttive: stessa data e numero,
+    /// altrimenti stessa data, partita IVA del cliente e imponibile (se una sola fattura corrisponde). Una fattura già caricata si salta.
+    /// </summary>
+    public static async Task<EsitoXml> CaricaXmlAsync(Db db, IEnumerable<FatturaPA.Fattura> fatture, string utente)
+    {
+        var esito = new EsitoXml([], [], [], []);
+        using var c = await db.ApriAsync();
+        foreach (var f in fatture)
+        {
+            var nome = $"n. {f.Numero} del {f.Data:dd/MM/yyyy} ({f.DenominazioneCliente})";
+            var imp = f.TipoDocumento == "TD04" ? Math.Abs(f.Imponibile) : f.Imponibile;
+            var piva = f.IdFiscaleCliente is { Length: > 2 } idc && char.IsLetter(idc[0]) && char.IsLetter(idc[1]) ? idc[2..] : f.IdFiscaleCliente;
+            var trovate = (await c.QueryAsync<int>(@"SELECT id FROM berp.FattureAttive WHERE riepilogo = 0 AND data = @data
+                AND (numeroCompleto = @numero OR CAST(numero AS NVARCHAR(50)) = @numero)", new { data = f.Data.Date, numero = f.Numero })).ToList();
+            if (trovate.Count != 1)
+                trovate = (await c.QueryAsync<int>(@"SELECT id FROM berp.FattureAttive WHERE riepilogo = 0 AND data = @data AND tipoDocumento = @tipo
+                    AND (partitaIVA = @piva OR partitaIVA = @idc) AND ABS(ABS(imponibile) - @imp) < 0.01", new { data = f.Data.Date, tipo = f.TipoDocumento, piva, idc = f.IdFiscaleCliente, imp = Math.Abs(imp) })).ToList();
+            int? attiva = trovate.Count == 1 ? trovate[0] : null;
+            using var tx = c.BeginTransaction();
+            try
+            {
+                var id = await c.ExecuteScalarAsync<int>(@"INSERT INTO berp.FattureAttiveXml (nomeFile, hashFile, indiceNelFile, idFiscaleCedente, idFiscaleCliente, denominazioneCliente,
+                        tipoDocumento, numero, data, imponibile, totale, nRighe, fatturaAttivaId, caricataDa, xml)
+                    OUTPUT INSERTED.id
+                    VALUES (@NomeFile, @Hash, @Indice, @ced, @IdFiscaleCliente, @DenominazioneCliente, @TipoDocumento, @Numero, @data, @Imponibile, @Totale, @n, @attiva, @utente, @Xml)",
+                    new { f.NomeFile, f.Hash, f.Indice, ced = f.IdFiscaleFornitore, f.IdFiscaleCliente, f.DenominazioneCliente, f.TipoDocumento, f.Numero, data = f.Data.Date,
+                        f.Imponibile, f.Totale, n = f.Righe.Count, attiva, utente, f.Xml }, tx);
+                foreach (var r in f.Righe)
+                    await c.ExecuteAsync(@"INSERT INTO berp.FattureAttiveXmlRighe (fatturaXmlId, numeroLinea, tipoCessionePrestazione, descrizione, quantita, dataInizioPeriodo, dataFinePeriodo, prezzoTotale, aliquotaIVA)
+                        VALUES (@id, @NumeroLinea, @TipoCessionePrestazione, @Descrizione, @Quantita, @DataInizioPeriodo, @DataFinePeriodo, @PrezzoTotale, @AliquotaIVA)",
+                        new { id, r.NumeroLinea, r.TipoCessionePrestazione, Descrizione = r.Descrizione.Length > 1000 ? r.Descrizione[..1000] : r.Descrizione, r.Quantita,
+                            r.DataInizioPeriodo, r.DataFinePeriodo, r.PrezzoTotale, r.AliquotaIVA }, tx);
+                tx.Commit();
+                esito.caricate.Add(nome);
+                if (attiva is null) esito.nonAbbinate.Add(nome);
+            }
+            catch (Microsoft.Data.SqlClient.SqlException e) when (e.Number is 2627 or 2601) { tx.Rollback(); esito.giaPresenti.Add(nome); }
+        }
+        return esito;
     }
 }
