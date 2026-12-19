@@ -106,6 +106,22 @@ public static class PagamentiCfo
         return giorni.Select((_, i) => i < giorni.Count - 1 ? q : totale - q * (giorni.Count - 1)).ToList();
     }
 
+    /// <summary>Totale degli incassi SDD del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026): in parti uguali sui lunedì del mese,
+    /// il lunedì festivo passa al primo giorno lavorativo dopo; l'ultimo prende i centesimi che restano (<see cref="SddPrevisti"/>).</summary>
+    public const string SddMese = "_SDD_MESE";
+
+    public static List<decimal> SddPrevisti(IReadOnlyList<DateTime> giorni, decimal totale)
+    {
+        var r = giorni.Select(_ => 0m).ToList();
+        if (giorni.Count == 0 || totale == 0) return r;
+        var m = giorni[0];
+        var lunedi = Enumerable.Range(1, DateTime.DaysInMonth(m.Year, m.Month)).Select(d => new DateTime(m.Year, m.Month, d)).Where(d => d.DayOfWeek == DayOfWeek.Monday)
+            .Select(d => { var i = giorni.ToList().FindIndex(g => g >= d); return i < 0 ? giorni.Count - 1 : i; }).ToList();
+        var q = Math.Round(totale / lunedi.Count, 2);
+        for (var k = 0; k < lunedi.Count; k++) r[lunedi[k]] += k < lunedi.Count - 1 ? q : totale - q * (lunedi.Count - 1);
+        return r;
+    }
+
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
@@ -221,7 +237,7 @@ public static class PagamentiCfo
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
-            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese or CarteMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e totali del mese vanno sul primo giorno lavorativo del mese."; continue; }
+            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese or CarteMese or SddMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e totali del mese vanno sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }
