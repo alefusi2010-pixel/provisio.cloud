@@ -209,6 +209,8 @@ public static class CfoApi
 
         // XML FatturaPA delle fatture attive (.xml, .p7m, .zip; solo ADMIN, scelta di paolo 19/12/2026): le righe servono al fatturato per competenza
         // per le fatture che in BERP hanno solo i totali (CRM, 2025). Si aggiungono righe nuove, una fattura già caricata si salta, nulla si cancella.
+        // XML delle fatture attive: la lettura dei file avviene nella richiesta, il salvataggio in background (gli zip dello SDI hanno migliaia di fatture
+        // e una richiesta lunga verrebbe interrotta); la pagina manda un file per volta e segue l'avanzamento con GET /competenza/xml/{id}
         api.MapPost("/competenza/xml", async (HttpContext ctx, Db db) =>
         {
             if (!ctx.Request.HasFormContentType) return Errore("Nessun file ricevuto.");
@@ -223,11 +225,39 @@ public static class CfoApi
                 var e = FatturaPA.Leggi(file.FileName, ms.ToArray());
                 fatture.AddRange(e.Fatture); errori.AddRange(e.Errori);
             }
-            var esito = await CompetenzaFatture.CaricaXmlAsync(db, fatture, utente);
-            esito.errori.AddRange(errori);
-            if (esito.caricate.Count > 0) await Accesso.Registro(db, utente, "cfo-xml-fatture-attive", $"{esito.caricate.Count} XML caricati, {esito.nonAbbinate.Count} non abbinati");
-            return Results.Json(esito);
+            var lavoro = new LavoroXml { Totale = fatture.Count, Nome = string.Join(", ", form.Files.Select(f => f.FileName)) };
+            lock (LavoriXml)
+            {
+                if (LavoriXml.Values.Any(l => !l.Finito)) return Errore("C'è già un caricamento di XML in corso: aspetta che finisca.");
+                LavoriXml[lavoro.Id] = lavoro;
+            }
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var esito = await CompetenzaFatture.CaricaXmlAsync(db, fatture, utente, n => lavoro.Fatte = n);
+                    esito.errori.InsertRange(0, errori);
+                    lavoro.Esito = esito; lavoro.Fatte = fatture.Count;
+                    if (esito.caricate.Count > 0) await Accesso.Registro(db, utente, "cfo-xml-fatture-attive", $"{lavoro.Nome}: {esito.caricate.Count} XML caricati, {esito.nonAbbinate.Count} non abbinati");
+                }
+                catch (Exception e) { lavoro.Errore = e.Message; }
+                finally { lavoro.Finito = true; }
+            });
+            return Results.Json(new { lavoro = lavoro.Id, totale = fatture.Count, errori = errori.Count });
         }).RequireAuthorization(Accesso.Admin).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(200_000_000));
+
+        api.MapGet("/competenza/xml/{id:guid}", (Guid id) =>
+        {
+            LavoroXml? l;
+            lock (LavoriXml) LavoriXml.TryGetValue(id, out l);
+            if (l is null) return Results.NotFound(new { errori = new[] { "Caricamento non trovato (forse il sito è stato riavviato): ricarica il file, le fatture già salvate si saltano." } });
+            static object Lista(List<string>? a) => new { n = a?.Count ?? 0, esempi = (a ?? []).Take(15) };
+            return Results.Json(new
+            {
+                l.Nome, l.Totale, l.Fatte, l.Finito, l.Errore,
+                caricate = Lista(l.Esito?.caricate), giaPresenti = Lista(l.Esito?.giaPresenti), nonAbbinate = Lista(l.Esito?.nonAbbinate), errori = Lista(l.Esito?.errori),
+            });
+        }).RequireAuthorization(Accesso.Admin);
 
         api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
         {
@@ -239,4 +269,16 @@ public static class CfoApi
             return Results.Json(ProspettoApi.RatingJson(r, settore));
         });
     }
+
+    sealed class LavoroXml
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public string Nome { get; init; } = "";
+        public int Totale { get; init; }
+        public volatile int Fatte;
+        public volatile bool Finito;
+        public string? Errore;
+        public CompetenzaFatture.EsitoXml? Esito;
+    }
+    static readonly Dictionary<Guid, LavoroXml> LavoriXml = new();
 }

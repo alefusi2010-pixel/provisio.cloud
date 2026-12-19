@@ -120,17 +120,36 @@ function dettaglio(k){
 $('compXmlBtn').onclick=()=>$('compXml').click();
 $('compXml').onchange=async e=>{
   const files=[...e.target.files];if(!files.length)return;
-  const fd=new FormData();for(const f of files)fd.append('file',f,f.name);
-  const b=$('compXmlBtn');b.disabled=true;b.textContent='Caricamento…';
+  const b=$('compXmlBtn');b.disabled=true;
+  const box=$('compXmlEsito');box.hidden=false;
+  const tot={caricate:0,giaPresenti:0,nonAbbinate:0,errori:0},esempi={nonAbbinate:[],errori:[]};
+  const attesa=ms=>new Promise(r=>setTimeout(r,ms));
   try{
-    const r=await fetch(API+'/competenza/xml',{method:'POST',credentials:'same-origin',body:fd});
-    if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2Fcompetenza%2F';return}
-    const j=await r.json();if(!r.ok)throw new Error((j.errori||['Errore '+r.status]).join(' '));
-    const lst=(t,a)=>a.length?`<p>${t}: ${a.length}${a.length<=15?' · '+a.map(esc).join(' · '):''}</p>`:'';
-    $('compXmlEsito').hidden=false;$('compXmlEsito').innerHTML=lst('Fatture caricate',j.caricate)+lst('Già caricate prima',j.giaPresenti)+
-      lst('Caricate ma non trovate tra le fatture attive di BERP (numero, data o cliente diversi)',j.nonAbbinate)+lst('File con errori',j.errori)||'Nessuna fattura nei file.';
+    // un file per volta: il server legge il file, poi salva le fatture in background e qui si segue l'avanzamento
+    for(let k=0;k<files.length;k++){
+      const f=files[k];const pre=`File ${k+1} di ${files.length} (${esc(f.name)}): `;
+      b.textContent='Caricamento…';box.innerHTML=pre+'invio e lettura…';
+      const fd=new FormData();fd.append('file',f,f.name);
+      const r=await fetch(API+'/competenza/xml',{method:'POST',credentials:'same-origin',body:fd});
+      if(r.status===401){location.href='/accedi?ReturnUrl=%2Fcfo%2Fcompetenza%2F';return}
+      const j=await r.json();if(!r.ok)throw new Error((j.errori||['Errore '+r.status]).join(' '));
+      let s;
+      for(;;){
+        await attesa(2000);
+        const q=await fetch(API+'/competenza/xml/'+j.lavoro,{credentials:'same-origin'});
+        s=await q.json();if(!q.ok)throw new Error((s.errori||['Errore '+q.status]).join(' '));
+        box.innerHTML=pre+`${num(s.fatte,0)} fatture salvate su ${num(s.totale,0)}…`;
+        if(s.finito)break;
+      }
+      if(s.errore)throw new Error(f.name+': '+s.errore);
+      for(const c of Object.keys(tot))tot[c]+=s[c].n;
+      for(const c of Object.keys(esempi))esempi[c].push(...s[c].esempi);
+    }
+    const lst=(t,n,a)=>n?`<p>${t}: ${num(n,0)}${a&&a.length?' · '+a.slice(0,15).map(esc).join(' · '):''}</p>`:'';
+    box.innerHTML=lst('Fatture caricate',tot.caricate)+lst('Già caricate prima',tot.giaPresenti)+
+      lst('Caricate ma non trovate tra le fatture attive di BERP (numero, data o cliente diversi)',tot.nonAbbinate,esempi.nonAbbinate)+lst('File con errori',tot.errori,esempi.errori)||'Nessuna fattura nei file.';
     await competenza();
-  }catch(x){toast(x.message)}finally{b.disabled=false;b.textContent='Carica XML delle fatture';e.target.value=''}
+  }catch(x){toast(x.message);box.innerHTML+='<p>Interrotto: '+esc(x.message)+'. Si può ricaricare: le fatture già salvate si saltano.</p>'}finally{b.disabled=false;b.textContent='Carica XML delle fatture';e.target.value=''}
 };
 $('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr&&C&&C.admin)dettaglio(tr.dataset.m)});
 $('compAgg').onclick=()=>competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)});

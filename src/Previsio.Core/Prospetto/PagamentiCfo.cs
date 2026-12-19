@@ -288,6 +288,8 @@ public static class PagamentiCfo
     public const decimal QuotaAnticipo = 0.98m;
     /// <summary>Codice riservato (in prospetto.CfoPagamentiTarget, per mese, solo ADMIN) della quota anticipata in %, al posto del 98% predefinito (richiesta di paolo 19/12/2026).</summary>
     public const string QuotaAnticipoCodice = "_QUOTA_ANTICIPO";
+    /// <summary>Quota anticipata massima in %: può superare il 100% (scelta di paolo 19/12/2026); 1000 solo come limite agli errori di battitura.</summary>
+    public const decimal QuotaAnticipoMassima = 1000m;
     public static decimal Quota(IReadOnlyDictionary<string, decimal> target) => target.TryGetValue(QuotaAnticipoCodice, out var q) ? q / 100m : QuotaAnticipo;
 
     /// <summary>
@@ -447,7 +449,7 @@ public static class PagamentiCfo
         foreach (var t in req.target ?? [])
         {
             if (!codici.Contains(t.voce)) return $"Voce sconosciuta: {t.voce}.";
-            if (t.voce == QuotaAnticipoCodice) { if (t.importo is { } p && (p < 0 || p > 100)) return "La quota anticipata va da 0 a 100%."; continue; }
+            if (t.voce == QuotaAnticipoCodice) { if (t.importo is { } p && (p < 0 || p > QuotaAnticipoMassima)) return "La quota anticipata va da 0 a 1000%."; continue; }
             if (t.importo is { } x && (x < 0 || x >= 1_000_000_000m)) return $"Target non valido per {t.voce}: scrivi un importo positivo.";
         }
         return null;

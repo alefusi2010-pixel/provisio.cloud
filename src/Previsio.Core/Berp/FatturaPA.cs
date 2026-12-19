@@ -63,6 +63,8 @@ public static class FatturaPA
                     if (voce.FullName.EndsWith('/') || voce.Name.StartsWith('.') || voce.FullName.Contains("__MACOSX")) continue;
                     var est = Path.GetExtension(voce.Name).ToLowerInvariant();
                     if (est is not (".xml" or ".p7m" or ".zip")) continue;
+                    // i metadati che lo SDI mette accanto a ogni fattura negli zip scaricati dal portale non sono fatture
+                    if (voce.Name.EndsWith("_metaDato.xml", StringComparison.OrdinalIgnoreCase)) continue;
                     if (voce.Length > 50_000_000) { esito.Errori.Add($"{nomeFile}/{voce.FullName}: file troppo grande."); continue; }
                     using var s = voce.Open();
                     var ms = new MemoryStream();
