@@ -858,6 +858,8 @@ Console.WriteLine("Gestione pagamenti CFO");
     Verifica("pagamenti: cassa iniziale solo sul primo giorno lavorativo",
         Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_ENT_BONIFICI", 10m)]), new DateTime(2027, 1, 1), voci) is null
         && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "_CASSA_INIZIALE", 5000m)]), new DateTime(2027, 1, 1), voci) is not null);
+    var ant = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m, 60m, 70m, 80m, 90m]);
+    Verifica("pagamenti: anticipi a blocchi = scaricamenti dei 4 giorni prima", ant.SequenceEqual([0m, 0m, 0m, 0m, 100m, 0m, 0m, 0m, 260m]), string.Join(",", ant));
     var unite = Previsio.Core.Prospetto.PagamentiCfo.Unisci([new("FORN_1", "NUOVO TLC", "Fornitori di rete e servizi")]);
     var iFib = unite.FindIndex(v => v.codice == "ALTRI_COSTI_FORNITORI");
     Verifica("pagamenti: nuovo fornitore in fondo al suo gruppo", unite.Count == voci.Length + 1 && unite[iFib + 1].codice == "FORN_1" && unite[iFib + 2].codice == "GRENKE");

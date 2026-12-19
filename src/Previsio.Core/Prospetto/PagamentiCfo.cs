@@ -71,6 +71,23 @@ public static class PagamentiCfo
     /// </summary>
     public const string CassaIniziale = "_CASSA_INIZIALE";
 
+    /// <summary>
+    /// Castelletto anticipi (richiesta di paolo 19/12/2026): scaricamenti del giorno (scadenze delle fatture anticipate, una riga) e castelletto
+    /// residuo (disponibile) al giorno prima del mese, scritto sul primo giorno lavorativo. Gli anticipi previsti del giorno = somma degli
+    /// scaricamenti dei 4 giorni lavorativi prima, a blocchi (<see cref="AnticipiPrevisti"/>); valgono come «Anticipi SDD» del giorno se la cella è vuota.
+    /// Castelletto residuo del giorno = residuo del giorno prima + scaricamenti − anticipi.
+    /// </summary>
+    public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
+    public const int GiorniAnticipo = 4;
+
+    /// <summary>
+    /// Anticipi a blocchi di 4 giorni lavorativi: il 5°, 9°, 13°… giorno lavorativo si anticipa la somma degli scaricamenti dei 4 giorni prima
+    /// (ogni scaricamento si rianticipa una volta sola; con una somma «mobile» ogni giorno lo stesso importo entrerebbe 4 volte).
+    /// Gli scaricamenti degli ultimi giorni del mese che non chiudono un blocco si anticipano il mese dopo.
+    /// </summary>
+    public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti) =>
+        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() : 0m).ToList();
+
     public static readonly VocePagamento[] Entrate =
     [
         new("_ENT_SDD", "Incassi SDD", "Entrate"), new("_ENT_ANTICIPI_SDD", "Anticipi SDD", "Entrate"), new("_ENT_BONIFICI", "Bonifici", "Entrate"),
@@ -165,12 +182,12 @@ public static class PagamentiCfo
     public static string? Valida(SalvaPagamenti req, DateTime mese, IEnumerable<VocePagamento> voci)
     {
         var giorni = GiorniLavorativi(mese).ToHashSet();
-        var codici = voci.Select(v => v.codice).Concat(Entrate.Select(e => e.codice)).ToHashSet();
+        var codici = voci.Select(v => v.codice).Concat(Entrate.Select(e => e.codice)).Append(Scaricamenti).ToHashSet();
         var primo = giorni.Count > 0 ? giorni.Min() : default;
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
-            if (i.voce == CassaIniziale) { if (i.data.Date != primo) return "La cassa iniziale va sul primo giorno lavorativo del mese."; continue; }
+            if (i.voce is CassaIniziale or CastellettoIniziale) { if (i.data.Date != primo) return "Cassa e castelletto iniziali vanno sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }
