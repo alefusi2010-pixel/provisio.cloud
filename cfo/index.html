@@ -43,6 +43,12 @@ input.n.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,v
 th.blocc::after{content:" 🔒";font-size:12px}
 input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;color:var(--ink);cursor:not-allowed}
 #compTab tbody tr[data-m]{cursor:pointer}#compTab tbody tr[data-m]:hover{background:var(--pane)}#compTab tr.sel{background:color-mix(in srgb,var(--blu) 10%,var(--bg))}#compTab thead th{white-space:normal;vertical-align:bottom;min-width:6.5em}#compTab tfoot td{font-weight:800;border-top:2px solid var(--ink)}#compDetTab td:nth-child(3){white-space:normal;text-align:left;min-width:16em}
+#pagTab{width:auto}#pagTab th,#pagTab td{padding:3px 4px}#pagTab th:first-child,#pagTab td:first-child{position:sticky;left:0;z-index:1;background:var(--bg);min-width:15em;max-width:17em;box-shadow:1px 0 0 var(--rule)}
+#pagTab thead th{white-space:normal;vertical-align:bottom;text-align:center;min-width:6.4em}#pagTab thead th.we{color:var(--ink)}
+#pagTab input.p{font:14px Figtree,system-ui,sans-serif;width:6.4em;min-height:30px;padding:1px 4px;text-align:right;border:1px solid var(--rule);border-radius:5px;background:var(--bg);color:var(--ink)}
+#pagTab input.p.set{border-color:var(--blu);background:color-mix(in srgb,var(--blu) 8%,var(--bg))}#pagTab input.p.mod{border-color:var(--amb);background:color-mix(in srgb,var(--amb) 14%,var(--bg))}
+#pagTab tr.gr td{background:var(--pane);font-weight:800;font-size:14px}#pagTab tr.gr td:first-child{background:var(--pane)}#pagTab td.tot{font-weight:800}
+#pagTab tfoot td{font-weight:800;border-top:2px solid var(--ink);background:var(--bg)}#pagTab tfoot tr.cum td{font-weight:600;color:var(--mut);border-top:0}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:600px){th,td{padding:6px 4px}table{font-size:13px}input.n{width:7em}}
@@ -52,7 +58,7 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
 <div class="band"><div class="wrap">
   <div class="top">
     <div><h1>Previsionale per il CFO</h1><p class="mut" id="sotto">Bilanci 2025 e 2026 e simulazione del rating</p></div>
-    <p class="small mut"><button id="compVai" hidden>Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
+    <p class="small mut"><button id="pagVai" hidden>Gestione pagamenti</button> <button id="compVai" hidden>Fatturato per competenza</button> <span id="chi"></span> · <a href="/esci">Esci</a></p>
   </div>
   <p class="note" id="orig" hidden></p>
   <div class="bar-tools">
@@ -69,6 +75,13 @@ input.n:disabled,input.n.set:disabled{background:#f3f4f6;border-color:#d1d5db;co
   <div class="scroll"><table id="ratMod"></table></div>
   <div class="scroll" style="margin-top:14px"><table id="ratInd"></table></div>
   <div class="small mut" id="ratNote" style="margin-top:10px"></div>
+</div></div>
+<div class="band" id="pagBox" hidden><div class="wrap" style="max-width:none">
+  <div class="bar-tools"><div class="g"><h2>Gestione pagamenti</h2><span class="small mut" id="pagChi"></span></div>
+    <div class="g"><label class="small">Mese <input type="month" id="pagMese" style="font:16px Figtree,system-ui,sans-serif;min-height:40px;padding:0 8px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)"></label><button id="pagApri">Apri</button><button class="primario" id="pagSalva">Salva pagamenti</button></div></div>
+  <p class="small mut" style="margin-bottom:10px">Uscite previste per ogni giorno lavorativo del mese (dal lunedì al venerdì, festività escluse), in euro, positive. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono evidenziate in giallo.</p>
+  <div class="scroll"><table id="pagTab"></table></div>
+  <div class="note" id="pagNota" hidden></div>
 </div></div>
 <div class="band" id="compBox" hidden><div class="wrap" style="max-width:1440px">
   <div class="bar-tools"><div class="g"><h2>Fatturato per competenza</h2><span class="small mut" id="compChi"></span></div>
@@ -146,7 +159,7 @@ async function carica(){
   $('bott').innerHTML=ANNI().map(a=>`<button class="primario" data-rat="${a}" style="margin-left:8px">Rating ${esc(TIT(a).replace(' (bloccato)',''))}</button>`).join('')+
     (D.admin?D.colonne.filter(c=>c.simulazione).map(c=>`<button data-blocca="${c.id}" style="margin-left:8px" title="L'ultima simulazione salvata diventa il ${esc(c.anno)} bloccato">Porta la simulazione nel ${esc(c.anno)} bloccato</button>`).join(''):'');
   $('chi').textContent=D.utente;origine();sporco=false;render();
-  $('compVai').hidden=false;$('compChi').textContent=D.admin?'dettaglio delle righe solo per gli amministratori':'';$('compClic').hidden=!D.admin;
+  $('compVai').hidden=false;$('pagVai').hidden=false;$('compChi').textContent=D.admin?'dettaglio delle righe solo per gli amministratori':'';$('compClic').hidden=!D.admin;
 }
 $('bott').addEventListener('click',e=>{const b=e.target.closest('[data-rat]');if(b)simula(b.dataset.rat).catch(x=>toast(x.message));
   const k=e.target.closest('[data-blocca]');if(k)blocca(k.dataset.blocca).catch(x=>toast(x.message))});
@@ -230,6 +243,63 @@ $('compXml').onchange=async e=>{
 $('compTab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(tr&&C&&C.admin)dettaglio(tr.dataset.m)});
 $('compAgg').onclick=()=>competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)});
 $('compVai').onclick=()=>{const b=$('compBox');b.hidden=false;b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(!C)competenza().catch(x=>{$('compTab').innerHTML='';toast(x.message)})};
+
+// Gestione pagamenti (CFO e ADMIN): GET/PUT /api/cfo/pagamenti?mese=aaaa-mm, uscite per giorno lavorativo e voce
+let P=null,pv={},po={};
+const GS=['dom','lun','mar','mer','gio','ven','sab'];
+const pk=(d,c)=>d+'|'+c;
+const pagSporco=()=>Object.keys(pv).some(k=>(pv[k]??null)!==(po[k]??null));
+async function pagamenti(mese){
+  if(pagSporco()&&!confirm('Ci sono pagamenti non salvati: aprendo un altro mese si perdono. Continuare?'))return;
+  P=await api(API+'/pagamenti'+(mese?'?mese='+encodeURIComponent(mese):''));
+  $('pagMese').value=P.mese;pv={};po={};for(const i of P.importi){pv[pk(i.data,i.voce)]=i.importo;po[pk(i.data,i.voce)]=i.importo}
+  pagRender()}
+function pagRender(){
+  const G=P.giorni,gruppi=[...new Set(P.voci.map(v=>v.gruppo))];
+  let h=`<thead><tr><th style="text-align:left">Voce</th>${G.map(d=>{const x=new Date(d+'T00:00:00');return `<th>${GS[x.getDay()]}<br>${x.getDate()}/${x.getMonth()+1}</th>`}).join('')}<th>Totale</th></tr></thead><tbody>`;
+  for(const g of gruppi){
+    h+=`<tr class="gr"><td>${esc(g)}</td>${G.map(d=>`<td data-gd="${d}" data-g="${esc(g)}"></td>`).join('')}<td data-gt="${esc(g)}"></td></tr>`;
+    for(const v of P.voci.filter(v=>v.gruppo===g)){
+      h+=`<tr><td>${esc(v.nome)}</td>`+G.map((d,j)=>{const k=pk(d,v.codice),x=pv[k];
+        return `<td><input class="p${x!=null?' set':''}${(x??null)!==(po[k]??null)?' mod':''}" data-d="${d}" data-v="${v.codice}" data-j="${j}" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="${esc(v.nome)} ${d}"></td>`}).join('')+
+        `<td class="tot" data-vt="${v.codice}"></td></tr>`}}
+  h+=`</tbody><tfoot><tr><td>Totale uscite del giorno</td>${G.map(d=>`<td data-td="${d}"></td>`).join('')}<td data-tt></td></tr>`+
+    `<tr class="cum"><td>Uscite cumulate dal 1° del mese</td>${G.map(d=>`<td data-cd="${d}"></td>`).join('')}<td></td></tr></tfoot>`;
+  $('pagTab').innerHTML=h;pagTotali()}
+function pagTotali(){
+  const G=P.giorni,val=(d,c)=>pv[pk(d,c)]||0,gr={};for(const v of P.voci)(gr[v.gruppo]??=[]).push(v.codice);
+  const q=s=>$('pagTab').querySelectorAll(s);
+  q('[data-vt]').forEach(td=>{const t=G.reduce((s,d)=>s+val(d,td.dataset.vt),0);td.textContent=t?eur(t):''});
+  q('[data-gd]').forEach(td=>{const t=gr[td.dataset.g].reduce((s,c)=>s+val(td.dataset.gd,c),0);td.textContent=t?eur(t):''});
+  q('[data-gt]').forEach(td=>{const t=G.reduce((s,d)=>s+gr[td.dataset.gt].reduce((a,c)=>a+val(d,c),0),0);td.textContent=t?eur(t):''});
+  let cum=0;for(const d of G){const t=P.voci.reduce((s,v)=>s+val(d,v.codice),0);cum+=t;
+    const a=$('pagTab').querySelector(`[data-td="${d}"]`),b=$('pagTab').querySelector(`[data-cd="${d}"]`);a.textContent=t?eur(t):'';b.textContent=cum?eur(cum):''}
+  $('pagTab').querySelector('[data-tt]').textContent=eur(cum);
+  const n=Object.keys(pv).filter(k=>(pv[k]??null)!==(po[k]??null)).length;
+  $('pagSalva').textContent='Salva pagamenti'+(n?` (${n})`:'');
+  $('pagNota').hidden=false;$('pagNota').textContent=`${P.giorni.length} giorni lavorativi a ${nomeMese(P.mese)} · ${P.voci.length} voci · totale uscite previste ${eur(cum)}`+(P.aggiornatoIl?` · ultima modifica salvata da ${P.aggiornatoDa||'?'} il ${fd(P.aggiornatoIl)}`:' · nessun importo salvato per il mese')+'.'}
+function pagScrivi(el,testo){const n=parse(testo);if(Number.isNaN(n))return false;const k=pk(el.dataset.d,el.dataset.v);pv[k]=n;
+  el.value=n==null?'':fmt.format(n);el.classList.toggle('set',n!=null);el.classList.toggle('mod',(n??null)!==(po[k]??null));return true}
+$('pagTab').addEventListener('change',e=>{const el=e.target.closest('input.p');if(!el)return;if(!pagScrivi(el,el.value)){toast('Importo non valido');const x=pv[pk(el.dataset.d,el.dataset.v)];el.value=x==null?'':fmt.format(x)}pagTotali()});
+const pagCella=(r,j)=>{const rr=[...$('pagTab').querySelectorAll('tbody tr:not(.gr)')];return rr[r]?.querySelector(`input[data-j="${j}"]`)};
+const pagRiga=el=>[...$('pagTab').querySelectorAll('tbody tr:not(.gr)')].indexOf(el.closest('tr'));
+$('pagTab').addEventListener('keydown',e=>{const el=e.target.closest('input.p');if(!el||e.key!=='Enter')return;e.preventDefault();el.dispatchEvent(new Event('change',{bubbles:true}));
+  const n=pagCella(pagRiga(el)+(e.shiftKey?-1:1),+el.dataset.j);if(n){n.focus();n.select()}});
+// incolla un blocco copiato da Excel (righe = voci, colonne = giorni) a partire dalla cella selezionata
+$('pagTab').addEventListener('paste',e=>{const el=e.target.closest('input.p');if(!el)return;const t=(e.clipboardData||window.clipboardData).getData('text');if(!/[\t\n]/.test(t.trim()))return;
+  e.preventDefault();const r0=pagRiga(el),j0=+el.dataset.j;let ko=0;
+  t.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((riga,i)=>riga.split('\t').forEach((c,j)=>{const x=pagCella(r0+i,j0+j);if(x&&!pagScrivi(x,c))ko++}));
+  pagTotali();if(ko)toast(ko+' celle incollate non erano importi validi')});
+$('pagSalva').onclick=async()=>{
+  const importi=Object.keys(pv).filter(k=>(pv[k]??null)!==(po[k]??null)).map(k=>{const [data,voce]=k.split('|');return{data,voce,importo:pv[k]??null}});
+  if(!importi.length){toast('Nessuna modifica da salvare');return}
+  const b=$('pagSalva');b.disabled=true;
+  try{const r=await api(API+'/pagamenti','PUT',{mese:P.mese,importi});Object.assign(po,Object.fromEntries(importi.map(i=>[pk(i.data,i.voce),i.importo])));
+    P.aggiornatoIl=new Date().toISOString().slice(0,19);P.aggiornatoDa=D.utente;$('pagTab').querySelectorAll('input.mod').forEach(x=>x.classList.remove('mod'));pagTotali();toast(`Pagamenti salvati (${r.cambiate} celle)`)}
+  catch(x){toast(x.message)}finally{b.disabled=false}};
+$('pagApri').onclick=()=>pagamenti($('pagMese').value).catch(x=>toast(x.message));
+$('pagVai').onclick=()=>{const b=$('pagBox');b.hidden=false;b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(!P)pagamenti().catch(x=>{$('pagTab').innerHTML='';toast(x.message)})};
+window.addEventListener('beforeunload',e=>{if(P&&pagSporco()){e.preventDefault();e.returnValue=''}});
 carica().catch(e=>{$('orig').hidden=false;$('orig').textContent='Pagina non disponibile: '+e.message});
 }
 </script>

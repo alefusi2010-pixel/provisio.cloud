@@ -103,6 +103,34 @@ public static class CfoApi
             return Results.Json(new { colonna = blocc.id });
         }).RequireAuthorization(Accesso.Admin);
 
+        // Gestione pagamenti (richiesta di paolo 19/12/2026): uscite previste per giorno lavorativo e per voce (schema RETELIT).
+        // mese = «aaaa-mm», predefinito gennaio dell'anno dopo. Le scrive l'utente del CFO o un ADMIN; ogni modifica resta nello storico.
+        api.MapGet("/pagamenti", async (string? mese, Db db) =>
+        {
+            var m = PagamentiCfo.MesePredefinito(DateTime.Today);
+            if (!string.IsNullOrWhiteSpace(mese) && !PagamentiCfo.LeggiMese(mese, out m)) return Errore("Mese non valido (aaaa-mm).");
+            var righe = await PagamentiCfo.LeggiAsync(db, m);
+            var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
+            return Results.Json(new
+            {
+                mese = m.ToString("yyyy-MM"),
+                giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
+                voci = PagamentiCfo.Voci,
+                importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
+                aggiornatoIl = righe.Count == 0 ? (DateTime?)null : ultima.aggiornatoIl,
+                aggiornatoDa = ultima.aggiornatoDa
+            });
+        });
+
+        api.MapPut("/pagamenti", async (SalvaPagamenti req, Db db, HttpContext ctx) =>
+        {
+            if (!PagamentiCfo.LeggiMese(req.mese, out var m)) return Errore("Mese non valido (aaaa-mm).");
+            if (PagamentiCfo.Valida(req, m) is { } err) return Errore(err);
+            var cambiate = await PagamentiCfo.SalvaAsync(db, req.importi ?? [], Accesso.Utente(ctx));
+            if (cambiate > 0) await Accesso.Registro(db, Accesso.Utente(ctx), "cfo-pagamenti", $"{m:MM/yyyy}: {cambiate} celle modificate");
+            return Results.Json(new { mese = m.ToString("yyyy-MM"), cambiate });
+        });
+
         // Fatturato per competenza mese per mese dalle fatture attive di BERP (richiesta di paolo 18/12/2026; sola lettura).
         // Tabella per mese per chi vede il CFO; il dettaglio delle righe (fatture, clienti, descrizioni) solo agli ADMIN (richiesta di silvia 18/12/2026).
         // dal = «aaaa-mm», predefinito ottobre dell'anno in corso.

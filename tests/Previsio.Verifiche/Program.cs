@@ -843,5 +843,17 @@ Console.WriteLine("Fatturato per competenza (CFO)");
     Verifica("competenza: dettaglio senza le righe «data fattura»", r.righe.All(x => x.come != "data fattura") && r.righe.Count == 4, r.righe.Count.ToString());
 }
 
+Console.WriteLine("Gestione pagamenti CFO");
+{
+    var gen = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2027, 1, 1));
+    Verifica("pagamenti: gennaio 2027 ha 19 giorni lavorativi (senza 1 e 6 gennaio)", gen.Count == 19 && gen[0] == new DateTime(2027, 1, 4) && !gen.Contains(new DateTime(2027, 1, 6)), gen.Count.ToString());
+    Verifica("pagamenti: Pasqua 2027 e 2026", Previsio.Core.Prospetto.PagamentiCfo.Pasqua(2027) == new DateTime(2027, 3, 28) && Previsio.Core.Prospetto.PagamentiCfo.Pasqua(2026) == new DateTime(2026, 4, 5));
+    Verifica("pagamenti: Pasquetta festiva", !Previsio.Core.Prospetto.PagamentiCfo.Lavorativo(new DateTime(2027, 3, 29)) && Previsio.Core.Prospetto.PagamentiCfo.Lavorativo(new DateTime(2027, 3, 30)));
+    var voci = Previsio.Core.Prospetto.PagamentiCfo.Voci;
+    Verifica("pagamenti: codici delle voci distinti", voci.Select(v => v.codice).Distinct().Count() == voci.Length && voci.All(v => v.codice.Length <= 40), voci.Length.ToString());
+    Verifica("pagamenti: rifiuta un sabato", Previsio.Core.Prospetto.PagamentiCfo.Valida(new(null, [new(new DateTime(2027, 1, 9), "RETELIT", 10m)]), new DateTime(2027, 1, 1)) is not null
+        && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 11), "RETELIT", 10m)]), new DateTime(2027, 1, 1)) is null);
+}
+
 Console.WriteLine($"\n{eseguiti - falliti}/{eseguiti} verifiche superate.");
 return falliti == 0 ? 0 : 1;
