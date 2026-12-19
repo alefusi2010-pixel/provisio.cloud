@@ -117,8 +117,31 @@ public static class CfoApi
             }
             var ris = await CompetenzaFatture.CalcolaAsync(db, inizio, DateTime.Today);
             var admin = ctx.User.IsInRole("ADMIN");
-            return Results.Json(new { ris.dal, ris.mesi, righe = admin ? ris.righe : [], ris.fattureLette, ris.righeLette, righeConPeriodo = ris.righe.Count, ris.calcolatoIl, admin });
+            return Results.Json(new { ris.dal, ris.mesi, righe = admin ? ris.righe : [], ris.fattureLette, ris.righeLette, righeConPeriodo = ris.righe.Count, ris.calcolatoIl, admin,
+                ris.fattureSenzaRighe, ris.fattureDaXml });
         });
+
+        // XML FatturaPA delle fatture attive (.xml, .p7m, .zip; solo ADMIN, scelta di paolo 19/12/2026): le righe servono al fatturato per competenza
+        // per le fatture che in BERP hanno solo i totali (CRM, 2025). Si aggiungono righe nuove, una fattura già caricata si salta, nulla si cancella.
+        api.MapPost("/competenza/xml", async (HttpContext ctx, Db db) =>
+        {
+            if (!ctx.Request.HasFormContentType) return Errore("Nessun file ricevuto.");
+            var form = await ctx.Request.ReadFormAsync();
+            if (form.Files.Count == 0) return Errore("Nessun file ricevuto.");
+            var utente = Accesso.Utente(ctx);
+            var fatture = new List<FatturaPA.Fattura>(); var errori = new List<string>();
+            foreach (var file in form.Files)
+            {
+                var ms = new MemoryStream();
+                await file.CopyToAsync(ms);
+                var e = FatturaPA.Leggi(file.FileName, ms.ToArray());
+                fatture.AddRange(e.Fatture); errori.AddRange(e.Errori);
+            }
+            var esito = await CompetenzaFatture.CaricaXmlAsync(db, fatture, utente);
+            esito.errori.AddRange(errori);
+            if (esito.caricate.Count > 0) await Accesso.Registro(db, utente, "cfo-xml-fatture-attive", $"{esito.caricate.Count} XML caricati, {esito.nonAbbinate.Count} non abbinati");
+            return Results.Json(esito);
+        }).RequireAuthorization(Accesso.Admin).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(200_000_000));
 
         api.MapPost("/rating/{colonna}", async (string colonna, SalvaCfo req, Db db) =>
         {
