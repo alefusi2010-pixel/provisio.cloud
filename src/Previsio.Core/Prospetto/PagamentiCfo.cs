@@ -110,14 +110,17 @@ public static class PagamentiCfo
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
     public const decimal QuotaAnticipo = 0.98m;
+    /// <summary>Codice riservato (in prospetto.CfoPagamentiTarget, per mese, solo ADMIN) della quota anticipata in %, al posto del 98% predefinito (richiesta di paolo 19/12/2026).</summary>
+    public const string QuotaAnticipoCodice = "_QUOTA_ANTICIPO";
+    public static decimal Quota(IReadOnlyDictionary<string, decimal> target) => target.TryGetValue(QuotaAnticipoCodice, out var q) ? q / 100m : QuotaAnticipo;
 
     /// <summary>
     /// Anticipi a blocchi di 4 giorni lavorativi: il 5°, 9°, 13°… giorno lavorativo si anticipa la somma degli scaricamenti dei 4 giorni prima
     /// (ogni scaricamento si rianticipa una volta sola; con una somma «mobile» ogni giorno lo stesso importo entrerebbe 4 volte).
     /// Gli scaricamenti degli ultimi giorni del mese che non chiudono un blocco si anticipano il mese dopo.
     /// </summary>
-    public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti) =>
-        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? Math.Round(scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() * QuotaAnticipo, 2) : 0m).ToList();
+    public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti, decimal quota = QuotaAnticipo) =>
+        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? Math.Round(scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() * quota, 2) : 0m).ToList();
 
     public static readonly VocePagamento[] Entrate =
     [
@@ -264,10 +267,11 @@ public static class PagamentiCfo
 
     public static string? ValidaTarget(SalvaTarget req, IEnumerable<VocePagamento> voci)
     {
-        var codici = voci.Select(v => v.codice).Append(TargetTotale).ToHashSet();
+        var codici = voci.Select(v => v.codice).Append(TargetTotale).Append(QuotaAnticipoCodice).ToHashSet();
         foreach (var t in req.target ?? [])
         {
             if (!codici.Contains(t.voce)) return $"Voce sconosciuta: {t.voce}.";
+            if (t.voce == QuotaAnticipoCodice) { if (t.importo is { } p && (p < 0 || p > 100)) return "La quota anticipata va da 0 a 100%."; continue; }
             if (t.importo is { } x && (x < 0 || x >= 1_000_000_000m)) return $"Target non valido per {t.voce}: scrivi un importo positivo.";
         }
         return null;
