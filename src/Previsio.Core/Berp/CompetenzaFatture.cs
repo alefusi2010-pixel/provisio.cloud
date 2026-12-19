@@ -310,12 +310,14 @@ public static class CompetenzaFatture
     /// Salva gli XML FatturaPA delle fatture attive (testata e righe) e li abbina a berp.FattureAttive: stessa data e numero,
     /// altrimenti stessa data, partita IVA del cliente e imponibile (se una sola fattura corrisponde). Una fattura già caricata si salta.
     /// </summary>
-    public static async Task<EsitoXml> CaricaXmlAsync(Db db, IEnumerable<FatturaPA.Fattura> fatture, string utente)
+    public static async Task<EsitoXml> CaricaXmlAsync(Db db, IEnumerable<FatturaPA.Fattura> fatture, string utente, Action<int>? avanzamento = null)
     {
         var esito = new EsitoXml([], [], [], []);
         using var c = await db.ApriAsync();
+        var fatte = 0;
         foreach (var f in fatture)
         {
+            avanzamento?.Invoke(fatte++);
             var nome = $"n. {f.Numero} del {f.Data:dd/MM/yyyy} ({f.DenominazioneCliente})";
             var imp = f.TipoDocumento == "TD04" ? Math.Abs(f.Imponibile) : f.Imponibile;
             var piva = f.IdFiscaleCliente is { Length: > 2 } idc && char.IsLetter(idc[0]) && char.IsLetter(idc[1]) ? idc[2..] : f.IdFiscaleCliente;
