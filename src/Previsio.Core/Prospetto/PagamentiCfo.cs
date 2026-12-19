@@ -230,9 +230,12 @@ public static class PagamentiCfo
         return cambiate;
     }
 
+    /// <summary>Codice riservato del target massimo sulla spesa totale del mese (richiesta di paolo 19/12/2026), insieme ai target delle singole voci.</summary>
+    public const string TargetTotale = "_TOTALE_MESE";
+
     public static string? ValidaTarget(SalvaTarget req, IEnumerable<VocePagamento> voci)
     {
-        var codici = voci.Select(v => v.codice).ToHashSet();
+        var codici = voci.Select(v => v.codice).Append(TargetTotale).ToHashSet();
         foreach (var t in req.target ?? [])
         {
             if (!codici.Contains(t.voce)) return $"Voce sconosciuta: {t.voce}.";
