@@ -113,16 +113,19 @@ public static class PagamentiCfo
         return giorni.Select((_, i) => i < giorni.Count - 1 ? q : totale - q * (giorni.Count - 1)).ToList();
     }
 
-    /// <summary>Totale degli incassi SDD del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026): in parti uguali sui lunedì del mese,
-    /// il lunedì festivo passa al primo giorno lavorativo dopo; l'ultimo prende i centesimi che restano (<see cref="SddPrevisti"/>).</summary>
+    /// <summary>Totale degli incassi SDD del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026): in parti uguali sui martedì del mese (prima i lunedì, cambiato da paolo 19/12/2026),
+    /// il martedì festivo passa al primo giorno lavorativo dopo; l'ultimo prende i centesimi che restano (<see cref="SddPrevisti"/>).</summary>
     public const string SddMese = "_SDD_MESE";
+
+    /// <summary>Giorno della settimana degli incassi SDD (martedì, scelta di paolo 19/12/2026).</summary>
+    public const DayOfWeek GiornoSdd = DayOfWeek.Tuesday;
 
     public static List<decimal> SddPrevisti(IReadOnlyList<DateTime> giorni, decimal totale)
     {
         var r = giorni.Select(_ => 0m).ToList();
         if (giorni.Count == 0 || totale == 0) return r;
         var m = giorni[0];
-        var lunedi = Enumerable.Range(1, DateTime.DaysInMonth(m.Year, m.Month)).Select(d => new DateTime(m.Year, m.Month, d)).Where(d => d.DayOfWeek == DayOfWeek.Monday)
+        var lunedi = Enumerable.Range(1, DateTime.DaysInMonth(m.Year, m.Month)).Select(d => new DateTime(m.Year, m.Month, d)).Where(d => d.DayOfWeek == GiornoSdd)
             .Select(d => { var i = giorni.ToList().FindIndex(g => g >= d); return i < 0 ? giorni.Count - 1 : i; }).ToList();
         var q = Math.Round(totale / lunedi.Count, 2);
         for (var k = 0; k < lunedi.Count; k++) r[lunedi[k]] += k < lunedi.Count - 1 ? q : totale - q * (lunedi.Count - 1);
