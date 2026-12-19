@@ -873,9 +873,9 @@ Console.WriteLine("Gestione pagamenti CFO");
     var sdd = Previsio.Core.Prospetto.PagamentiCfo.SddPrevisti(gGen, 128000m);
     var gApr = Previsio.Core.Prospetto.PagamentiCfo.GiorniLavorativi(new DateTime(2028, 4, 1));
     var sddApr = Previsio.Core.Prospetto.PagamentiCfo.SddPrevisti(gApr, 100000m);
-    Verifica("pagamenti: incassi SDD del mese sui lunedì (festivo → giorno dopo)",
-        sdd.Count(x => x > 0) == 4 && sdd[0] == 32000m && sdd[gGen.IndexOf(new DateTime(2027, 1, 25))] == 32000m && sdd.Sum() == 128000m
-        && !gApr.Contains(new DateTime(2028, 4, 17)) && sddApr[gApr.IndexOf(new DateTime(2028, 4, 18))] == 25000m && sddApr.Sum() == 100000m,
+    Verifica("pagamenti: incassi SDD del mese sui martedì (festivo → giorno dopo)",
+        sdd.Count(x => x > 0) == 4 && sdd[gGen.IndexOf(new DateTime(2027, 1, 5))] == 32000m && sdd[gGen.IndexOf(new DateTime(2027, 1, 26))] == 32000m && sdd.Sum() == 128000m
+        && !gApr.Contains(new DateTime(2028, 4, 25)) && sddApr[gApr.IndexOf(new DateTime(2028, 4, 26))] == 25000m && sddApr.Sum() == 100000m,
         string.Join(",", sdd) + " | " + string.Join(",", sddApr));
     int Sc(string? t) => Previsio.Core.Prospetto.PagamentiCfo.GiornoScadenza(gGen, t);
     Verifica("pagamenti: rate dei finanziamenti nel giorno di scadenza di IFM",
