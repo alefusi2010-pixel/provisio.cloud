@@ -217,19 +217,65 @@ public static class PagamentiCfo
         return r;
     }
 
-    /// <summary>Voci della griglia che prendono l'importo del mese da ifm.CostiMensili (stessa voce di IFM) e lo pagano il primo giorno lavorativo
-    /// (come nella tesoreria di IFM; richiesta di paolo 19/12/2026 per GRENKE).</summary>
-    public static readonly IReadOnlyDictionary<string, string> CostiIfmPrimoGiorno = new Dictionary<string, string> { ["GRENKE"] = "GRENKE" };
+    /// <summary>Voce della griglia riempita da IFM: voci di ifm.CostiMensili (modelli LIKE), riga della tesoreria giornaliera di IFM e giorno di pagamento
+    /// quando la tesoreria non copre il mese (1 = primo giorno lavorativo, 0 = ultimo, altrimenti quel giorno o il primo lavorativo dopo).</summary>
+    public sealed record CostoIfm(string voce, string[] vociIfm, string? codiceTesoreria, int giorno);
 
-    /// <summary>Importo del mese di una voce di ifm.CostiMensili (in valore assoluto), null se le tabelle o la riga mancano.</summary>
-    public static async Task<decimal?> CostoMensileIfmAsync(Db db, DateTime mese, string voceIfm)
+    /// <summary>Voci che si riempiono da IFM dove la cella è vuota (richieste di paolo 19/12/2026: GRENKE ed erario).
+    /// Prima la tesoreria giornaliera di IFM (ifm.TesoreriaPrevisione con le celle modificate di ifm.TesoreriaCelle), giorno per giorno;
+    /// se per il mese non ha importi, il costo del mese di ifm.CostiMensili nel giorno indicato (F24 e saldo il 16, rate a fine mese).</summary>
+    public static readonly CostoIfm[] CostiIfm =
+    [
+        new("GRENKE", ["GRENKE"], "u_grenke", 1),
+        new("ERARIO_SALDO", ["ERARIO SALDO CORRENTE"], "u_erario_saldo_corrente", 16),
+        new("ERARIO_F24", ["ERARIO F24"], "u_erario_f24", 16),
+        new("ERARIO_ROTTAMAZIONE", ["ERARIO ROTTAMAZIONE"], "u_erario_rottamazione", 0),
+        new("ERARIO_RATEIZZAZIONE", ["ERARIO RATEIZZAZIONE"], "u_erario_rateizzazione", 0),
+        new("ERARIO_RATEIZZAZIONE_2729", ["ERARIO RATEIZZAZIONE 2026%"], "u_erario_rateizzazione_2027_2029", 0),
+        new("ONERI_REGOLATORI", ["ONERI REGOLATORI"], null, 16),
+    ];
+
+    /// <summary>Indice del giorno lavorativo per un costo mensile: 1 = primo, 0 = ultimo, altrimenti quel giorno o il primo lavorativo dopo.</summary>
+    public static int GiornoCosto(IReadOnlyList<DateTime> giorni, int giorno) =>
+        giorni.Count == 0 ? -1 : giorno == 0 ? giorni.Count - 1 : giorno == 1 ? 0 : GiornoRicorrente(giorni, giorno);
+
+    /// <summary>Importi da IFM per le voci di <see cref="CostiIfm"/> nel mese: voce → (fonte, importo per giorno lavorativo). Le tabelle ifm.* non cambiano.</summary>
+    public static async Task<Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>> CostiIfmAsync(Db db, DateTime mese)
     {
+        var r = new Dictionary<string, (string fonte, Dictionary<DateTime, decimal> giorni)>();
+        var giorni = GiorniLavorativi(mese);
+        if (giorni.Count == 0) return r;
         using var c = await db.ApriAsync();
-        if (await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.CostiMensili') IS NULL THEN 0 ELSE 1 END") == 0) return null;
-        var dal = new DateTime(mese.Year, mese.Month, 1);
-        return await c.ExecuteScalarAsync<decimal?>(
-            "SELECT CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.CostiMensili WHERE voce = @voceIfm AND mese >= @dal AND mese < @al AND importo IS NOT NULL",
-            new { voceIfm, dal, al = dal.AddMonths(1) });
+        var dal = new DateTime(mese.Year, mese.Month, 1); var al = dal.AddMonths(1);
+        var haTes = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.TesoreriaPrevisione') IS NULL THEN 0 ELSE 1 END") == 1;
+        var haCelle = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.TesoreriaCelle') IS NULL THEN 0 ELSE 1 END") == 1;
+        var haCosti = await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.CostiMensili') IS NULL THEN 0 ELSE 1 END") == 1;
+        // un giorno non lavorativo passa al primo lavorativo dopo (o all'ultimo del mese)
+        DateTime Lav(DateTime d) { var i = giorni.FindIndex(g => g >= d.Date); return giorni[i < 0 ? giorni.Count - 1 : i]; }
+        foreach (var v in CostiIfm)
+        {
+            var g = new Dictionary<DateTime, decimal>();
+            if (v.codiceTesoreria is { } cod && haTes)
+            {
+                var prev = (await c.QueryAsync<(DateTime data, decimal importo)>(
+                    "SELECT data, CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.TesoreriaPrevisione WHERE codice = @cod AND data >= @dal AND data < @al AND importo IS NOT NULL GROUP BY data",
+                    new { cod, dal, al })).ToDictionary(x => x.data.Date, x => x.importo);
+                if (haCelle)
+                    foreach (var x in await c.QueryAsync<(DateTime data, decimal valore)>(
+                        "SELECT Data, ABS(Valore) FROM ifm.TesoreriaCelle WHERE Codice = @cod AND Data >= @dal AND Data < @al", new { cod, dal, al }))
+                        prev[x.data.Date] = x.valore;
+                foreach (var (d, x) in prev.Where(x => x.Value != 0)) g[Lav(d)] = g.GetValueOrDefault(Lav(d)) + x;
+                if (g.Count > 0) { r[v.voce] = ("tesoreria giornaliera di IFM", g); continue; }
+            }
+            if (!haCosti) continue;
+            decimal tot = 0;
+            foreach (var modello in v.vociIfm)
+                tot += await c.ExecuteScalarAsync<decimal?>(
+                    "SELECT CAST(SUM(ABS(importo)) AS DECIMAL(15,2)) FROM ifm.CostiMensili WHERE voce LIKE @modello AND mese >= @dal AND mese < @al AND importo IS NOT NULL",
+                    new { modello, dal, al }) ?? 0m;
+            if (tot > 0) r[v.voce] = ($"costo del mese in IFM ({(v.giorno == 0 ? "ultimo giorno lavorativo" : v.giorno == 1 ? "primo giorno lavorativo" : $"il {v.giorno}")})", new() { [giorni[GiornoCosto(giorni, v.giorno)]] = tot });
+        }
+        return r;
     }
 
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
