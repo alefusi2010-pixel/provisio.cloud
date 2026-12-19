@@ -79,6 +79,8 @@ public static class PagamentiCfo
     /// </summary>
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
+    /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
+    public const decimal QuotaAnticipo = 0.98m;
 
     /// <summary>
     /// Anticipi a blocchi di 4 giorni lavorativi: il 5°, 9°, 13°… giorno lavorativo si anticipa la somma degli scaricamenti dei 4 giorni prima
@@ -86,7 +88,7 @@ public static class PagamentiCfo
     /// Gli scaricamenti degli ultimi giorni del mese che non chiudono un blocco si anticipano il mese dopo.
     /// </summary>
     public static List<decimal> AnticipiPrevisti(IReadOnlyList<decimal> scaricamenti) =>
-        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() : 0m).ToList();
+        scaricamenti.Select((_, i) => i > 0 && i % GiorniAnticipo == 0 ? Math.Round(scaricamenti.Skip(i - GiorniAnticipo).Take(GiorniAnticipo).Sum() * QuotaAnticipo, 2) : 0m).ToList();
 
     public static readonly VocePagamento[] Entrate =
     [

@@ -859,7 +859,7 @@ Console.WriteLine("Gestione pagamenti CFO");
         Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_ENT_BONIFICI", 10m)]), new DateTime(2027, 1, 1), voci) is null
         && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "_CASSA_INIZIALE", 5000m)]), new DateTime(2027, 1, 1), voci) is not null);
     var ant = Previsio.Core.Prospetto.PagamentiCfo.AnticipiPrevisti([10m, 20m, 30m, 40m, 50m, 60m, 70m, 80m, 90m]);
-    Verifica("pagamenti: anticipi a blocchi = scaricamenti dei 4 giorni prima", ant.SequenceEqual([0m, 0m, 0m, 0m, 100m, 0m, 0m, 0m, 260m]), string.Join(",", ant));
+    Verifica("pagamenti: anticipi a blocchi = 98% degli scaricamenti dei 4 giorni prima", ant.SequenceEqual([0m, 0m, 0m, 0m, 98m, 0m, 0m, 0m, 254.8m]), string.Join(",", ant));
     var (sc, scErr) = Previsio.Core.Prospetto.Scaricamenti.Leggi("04/01/2027\t06/07/2026\tINTESA\t1.099,51 €\tanticipi\tdettaglio\n\n06/01/2027\t\tORVIETO\t26.500,00 €\taggiunto\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\n06/01/2027\t24/08/2026\tINTESA\t50,11 €\tanticipi\nriga sbagliata");
     Verifica("castelletti: righe lette, anticipo facoltativo, errore segnalato", sc.Count == 4 && sc[0].importo == 1099.51m && sc[0].dataAnticipo == new DateTime(2026, 7, 6) && sc[1].dataAnticipo is null && sc[1].banca == "ORVIETO" && scErr.Count == 1, $"{sc.Count} {string.Join(";", scErr)}");
     Verifica("castelletti: righe uguali numerate", Previsio.Core.Prospetto.Scaricamenti.Occorrenze(sc).Select(x => x.occorrenza).SequenceEqual([1, 1, 1, 2]));
