@@ -64,11 +64,19 @@ public static class PagamentiCfo
     ];
 
     /// <summary>
-    /// Righe di cassa sotto la griglia, salvate in prospetto.CfoPagamenti con codici riservati (non sono voci di spesa):
-    /// cassa iniziale del mese sul primo giorno lavorativo, entrate previste («cassa prevista») per ogni giorno.
-    /// Cassa residua del giorno = cassa iniziale del giorno (il primo giorno quella del mese, poi la residua del giorno prima) + entrate − uscite.
+    /// Righe di cassa sotto la griglia, salvate in prospetto.CfoPagamenti con codici riservati (iniziano con «_», non sono voci di spesa):
+    /// cassa iniziale del mese sul primo giorno lavorativo e le entrate del giorno, una riga per tipo (scelta di paolo 19/12/2026).
+    /// Cassa prevista del giorno = cassa iniziale del giorno (il primo giorno quella del mese, poi la residua del giorno prima) + entrate;
+    /// cassa residua dopo le spese = cassa prevista − uscite.
     /// </summary>
-    public const string CassaIniziale = "_CASSA_INIZIALE", CassaPrevista = "_CASSA_PREVISTA";
+    public const string CassaIniziale = "_CASSA_INIZIALE";
+
+    public static readonly VocePagamento[] Entrate =
+    [
+        new("_ENT_SDD", "Incassi SDD", "Entrate"), new("_ENT_ANTICIPI_SDD", "Anticipi SDD", "Entrate"), new("_ENT_BONIFICI", "Bonifici", "Entrate"),
+        new("_ENT_CARTE", "Carte di credito", "Entrate"), new("_ENT_NON_ORDINARIE", "Entrate non ordinarie (es. vendite immobiliari)", "Entrate"),
+        new("_ENT_TITOLI", "Alienazione di titoli", "Entrate"), new("_ENT_FIN_SOCI", "Finanziamenti soci", "Entrate"),
+    ];
 
     /// <summary>Cassa residua dopo le spese, giorno per giorno.</summary>
     public static List<decimal> CassaResidua(decimal cassaIniziale, IReadOnlyList<decimal> entrate, IReadOnlyList<decimal> uscite)
@@ -157,7 +165,7 @@ public static class PagamentiCfo
     public static string? Valida(SalvaPagamenti req, DateTime mese, IEnumerable<VocePagamento> voci)
     {
         var giorni = GiorniLavorativi(mese).ToHashSet();
-        var codici = voci.Select(v => v.codice).Append(CassaPrevista).ToHashSet();
+        var codici = voci.Select(v => v.codice).Concat(Entrate.Select(e => e.codice)).ToHashSet();
         var primo = giorni.Count > 0 ? giorni.Min() : default;
         foreach (var i in req.importi ?? [])
         {

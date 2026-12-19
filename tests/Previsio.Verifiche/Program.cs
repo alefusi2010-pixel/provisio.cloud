@@ -856,7 +856,7 @@ Console.WriteLine("Gestione pagamenti CFO");
     var res = Previsio.Core.Prospetto.PagamentiCfo.CassaResidua(1000m, [0m, 500m, 0m], [200m, 100m, 1500m]);
     Verifica("pagamenti: cassa residua giorno per giorno", res.SequenceEqual([800m, 1200m, -300m]), string.Join(",", res));
     Verifica("pagamenti: cassa iniziale solo sul primo giorno lavorativo",
-        Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_CASSA_PREVISTA", 10m)]), new DateTime(2027, 1, 1), voci) is null
+        Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 4), "_CASSA_INIZIALE", 5000m), new(new DateTime(2027, 1, 5), "_ENT_BONIFICI", 10m)]), new DateTime(2027, 1, 1), voci) is null
         && Previsio.Core.Prospetto.PagamentiCfo.Valida(new("2027-01", [new(new DateTime(2027, 1, 5), "_CASSA_INIZIALE", 5000m)]), new DateTime(2027, 1, 1), voci) is not null);
     var unite = Previsio.Core.Prospetto.PagamentiCfo.Unisci([new("FORN_1", "NUOVO TLC", "Fornitori di rete e servizi")]);
     var iFib = unite.FindIndex(v => v.codice == "ALTRI_COSTI_FORNITORI");
