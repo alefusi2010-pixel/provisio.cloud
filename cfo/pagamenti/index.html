@@ -124,7 +124,7 @@ async function apri(mese){
   tv={...P.target};to={...P.target};
   const g=$('fGruppo').value;$('fGruppo').innerHTML=P.gruppi.map(x=>`<option${x===g?' selected':''}>${esc(x)}</option>`).join('');
   $('tgSalva').hidden=!P.admin;
-  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno (dal database caricato con «Importa scaricamenti», altrimenti scritti a mano), anticipi previsti (ogni 4 giorni lavorativi il 98% degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
+  $('spiega').textContent='Importi in euro, positivi. Sotto i giorni: cassa iniziale (scrivi quella del mese nel primo giorno), bonifici del mese (il totale nel primo giorno: si dividono da soli 20/50/30 e valgono dove la cella «Bonifici» è vuota, in grigio), carte di credito del mese (il totale nel primo giorno: in parti uguali sui giorni lavorativi dove la cella è vuota), entrate del giorno per tipo (incassi SDD, anticipi SDD, bonifici, carte di credito, entrate non ordinarie, alienazione di titoli, finanziamenti soci), cassa prevista del giorno (cassa iniziale + entrate) e cassa residua dopo le spese, che passa al giorno dopo. In fondo il castelletto anticipi: residuo a inizio mese, scaricamenti del giorno (dal database caricato con «Importa scaricamenti», altrimenti scritti a mano), anticipi previsti (ogni 4 giorni lavorativi il 98% degli scaricamenti dei 4 giorni prima: entrano come «Anticipi SDD» dove la cella è vuota, in grigio) e castelletto residuo. Invio passa alla riga sotto; puoi incollare un blocco di celle copiato da Excel partendo dalla cella selezionata. Le celle modificate e non ancora salvate sono in giallo. '+
     (P.admin?'Come amministratore puoi scrivere il target di spesa massimo del mese per ogni voce (colonna verde) e, in fondo nella riga «Totale uscite del giorno», il target della spesa totale del mese: il CFO lo vede ma non lo può cambiare.':'Il target di spesa massimo (colonna verde) lo decide l\'amministratore: «Residuo» dice quanto resta prima di superarlo.');
   render()}
 const cellaCassa=(d,c,j,nome)=>{const x=pv[pk(d,c)];return `<td><input class="p${x!=null?' set':''}${(x??null)!==(po[pk(d,c)]??null)?' mod':''}" data-d="${d}" data-v="${c}" data-j="${j}" inputmode="decimal" value="${x==null?'':fmt.format(x)}" aria-label="${esc(nome)} ${d}"></td>`};
@@ -140,6 +140,8 @@ function render(){
         `<td class="tot" data-vt="${v.codice}"></td><td data-vr="${v.codice}"></td></tr>`}}
   h+=`</tbody><tfoot><tr><td>Totale uscite del giorno<br><span class="small mut">target: tetto della spesa totale del mese</span></td><td class="tg">${(()=>{const t=tv[P.targetTotale];return `<input class="p${t!=null?' set':''}" data-tg="${P.targetTotale}" inputmode="decimal" value="${t==null?'':fmt.format(t)}" aria-label="Target massimo della spesa totale del mese"${P.admin?'':' disabled'}><div class="small mut" data-ttg></div>`})()}</td>${G.map(d=>`<td data-td="${d}"></td>`).join('')}<td data-tt></td><td data-tr></td></tr>`+
     `<tr class="cassa"><td>Cassa iniziale del giorno<br><span class="small mut">il primo giorno: cassa iniziale del mese</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,CI,0,'Cassa iniziale del mese'):`<td data-ci="${d}"></td>`).join('')}<td></td><td></td></tr>`+
+    `<tr class="cassa"><td>Bonifici del mese (totale)<br><span class="small mut">divisi da soli: 20% il 2° giorno lavorativo, 50% il 10 (o il primo giorno lavorativo dopo), 30% il penultimo</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,P.bonificiMese,0,'Bonifici del mese'):'<td></td>').join('')}<td></td><td></td></tr>`+
+    `<tr class="cassa"><td>Carte di credito del mese (totale)<br><span class="small mut">divise in parti uguali sui giorni lavorativi</span></td><td class="tg"></td>${G.map((d,j)=>j===0?cellaCassa(d,P.carteMese,0,'Carte di credito del mese'):'<td></td>').join('')}<td></td><td></td></tr>`+
     P.entrate.map(e=>`<tr class="cassa ent"><td>+ ${esc(e.nome)}</td><td class="tg"></td>${G.map((d,j)=>cellaCassa(d,e.codice,j,e.nome)).join('')}<td data-et="${e.codice}"></td><td></td></tr>`).join('')+
     `<tr class="prev"><td>Cassa prevista del giorno<br><span class="small mut">cassa iniziale + entrate</span></td><td class="tg"></td>${G.map(d=>`<td data-cp="${d}"></td>`).join('')}<td data-tcp></td><td></td></tr>`+
     `<tr class="resid"><td>Cassa residua dopo le spese</td><td class="tg"></td>${G.map(d=>`<td data-cr="${d}"></td>`).join('')}<td data-tcr></td><td></td></tr>`+
@@ -166,15 +168,25 @@ function totali(){
   // castelletto: anticipi previsti ogni 4 giorni lavorativi = scaricamenti dei 4 giorni prima; valgono come «Anticipi SDD» dove la cella è vuota
   const K=P.castelletto,sc=G.map(d=>P.scaricamenti[d]?P.scaricamenti[d].totale:val(d,K.scaricamenti)),ap=sc.map((_,i)=>i>0&&i%K.giorni===0?Math.round(sc.slice(i-K.giorni,i).reduce((a,b)=>a+b,0)*K.quota*100)/100:0); // a blocchi: = PagamentiCfo.AnticipiPrevisti
   const antEff=i=>pv[pk(G[i],K.anticipi)]??ap[i];
+  // bonifici del mese: 20% il 2° giorno lavorativo, 50% il 10 o il primo giorno lavorativo dopo, 30% il penultimo (= PagamentiCfo.BonificiPrevisti); valgono dove la cella «Bonifici» è vuota
+  const BON='_ENT_BONIFICI',bt=pv[pk(G[0],P.bonificiMese)]||0,bp=G.map(()=>0);
+  if(bt&&G.length){const q20=Math.round(bt*20)/100,q50=Math.round(bt*50)/100;const i10=G.findIndex(d=>+d.slice(8)>=10);bp[Math.min(1,G.length-1)]+=q20;bp[i10<0?G.length-1:i10]+=q50;bp[Math.max(G.length-2,0)]+=bt-q20-q50}
+  const bonEff=i=>pv[pk(G[i],BON)]??bp[i];
+  G.forEach((d,i)=>{const inp=one(`input[data-d="${d}"][data-v="${BON}"]`);if(inp)inp.placeholder=bp[i]?fmt.format(Math.round(bp[i]*100)/100):''});
+  // carte del mese: in parti uguali sui giorni lavorativi, l'ultimo prende i centesimi che restano (= PagamentiCfo.CartePreviste)
+  const CAR='_ENT_CARTE',ct=pv[pk(G[0],P.carteMese)]||0,cq=G.length?Math.round(ct/G.length*100)/100:0,cp=G.map((_,i)=>!ct?0:i<G.length-1?cq:Math.round((ct-cq*(G.length-1))*100)/100);
+  const carEff=i=>pv[pk(G[i],CAR)]??cp[i];
+  G.forEach((d,i)=>{const inp=one(`input[data-d="${d}"][data-v="${CAR}"]`);if(inp)inp.placeholder=cp[i]?fmt.format(cp[i]):''});
+  const entEff=(c,i,d)=>c===K.anticipi?antEff(i):c===BON?bonEff(i):c===CAR?carEff(i):val(d,c);
   let cres=pv[pk(G[0],K.iniziale)]||0;G.forEach((d,i)=>{one(`[data-ap="${d}"]`).textContent=ap[i]?eur(ap[i]):'';cres+=sc[i]-antEff(i);const c=one(`[data-cres="${d}"]`);c.textContent=eur(cres);c.className=cres<0?'oltre':'';
     const inp=one(`input[data-d="${d}"][data-v="${K.anticipi}"]`);if(inp)inp.placeholder=ap[i]?fmt.format(Math.round(ap[i]*100)/100):''});
   one('[data-tsc]').textContent=sc.reduce((a,b)=>a+b,0)?eur(sc.reduce((a,b)=>a+b,0)):'';one('[data-tap]').textContent=ap.reduce((a,b)=>a+b,0)?eur(ap.reduce((a,b)=>a+b,0)):'';
   const E=P.entrate.map(e=>e.codice);let cum=0,cassa=pv[pk(G[0],CI)]||0,ent=0;
   for(const d of G){const t=P.voci.reduce((s,v)=>s+val(d,v.codice),0);cum+=t;one(`[data-td="${d}"]`).textContent=t?eur(t):'';
-    const ci=one(`[data-ci="${d}"]`);if(ci)ci.textContent=eur(cassa);const i=G.indexOf(d),e=E.reduce((s,c)=>s+(c===K.anticipi?antEff(i):val(d,c)),0);ent+=e;cassa+=e;
+    const ci=one(`[data-ci="${d}"]`);if(ci)ci.textContent=eur(cassa);const i=G.indexOf(d),e=E.reduce((s,c)=>s+entEff(c,i,d),0);ent+=e;cassa+=e;
     const cp=one(`[data-cp="${d}"]`);cp.textContent=eur(cassa);cp.className=cassa<0?'oltre':'';cassa-=t;
     const cr=one(`[data-cr="${d}"]`);cr.textContent=eur(cassa);cr.className=cassa<0?'oltre':''}
-  q('[data-et]').forEach(td=>{const t=G.reduce((s,d,i)=>s+(td.dataset.et===K.anticipi?antEff(i):val(d,td.dataset.et)),0);td.textContent=t?eur(t):''});
+  q('[data-et]').forEach(td=>{const t=G.reduce((s,d,i)=>s+entEff(td.dataset.et,i,d),0);td.textContent=t?eur(t):''});
   one('[data-tcp]').textContent=ent?'entrate '+eur(ent):'';const tcr=one('[data-tcr]');tcr.textContent=eur(cassa);tcr.className=cassa<0?'oltre':'';
   one('[data-tt]').textContent=eur(cum);
   const tutte=P.voci.map(v=>v.codice),tt=tgt(tutte),conT=tutte.filter(c=>tv[c]!=null);
