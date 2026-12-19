@@ -96,6 +96,16 @@ public static class PagamentiCfo
         return r;
     }
 
+    /// <summary>Totale delle carte di credito del mese (codice riservato sul primo giorno lavorativo; regola di paolo 19/12/2026): in parti uguali sui giorni lavorativi, l'ultimo prende i centesimi che restano (<see cref="CartePreviste"/>).</summary>
+    public const string CarteMese = "_CARTE_MESE";
+
+    public static List<decimal> CartePreviste(IReadOnlyList<DateTime> giorni, decimal totale)
+    {
+        if (giorni.Count == 0 || totale == 0) return giorni.Select(_ => 0m).ToList();
+        var q = Math.Round(totale / giorni.Count, 2);
+        return giorni.Select((_, i) => i < giorni.Count - 1 ? q : totale - q * (giorni.Count - 1)).ToList();
+    }
+
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>
@@ -208,7 +218,7 @@ public static class PagamentiCfo
         foreach (var i in req.importi ?? [])
         {
             if (!giorni.Contains(i.data.Date)) return $"Il {i.data:dd/MM/yyyy} non è un giorno lavorativo del mese.";
-            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e bonifici del mese vanno sul primo giorno lavorativo del mese."; continue; }
+            if (i.voce is CassaIniziale or CastellettoIniziale or BonificiMese or CarteMese) { if (i.data.Date != primo) return "Cassa, castelletto iniziale e totali del mese vanno sul primo giorno lavorativo del mese."; continue; }
             if (!codici.Contains(i.voce)) return $"Voce sconosciuta: {i.voce}.";
             if (i.importo is { } x && Math.Abs(x) >= 1_000_000_000m) return $"Importo fuori scala per {i.voce} il {i.data:dd/MM}.";
         }
