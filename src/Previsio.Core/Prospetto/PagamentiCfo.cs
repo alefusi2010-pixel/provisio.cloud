@@ -180,6 +180,43 @@ public static class PagamentiCfo
         tx.Commit(); return (prima.id, false);
     }
 
+    /// <summary>Voce della griglia che riceve le rate dei finanziamenti dal piano di IFM (richiesta di paolo 19/12/2026).</summary>
+    public const string VoceFinanziamenti = "FINANZIAMENTI";
+
+    /// <summary>Indice del giorno lavorativo in cui si paga una rata secondo la «scadenza_rata» di IFM: «N del mese» = giorno N o il primo lavorativo dopo;
+    /// tutto il resto («fine mese», «fine trimestre», «semestrale»: il piano ha già la rata solo nei mesi in cui scade) = ultimo giorno lavorativo.</summary>
+    public static int GiornoScadenza(IReadOnlyList<DateTime> giorni, string? scadenza)
+    {
+        if (giorni.Count == 0) return -1;
+        var m = System.Text.RegularExpressions.Regex.Match(scadenza ?? "", @"(\d{1,2})\s*(del|di ogni)?\s*mese", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success && int.TryParse(m.Groups[1].Value, out var g) && g is >= 1 and <= 31 ? GiornoRicorrente(giorni, g) : giorni.Count - 1;
+    }
+
+    /// <summary>Rate dei finanziamenti del mese dal piano di IFM (ifm.RateFinanziamenti + ifm.Finanziamenti), per giorno lavorativo di scadenza, con il dettaglio per finanziamento.
+    /// Vuoto se le tabelle di IFM non ci sono. Le tabelle ifm.* non cambiano.</summary>
+    public static async Task<Dictionary<DateTime, (decimal totale, Dictionary<string, decimal> dettaglio)>> RateIfmAsync(Db db, DateTime mese)
+    {
+        var r = new Dictionary<DateTime, (decimal totale, Dictionary<string, decimal> dettaglio)>();
+        using var c = await db.ApriAsync();
+        if (await c.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'ifm.Finanziamenti') IS NULL OR OBJECT_ID(N'ifm.RateFinanziamenti') IS NULL THEN 0 ELSE 1 END") == 0) return r;
+        var dal = new DateTime(mese.Year, mese.Month, 1);
+        var righe = await c.QueryAsync<(string? id, decimal rata, string? banca, string? scadenza)>(
+            @"SELECT r.id_finanziamento, CAST(ABS(r.rata) AS DECIMAL(15,2)), f.banca, f.scadenza_rata FROM ifm.RateFinanziamenti r
+              LEFT JOIN ifm.Finanziamenti f ON f.id = r.id_finanziamento
+              WHERE r.mese >= @dal AND r.mese < @al AND r.rata IS NOT NULL AND r.rata <> 0", new { dal, al = dal.AddMonths(1) });
+        var giorni = GiorniLavorativi(mese);
+        foreach (var x in righe)
+        {
+            var i = GiornoScadenza(giorni, x.scadenza); if (i < 0) continue;
+            var d = giorni[i];
+            if (!r.TryGetValue(d, out var v)) v = (0m, new Dictionary<string, decimal>());
+            var nome = $"{x.banca ?? "?"} {x.id}".Trim();
+            v.dettaglio[nome] = v.dettaglio.GetValueOrDefault(nome) + x.rata;
+            r[d] = (v.totale + x.rata, v.dettaglio);
+        }
+        return r;
+    }
+
     public const string CastellettoIniziale = "_CAST_INIZIALE", Scaricamenti = "_CAST_SCARICO", AnticipiSdd = "_ENT_ANTICIPI_SDD";
     public const int GiorniAnticipo = 4;
     /// <summary>Quota degli scaricamenti che si anticipa (scelta di paolo 19/12/2026: 98%, per usare meno gli SBF).</summary>

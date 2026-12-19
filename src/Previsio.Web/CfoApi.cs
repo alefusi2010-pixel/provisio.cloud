@@ -114,6 +114,7 @@ public static class CfoApi
             var scar = Scaricamenti.PerGiorno(await Scaricamenti.LeggiAsync(db, m), m);
             var target = await PagamentiCfo.TargetAsync(db, m);
             var ricorrenti = await PagamentiCfo.RicorrentiAsync(db);
+            var rateIfm = await PagamentiCfo.RateIfmAsync(db, m);
             var giorniM = PagamentiCfo.GiorniLavorativi(m);
             var ultima = righe.OrderByDescending(r => r.aggiornatoIl).FirstOrDefault();
             return Results.Json(new
@@ -122,6 +123,7 @@ public static class CfoApi
                 giorni = PagamentiCfo.GiorniLavorativi(m).Select(d => d.ToString("yyyy-MM-dd")),
                 voci, gruppi = PagamentiCfo.Gruppi, entrate = PagamentiCfo.Entrate, cassaIniziale = PagamentiCfo.CassaIniziale, bonificiMese = PagamentiCfo.BonificiMese, carteMese = PagamentiCfo.CarteMese, sddMese = PagamentiCfo.SddMese, castelletto = new { iniziale = PagamentiCfo.CastellettoIniziale, scaricamenti = PagamentiCfo.Scaricamenti, anticipi = PagamentiCfo.AnticipiSdd, giorni = PagamentiCfo.GiorniAnticipo, quota = PagamentiCfo.Quota(target), quotaCodice = PagamentiCfo.QuotaAnticipoCodice, quotaPredefinita = PagamentiCfo.QuotaAnticipo },
                 target, targetTotale = PagamentiCfo.TargetTotale,
+                finanziamenti = new { voce = PagamentiCfo.VoceFinanziamenti, rate = rateIfm.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.dettaglio }) },
                 ricorrenti = ricorrenti.Select(r => new { r.codice, r.nome, r.giorno, r.importo, indice = PagamentiCfo.GiornoRicorrente(giorniM, r.giorno) }),
                 scaricamenti = scar.ToDictionary(x => x.Key.ToString("yyyy-MM-dd"), x => new { x.Value.totale, x.Value.banche }), admin = ctx.User.IsInRole("ADMIN"), utente = Accesso.Utente(ctx),
                 importi = righe.Where(r => r.importo is not null).Select(r => new { data = r.data.ToString("yyyy-MM-dd"), r.voce, r.importo }),
